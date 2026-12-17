@@ -1,5 +1,5 @@
 // Avisos por email: el resumen sin importes ni nombres de personas de fuera, que llega exactamente a los
-// marcados los días y la hora elegidos, una vez cada día, y cuenta desde el último enviado;
+// marcados los días y la hora elegidos, una vez cada día, y cuenta desde el último que le llegó a alguien;
 // el plazo a 48 h con algo que impide (CASO_E); la resolución de una presentada; las búsquedas guardadas; y las
 // caducidades de la carpeta Empresa sin los CV.
 import { test, after, beforeEach } from 'node:test';
@@ -37,6 +37,7 @@ const { guardarPerfilEmpresa } = await import('../../src/nucleo/empresa.js');
 const { abrirNucleo } = await import('../../src/nucleo/db.js');
 const lic = await import('../../src/dominios/licitaciones/avisos.js');
 const { guardarBusqueda, busquedasDe } = await import('../../src/dominios/licitaciones/busquedasGuardadas.js');
+const { seguirDesierta, vueltaDesiertas } = await import('../../src/dominios/licitaciones/desiertas/seguimiento.js');
 const { leerFixtureComprobaciones, sembrarFixture } = await import('../helpers/comprobacionesFixtures.js');
 type Correo = import('../../src/nucleo/correo.js').Correo;
 
@@ -544,6 +545,7 @@ test('should_say_something_when_nothing_is_new_since_the_last_summary', () => {
   assert.match(texto, /Ninguna oferta en preparación cierra en los próximos 7 días\./);
   assert.match(texto, /No ha entrado nada nuevo por revisar desde el último resumen\./);
   assert.match(texto, /== Solo precio ==\nNinguna nueva en la que solo puntúe el precio desde el último resumen\./);
+  assert.match(texto, /== Desiertas ==\nNinguna desierta nueva de tu sector desde el último resumen\./);
   assert.match(texto, /== Novedades ==\nNi resoluciones ni novedades de lo que sigues desde el último resumen\./);
 });
 
@@ -557,6 +559,7 @@ test('should_keep_the_solo_precio_section_on_for_a_summary_saved_before_it_exist
     plazos: true,
     nuevas: true,
     solo_precio: true,
+    desiertas: true,
     novedades: true,
     lecciones: false,
   });
@@ -682,7 +685,14 @@ test('should_run_the_next_round_after_one_that_failed', async () => {
 
 test('should_keep_apart_the_sections_the_previous_version_does_not_know', () => {
   // Arrange
-  const secciones = { plazos: true, nuevas: false, solo_precio: false, novedades: true, lecciones: false };
+  const secciones = {
+    plazos: true,
+    nuevas: false,
+    solo_precio: false,
+    desiertas: false,
+    novedades: true,
+    lecciones: false,
+  };
   const guardado = () =>
     dbN.prepare('SELECT secciones, secciones_nuevas FROM avisos_config WHERE id = 1').get() as {
       secciones: string;
@@ -699,11 +709,214 @@ test('should_keep_apart_the_sections_the_previous_version_does_not_know', () => 
     novedades: true,
     lecciones: false,
   });
-  assert.deepEqual(JSON.parse(guardado().secciones_nuevas!), { solo_precio: false });
+  assert.deepEqual(JSON.parse(guardado().secciones_nuevas!), { solo_precio: false, desiertas: false });
   // Una sección de una versión posterior no se lleva por delante lo demás, y sin valor vale lo de por defecto.
-  dbN.prepare('UPDATE avisos_config SET secciones_nuevas = \'{"solo_precio":false,"otra":true}\'').run();
+  dbN
+    .prepare('UPDATE avisos_config SET secciones_nuevas = \'{"solo_precio":false,"desiertas":false,"otra":true}\'')
+    .run();
   assert.deepEqual(avisos.configResumen(dbN).secciones, secciones);
   assert.deepEqual(avisos.configResumen(dbN).destinatarios, [ELISA.id]);
   dbN.prepare('UPDATE avisos_config SET secciones_nuevas = NULL').run();
-  assert.deepEqual(avisos.configResumen(dbN).secciones, { ...secciones, solo_precio: true });
+  assert.deepEqual(avisos.configResumen(dbN).secciones, { ...secciones, solo_precio: true, desiertas: true });
+});
+
+// ─── Desiertas ───────────────────────────────────────────────────────────────
+
+const HOY = new Date().toISOString().slice(0, 10);
+const haceDias = (dias: number) => ts(Date.now() - dias * DIA_MS).slice(0, 10);
+const ORGANO_DESIERTAS = { nombre: 'Cabildo de Isla Ejemplo', nif: 'P0000002F', dir3: null, ciudad: null };
+const TITULO_DESIERTAS = 'Plataforma de analítica de datos de movilidad';
+let numeroDesierta = 95_000;
+const idDesierta = () => `p-${(numeroDesierta += 1)}`;
+const seccionDe = (texto: string, titulo: string) => texto.split(/^== /m).find((s) => s.startsWith(titulo)) ?? '';
+
+// Cada test empieza sin lo de los anteriores: sus licitaciones quedan retiradas y no se sigue nada.
+function sinDesiertasAnteriores(): void {
+  db.prepare("UPDATE licitaciones SET borrada_en = ? WHERE id LIKE 'p-95%'").run(ts(Date.now()));
+  db.prepare('DELETE FROM desiertas_seguidas').run();
+  olvidarResumenes();
+  configurar([1]);
+}
+
+// Un contrato del sector que quedó desierto hace `dias` días, con `ofertas` ofertas (en el lote, si lo lleva).
+function desierta(cambios: Partial<Parameters<typeof licitacionSintetica>[0]> = {}, dias = 20, ofertas = 0, lote = '') {
+  const id = cambios.id ?? idDesierta();
+  guardarLicitacion(
+    db,
+    licitacionSintetica({
+      id,
+      titulo: TITULO_DESIERTAS,
+      organo: ORGANO_DESIERTAS,
+      estado: 'RES',
+      actualizada_en: `${haceDias(dias)}T10:00:00Z`,
+      resultados: [
+        resultadoSintetico({
+          codigo: '3',
+          fecha: haceDias(dias),
+          ofertas,
+          lote: lote || null,
+          adjudicatario_nif: null,
+          adjudicatario_nombre: null,
+          importe_sin_iva: null,
+        }),
+      ],
+      ...cambios,
+    }),
+  );
+  return id;
+}
+
+// Una licitación del mismo órgano publicada ayer, con el título de la desierta y, por defecto, un plazo de 20 días.
+function vuelveASalir(cambios: Partial<Parameters<typeof licitacionSintetica>[0]> = {}) {
+  const id = cambios.id ?? idDesierta();
+  guardarLicitacion(
+    db,
+    licitacionSintetica({
+      id,
+      titulo: TITULO_DESIERTAS,
+      organo: ORGANO_DESIERTAS,
+      estado: 'PUB',
+      publicada_en: haceDias(1),
+      actualizada_en: `${haceDias(1)}T10:00:00Z`,
+      fecha_limite: `${haceDias(-20)}T14:00:00`,
+      ...cambios,
+    }),
+  );
+  return id;
+}
+
+const sigue = (id: string, lote = '') => seguirDesierta(db, { licitacion_id: id, lote }, ELISA.id).error;
+const resumenDesiertas = (ms: number) =>
+  seccionDe(montarCorreo(avisos.montarResumen(dbN, ms), 'https://hermes.ejemplo.es').texto, 'Desiertas');
+
+test('should_tell_deserted_ones_once_and_first_those_that_come_back', () => {
+  // Arrange: una desierta del sector de hace 20 días y otra que se sigue y ya ha vuelto a salir.
+  sinDesiertasAnteriores();
+  const delSector = desierta({ titulo: 'Cuadros de mando de datos del agua' }, 20, 0);
+  const seguida = desierta({}, 30, 0);
+  const nueva = vuelveASalir();
+  assert.equal(sigue(seguida), null);
+  assert.equal(vueltaDesiertas(db), 1);
+  const D = Date.now() + 1_000; // la base apunta la hora real
+  // Act
+  const primero = resumenDesiertas(D);
+  // Assert
+  assert.match(primero, /^Desiertas ==/);
+  const vuelve = primero.indexOf(`- Vuelve a salir: ${TITULO_DESIERTAS}`);
+  assert.ok(vuelve >= 0 && vuelve < primero.indexOf('No se presentó nadie'), 'primero la que vuelve a salir');
+  assert.match(primero, /quedó desierta el \d\d\/\d\d\/\d{4} · cierra /);
+  assert.ok(primero.includes(`https://hermes.ejemplo.es/#/licitacion/${nueva}`), 'enlaza a la nueva');
+  assert.match(primero, /- Cuadros de mando de datos del agua — Cabildo de Isla Ejemplo · No se presentó nadie/);
+  assert.ok(primero.includes(`#/licitacion/${delSector}`));
+  assert.equal(primero.match(/^- /gm)?.length, 2, 'la que se sigue no se repite entre las del sector');
+  assert.doesNotMatch(primero, /€/);
+  // Con ese resumen enviado, la misma desierta llega ya definitiva y después se recarga el histórico.
+  apuntarResumen('resumen:desiertas', D);
+  const definitiva = {
+    id: delSector,
+    titulo: 'Cuadros de mando de datos del agua',
+    organo: ORGANO_DESIERTAS,
+    estado: 'RES',
+    actualizada_en: `${HOY}T08:00:00Z`,
+    resultados: [
+      resultadoSintetico({
+        codigo: '7',
+        fecha: haceDias(20),
+        ofertas: 0,
+        adjudicatario_nif: null,
+        adjudicatario_nombre: null,
+        importe_sin_iva: null,
+      }),
+    ],
+  };
+  guardarLicitacion(db, licitacionSintetica(definitiva));
+  guardarLicitacion(db, licitacionSintetica({ ...definitiva, actualizada_en: `${HOY}T09:00:00Z` }), 'historico');
+  assert.match(
+    resumenDesiertas(D + DIA_MS),
+    /^Desiertas ==\nNinguna desierta nueva de tu sector desde el último resumen\./,
+  );
+});
+
+// Marca que `desierta` ya ha vuelto a salir como `nueva`, sin pasar por la búsqueda.
+function encontrada(desierta: string, nueva: string, lote = ''): void {
+  assert.equal(sigue(desierta, lote), null);
+  db.prepare(
+    'UPDATE desiertas_seguidas SET encontrada_id = ?, encontrada_en = ? WHERE licitacion_id = ? AND lote = ?',
+  ).run(nueva, ts(Date.now()), desierta, lote);
+}
+
+test('should_tell_a_come_back_without_a_deadline_and_skip_those_no_longer_open', () => {
+  // Arrange: cuatro desiertas seguidas cuya nueva no tiene plazo, ha cerrado, se ha retirado o ya se adjudicó.
+  sinDesiertasAnteriores();
+  const sinPlazo = vuelveASalir({ titulo: 'Cuadros de mando sin plazo publicado', fecha_limite: null });
+  const cerrada = vuelveASalir({ fecha_limite: `${haceDias(1)}T14:00:00` });
+  const retirada = vuelveASalir();
+  const adjudicada = vuelveASalir({ estado: 'ADJ' });
+  db.prepare('UPDATE licitaciones SET borrada_en = ? WHERE id = ?').run(ts(Date.now()), retirada);
+  for (const nueva of [sinPlazo, cerrada, retirada, adjudicada]) encontrada(desierta({}, 30, 0), nueva);
+  // Act
+  const seccion = resumenDesiertas(Date.now() + 1_000);
+  // Assert
+  assert.equal(seccion.match(/^- Vuelve a salir: /gm)?.length, 1, 'solo la que sigue abierta');
+  assert.match(
+    seccion,
+    /^- Vuelve a salir: Cuadros de mando sin plazo publicado — quedó desierta el \d\d\/\d\d\/\d{4}\n/m,
+  );
+  assert.doesNotMatch(seccion, /Vuelve a salir: .*cierra/);
+});
+
+test('should_give_one_row_for_a_new_one_found_by_two_lots_and_not_repeat_them_below', () => {
+  sinDesiertasAnteriores();
+  const lotes = desierta({}, 25, 2, '1');
+  guardarLicitacion(
+    db,
+    licitacionSintetica({
+      id: lotes,
+      titulo: TITULO_DESIERTAS,
+      organo: ORGANO_DESIERTAS,
+      estado: 'RES',
+      actualizada_en: `${haceDias(25)}T11:00:00Z`,
+      resultados: ['1', '2'].map((lote) =>
+        resultadoSintetico({
+          codigo: '3',
+          fecha: haceDias(25),
+          ofertas: 2,
+          lote,
+          adjudicatario_nif: null,
+          adjudicatario_nombre: null,
+          importe_sin_iva: null,
+        }),
+      ),
+    }),
+  );
+  const nueva = vuelveASalir();
+  encontrada(lotes, nueva, '1');
+  encontrada(lotes, nueva, '2');
+
+  const seccion = resumenDesiertas(Date.now() + 1_000);
+
+  assert.equal(seccion.match(/^- /gm)?.length, 1, 'una sola fila, y ninguna de sus lotes debajo');
+  assert.match(seccion, /^- Vuelve a salir: /m);
+});
+
+test('should_cap_the_deserted_section_at_ten_rows_and_link_to_the_rest', () => {
+  sinDesiertasAnteriores();
+  encontrada(desierta({}, 30, 0), vuelveASalir());
+  for (let i = 0; i < 10; i += 1) desierta({ titulo: `Cuadro de mando de datos número ${i}` }, 10 + i, i % 3);
+
+  const seccion = resumenDesiertas(Date.now() + 1_000);
+
+  assert.equal(seccion.match(/^- /gm)?.length, 11, 'diez filas y la última, «y N más»');
+  assert.match(seccion, /^- Vuelve a salir: /m);
+  assert.match(seccion, /^- y 1 más\n {2}https:\/\/hermes\.ejemplo\.es\/#\/oportunidades\/desiertas$/m);
+  assert.match(seccion, /Cuadro de mando de datos número 0 — .* · No se presentó nadie/);
+  assert.match(seccion, /Se presentó 1 y no valió/);
+  assert.match(seccion, /Se presentaron 2 y ninguna valió/);
+});
+
+test('should_name_the_lot_of_a_deserted_one_of_the_sector', () => {
+  sinDesiertasAnteriores();
+  desierta({ titulo: 'Cuadro de mando de datos por lotes' }, 12, 0, '3');
+
+  assert.match(resumenDesiertas(Date.now() + 1_000), /^- Cuadro de mando de datos por lotes · lote 3 — /m);
 });

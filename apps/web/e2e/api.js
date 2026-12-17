@@ -100,7 +100,7 @@ const BASE = {
         destinatarios: [1],
         dias: [1],
         hora: 8,
-        secciones: { plazos: true, nuevas: true, solo_precio: true, novedades: true, lecciones: true },
+        secciones: { plazos: true, nuevas: true, solo_precio: true, desiertas: true, novedades: true, lecciones: true },
       },
       smtp: false,
       url_web: false,

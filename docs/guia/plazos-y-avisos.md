@@ -34,6 +34,13 @@ marca de la instalación, y ninguno lleva precios, costes ni datos de CV:
   - **Solo precio · N nuevas**: las nuevas en las que solo puntúa el precio (ver
     [Oportunidades](oportunidades.md)), hasta 10 y un «y N más» que abre Oportunidades. Si solo lo cumplen algunos
     lotes, la fila los nombra.
+  - **Desiertas**: primero lo que vuelve a salir («Vuelve a salir: …», con «quedó desierta el dd/mm/aaaa» y su cierre,
+    o solo la fecha si no publica plazo), solo si lo que salió sigue abierto y en plazo, una fila por licitación nueva
+    aunque la encuentren dos lotes. Después las desiertas de tu sector que la plataforma ha conocido desde el último
+    resumen (título, lote, órgano y qué pasó, sin importes), sin repetir las de arriba. Hasta 10 filas entre las dos y un
+    «y N más» que abre la pestaña **Desiertas** de [Oportunidades](oportunidades.md). Lo ya avisado no se repite si
+    llega otra versión del resultado o se recarga el histórico. Su casilla en Ajustes › Avisos es «Desiertas: las de tu
+    sector y las que vuelven a salir», y viene activada.
   - **Novedades**: resoluciones de nuestras presentadas, competidores que seguimos que ganan algo y órganos que
     seguimos que publican.
   - **Lecciones por revisar**.

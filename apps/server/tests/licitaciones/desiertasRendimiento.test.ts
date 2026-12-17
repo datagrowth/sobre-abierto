@@ -123,6 +123,16 @@ test('should_list_20k_deserted_ones_in_under_two_seconds_with_and_without_filter
   assert.ok(sinFiltros.ms < MAX_MS, `sin filtros: ${sinFiltros.ms} ms`);
 });
 
+test('should_list_the_deserted_ones_known_since_a_date_in_under_two_seconds', (t) => {
+  // El resumen por correo: lo conocido desde el último, con los filtros de la empresa.
+  const conocidaDesde = new Date(AHORA - 7 * DIA).toISOString();
+  const nuevas = medir(() => desiertasQuePasan(db, FILTROS_INICIALES, { ahoraMs: AHORA, conocidaDesde }));
+
+  t.diagnostic(`${nuevas.valor.length} conocidas en los últimos 7 días: ${nuevas.ms} ms`);
+  assert.ok(nuevas.valor.length > 0 && nuevas.valor.length < DESIERTAS);
+  assert.ok(nuevas.ms < MAX_MS, `conocidas desde hace 7 días: ${nuevas.ms} ms`);
+});
+
 test('should_read_the_deserted_ones_by_their_partial_index', () => {
   const plan = (
     db.prepare(`EXPLAIN QUERY PLAN ${sqlDesiertas(false)}`).all({ minimo: '2025-12-17', maximo: '2026-12-18' }) as {

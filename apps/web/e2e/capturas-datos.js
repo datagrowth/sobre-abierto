@@ -1032,6 +1032,26 @@ export const PLANTILLA_RESUMEN = {
       })),
     },
     {
+      titulo: 'Desiertas',
+      filas: [
+        {
+          texto: 'Vuelve a salir: Servicio de analítica de datos de movilidad',
+          detalle: 'quedó desierta el 18/06/2027 · cierra jue 21 oct, 14:00',
+          enlace: '#/licitacion/p-91001301',
+        },
+        {
+          texto: 'Cuadro de mando de indicadores ambientales',
+          detalle: 'Cabildo de Isla Ejemplo · No se presentó nadie',
+          enlace: '#/licitacion/p-91001302',
+        },
+        {
+          texto: 'Plataforma de datos abiertos · lote 2',
+          detalle: 'Ayuntamiento de Villaejemplo · Se presentaron 2 y ninguna valió',
+          enlace: '#/licitacion/p-91001303',
+        },
+      ],
+    },
+    {
       titulo: 'Novedades',
       filas: [
         {

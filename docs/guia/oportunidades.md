@@ -8,7 +8,7 @@ prepara y qué se descarta, con los filtros, el encaje y la opinión de Hermes a
 **Oportunidades**: lo que puede encajar y aún no está en el Pipeline, para decidir
 **Aplicar** (pasa al Pipeline, en preparación) o **Descartar** con su motivo tipificado, desde
 la propia fila. Por fecha de cierre, la más cercana primero. Pestañas **Por revisar**, **Sin
-cribar**, **Errores** y **Descartadas**. Lo que descartó Hermes (la criba o una ficha «No go»)
+cribar**, **Errores**, **Descartadas** y **Desiertas** (más abajo). Lo que descartó Hermes (la criba o una ficha «No go»)
 va a Descartadas **apagado**, con su motivo, junto a lo que descartó una persona, y se puede
 aplicar igual. Pasadas las 50 primeras, **Ver más**. En un procedimiento en dos fases, el cierre
 que se ve (y por el que se ordena) es el de la solicitud de participación mientras siga abierta.
@@ -55,6 +55,33 @@ antes, y no otra vez cuando la ficha se regenera. El CSV de Oportunidades lleva 
 
 En la criba, Hermes recibe los criterios del contrato y los de los lotes que encajan en el prefiltro (todos si no encaja
 ninguno), hasta 10 en total y cada uno con su lote. La ficha también los enseña con su lote («Lote 2: Precio»).
+
+## Desiertas
+
+La pestaña **Desiertas** enseña los contratos que no se adjudicaron, para ver qué compra cada órgano y no consigue y
+estar atento a si lo vuelve a publicar.
+
+- **Qué entra.** Cada lote (o el contrato entero, si no tiene lotes) cuyo último resultado en la PLACSP es desierto,
+  provisional o definitivo, de los últimos 12 meses por la fecha del resultado. Si otro resultado del mismo lote lo
+  adjudicó, no sale. Tampoco lo retirado de la PLACSP. La fila dice qué pasó («No se presentó nadie», «Se presentó 1 y
+  no valió», «Se presentaron 3 y ninguna valió», «Sin dato de ofertas»), con el importe del lote y el órgano.
+- **Filtros.** Valen los de Oportunidades que tienen sentido en algo ya resuelto: la búsqueda, la comunidad autónoma,
+  el importe por lote, los CPV, las palabras clave y las que descartan, el tipo de contrato y las lenguas. No valen la
+  opinión de Hermes, «Qué puntúa» ni la búsqueda en los pliegos. Sin CPV ni palabras clave, entra cualquier tema.
+- **Avisarme si vuelve a salir.** Es un botón por fila, para `editor` y `admin`. Desde entonces, y como mucho una vez
+  por hora, la plataforma busca entre lo que el mismo órgano ha publicado después (anuncios previos y licitaciones en
+  plazo) algo que se parezca por objeto, con la misma regla que los antecedentes de la ficha. Lo que encuentra entra en
+  **Por revisar** con la etiqueta **quedó desierta antes**, aunque no pase los filtros, y ningún descarte automático
+  lo mueve. Si una desierta se sigue, su fila enseña **Ver la nueva** en cuanto sale algo. Hace falta que la PLACSP
+  identifique al órgano.
+- **La coincidencia puede no ser la buena.** Que se parezca no es que sea la misma licitación, así que, aunque ya haya
+  salido algo, se sigue buscando por si aparece otra más parecida. Se deja de buscar si la desierta acaba adjudicada o
+  si pasa de los 12 meses; si vuelve a ser desierta, se retoma.
+- **Solo se detecta lo que se vuelve a publicar.** Si el órgano contrata lo mismo por otra vía (un contrato menor, una
+  adjudicación directa que no pasa por la PLACSP), no hay nada que ver.
+
+Las desiertas del sector que se acaban de conocer y las que vuelven a salir también llegan en el
+[resumen por correo](plazos-y-avisos.md).
 
 ## Oportunidades por estado
 
