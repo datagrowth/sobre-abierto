@@ -1,6 +1,6 @@
 // Búsquedas guardadas: se guardan con la forma de la lista de Oportunidades,
 // son de cada persona y sus «nuevas» son las que entraron en Por revisar desde entonces y la cumplen.
-import { test, after } from 'node:test';
+import { test, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -152,4 +152,122 @@ test('should_save_a_search_by_what_scores', () => {
     b.guardarBusqueda(db, ELISA, { nombre: 'Por lo que puntúa', consulta: { valoracion } });
   assert.deepEqual(guardar('solo_precio,sin_memoria').data?.consulta, { valoracion: 'solo_precio,sin_memoria' });
   assert.equal(guardar('barato').error?.code, 'invalid_input');
+});
+
+type Criterio = { tipo: string; subtipo?: string | null; descripcion: string; peso: number; lote?: string };
+const PRECIO: Criterio = { tipo: 'OBJ', subtipo: '1', descripcion: 'Precio', peso: 100 };
+
+type Version = { hora: string; criterios: Criterio[]; lotes?: string[]; presentacion?: '2' | '3' };
+/** Llega una versión de la PLACSP a esa hora del 23 de octubre (el reloj del test se pone ahí). */
+function version(t: TestContext, id: string, v: Version): void {
+  const cuando = `2026-10-23T${v.hora}:00.000Z`;
+  t.mock.timers.setTime(Date.parse(cuando));
+  const l = licitacion({
+    titulo: 'Formación por versiones',
+    publicada: '2026-10-01',
+    limite: '2026-12-01T14:00:00',
+    ...(v.lotes ? { lotes: v.lotes.map((x) => ({ id: x, nombre: `Lote ${x}`, importe: 10_000 })) } : {}),
+  });
+  guardarLicitacion(db, {
+    ...l,
+    id,
+    atom_id: `atom-${id}`,
+    actualizada_en: cuando,
+    criterios: v.criterios.map((c) => ({ nota: null, ...c })),
+    presentacion: { ...l.presentacion, codigo: v.presentacion ?? l.presentacion.codigo },
+  });
+}
+/** Si una búsqueda por lo que puntúa, avisada por última vez a esa hora, trae la licitación. */
+const avisa = (id: string, hora: string, valoracion = 'solo_precio') =>
+  b
+    .nuevasDeBusqueda(db, { consulta: { valoracion } }, `2026-10-23T${hora}:00.000Z`, AHORA)
+    .items.some((x) => x.id === id);
+const entra = (id: string) =>
+  db
+    .prepare(
+      "INSERT INTO oportunidades (licitacion_id, estado, veredicto_ia, creada_en, actualizada_en) VALUES (?, 'nueva', 'interesa', '2026-10-23T01:00:00.000Z', 'x')",
+    )
+    .run(id);
+
+test('should_tell_a_saved_search_once_when_the_placsp_publishes_the_criteria_late', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  version(t, 'p-80020', { hora: '00:30', criterios: [] });
+  entra('p-80020');
+  assert.equal(avisa('p-80020', '00:00'), false, 'sin criterios no hay etiqueta');
+
+  version(t, 'p-80020', { hora: '08:00', criterios: [PRECIO] });
+  assert.equal(avisa('p-80020', '07:00'), true, 'entró a la 1:00, pero la etiqueta es de las 8:00');
+  assert.equal(avisa('p-80020', '09:00'), false);
+
+  version(t, 'p-80020', { hora: '09:30', criterios: [{ ...PRECIO, descripcion: 'Oferta económica' }] });
+  assert.equal(avisa('p-80020', '09:00'), false, 'otros criterios que también cumplen no la hacen nueva');
+});
+
+test('should_be_new_only_for_the_type_that_the_next_version_reveals', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  // Guardada antes de leer el subtipo, y el nombre no dice que sea el precio: «Sin memoria técnica».
+  const criterio = { tipo: 'OBJ', descripcion: 'Proposición evaluable mediante fórmulas', peso: 100 };
+  version(t, 'p-80021', { hora: '00:30', criterios: [criterio] });
+  entra('p-80021');
+  assert.equal(avisa('p-80021', '00:00', 'sin_memoria'), true);
+  assert.equal(avisa('p-80021', '00:00', 'solo_precio'), false);
+
+  version(t, 'p-80021', { hora: '08:00', criterios: [{ ...criterio, subtipo: '1' }] });
+  assert.equal(avisa('p-80021', '07:00', 'solo_precio'), true);
+  assert.equal(avisa('p-80021', '07:00', 'sin_memoria'), false, 'ya se sabía que no lleva memoria');
+  assert.equal(avisa('p-80021', '07:00', 'solo_precio,sin_memoria'), false, 'cuenta el primero que cumplió');
+});
+
+test('should_not_tell_again_when_the_placsp_confirms_what_the_ficha_said', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  version(t, 'p-80022', { hora: '00:30', criterios: [] });
+  version(t, 'p-80023', { hora: '00:30', criterios: [], lotes: ['1', '2'] });
+  for (const id of ['p-80022', 'p-80023']) {
+    entra(id);
+    ficha(id, '2026-10-23T08:00:00.000Z', 'formula');
+    assert.equal(avisa(id, '07:00'), true, 'la da la ficha');
+  }
+
+  version(t, 'p-80022', { hora: '09:30', criterios: [PRECIO] });
+  // Por lotes manda la PLACSP, pero la ficha ya lo había dicho.
+  const porLotes = ['1', '2'].map((lote) => ({ ...PRECIO, lote }));
+  version(t, 'p-80023', { hora: '09:30', criterios: porLotes, lotes: ['1', '2'] });
+  for (const id of ['p-80022', 'p-80023']) {
+    assert.equal(avisa(id, '00:00'), true);
+    assert.equal(avisa(id, '09:00'), false);
+  }
+});
+
+test('should_tell_when_the_placsp_by_lots_corrects_a_ficha_with_memoria', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  version(t, 'p-80024', { hora: '00:30', criterios: [], lotes: ['1', '2'] });
+  entra('p-80024');
+  ficha('p-80024', '2026-10-23T06:00:00.000Z', 'juicio_valor');
+  version(t, 'p-80024', { hora: '08:00', criterios: [{ ...PRECIO, lote: '1' }], lotes: ['1', '2'] });
+  assert.equal(avisa('p-80024', '07:00'), true, 'la ficha de las 6:00 no dio la etiqueta');
+});
+
+test('should_compare_each_version_with_its_own_rule_and_the_lots_in_play', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const criterios = [
+    { ...PRECIO, lote: '1' },
+    { ...PRECIO, tipo: 'SUBJ', lote: '2' },
+  ];
+  const lotes = ['1', '2'];
+  for (const [id, interes] of [
+    ['p-80025', '1'],
+    ['p-80026', '2'],
+  ] as const) {
+    version(t, id, { hora: '00:30', criterios, lotes, presentacion: '2' });
+    entra(id);
+    db.prepare('UPDATE oportunidades SET lotes_interes = ? WHERE licitacion_id = ?').run(
+      JSON.stringify([{ id: interes, motivo: 'x' }]),
+      id,
+    );
+    version(t, id, { hora: '08:00', criterios, lotes, presentacion: '3' });
+  }
+  assert.equal(avisa('p-80025', '07:00'), true, 'ya no hay que ir a todos los lotes, y el 1 es solo precio');
+  assert.equal(avisa('p-80026', '00:00'), false, 'el lote en juego lleva memoria');
+  const fechas = db.prepare('SELECT solo_precio_en, sin_memoria_en FROM oportunidades WHERE licitacion_id = ?');
+  assert.deepEqual({ ...(fechas.get('p-80026') as object) }, { solo_precio_en: null, sin_memoria_en: null });
 });

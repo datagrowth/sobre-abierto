@@ -155,6 +155,8 @@ type Fila = {
   lotes_interes: string | null;
   error_proceso: string | null;
   creada_en: string | null;
+  solo_precio_en: string | null;
+  sin_memoria_en: string | null;
   pestana: PestanaRevision;
   renovacion_de: string | null;
 };
@@ -222,12 +224,14 @@ function proximoPlazo(r: Fila, ahora: string): string {
 
 function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
   const comunidades = f.comunidad ?? [];
-  // Con `valoracion`, una que ya estaba en la lista puede ser nueva por la etiqueta que trajo su ficha: aquí se dejan
-  // pasar todas las que tienen una ficha desde entonces, y valoracionesDe mira la fecha de la etiqueta.
+  // Con `valoracion`, una que ya estaba en la lista puede ser nueva por la etiqueta que trajo su ficha o una versión de
+  // la PLACSP: aquí se dejan pasar todas las que tienen algo de eso desde entonces, y valoracionesDe mira la fecha.
   const llegada = [
     'COALESCE(o.reaparecida_en, o.creada_en) >= ?',
     ...(f.valoracion?.length
       ? [
+          'o.solo_precio_en >= ?',
+          'o.sin_memoria_en >= ?',
           "EXISTS (SELECT 1 FROM fichas fi WHERE fi.licitacion_id = o.licitacion_id AND fi.estado = 'aprobada' AND fi.creada_en >= ?)",
         ]
       : []),
@@ -244,6 +248,7 @@ function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
       `SELECT l.rowid, l.id, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
       l.fecha_solicitud, l.cpvs, l.tipo_contrato, l.nuts, l.borrada_en, l.datos, l.presentacion_lotes, l.max_lotes_oferta,
       o.estado AS op_estado, o.veredicto_ia, o.motivo_ia, o.motivo_descarte, o.lotes_interes, o.error_proceso, o.renovacion_de,
+      o.solo_precio_en, o.sin_memoria_en,
       COALESCE(o.reaparecida_en, o.creada_en) AS creada_en, ${DE_HERMES} AS de_hermes, ${FICHA} AS con_ficha,
       ${ULTIMA_FICHA('$.recomendacion.decision')} AS decision_ficha, ${ULTIMA_FICHA('$.recomendacion.motivo')} AS motivo_ficha,
       ${ULTIMA_FICHA('$.titulo_corto')} AS titulo_ficha, ${PESTANA_SQL} AS pestana

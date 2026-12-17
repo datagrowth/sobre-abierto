@@ -21,6 +21,8 @@ import type { GuionBaseData } from './oferta/guion.js';
 import { lotesDeMemoria } from './oferta/memoriaLote.js';
 import { descartarSinAviso, descarteNoGo } from './gonogo.js';
 import { fichasDe } from './ficha.js';
+import type { FilaLotes } from './lotes.js';
+import { tiposNuevos } from './valoracion.js';
 import { SQL_TABLA_LECCIONES } from './oferta/libroLecciones.js';
 import { temaDeApartado } from './oferta/temasApartado.js';
 
@@ -287,6 +289,8 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // titulo_palabras: las palabras del objeto ya normalizadas (antecedentes/texto.ts).
 // oportunidades.error_proceso / error_detalle: por qué el proceso automático no la saca adelante
 // (errores.ts, pestaña «Errores»); se recalcula en cada vuelta.
+// oportunidades.solo_precio_en y sin_memoria_en: cuándo una versión posterior de la PLACSP hizo que cumpliera ese filtro de
+// «Qué puntúa» (valoracion.ts); null si ya se sabía al entrar o si la PLACSP no lo ha dicho. Una vez puestas no cambian.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
   oportunidades: {
@@ -300,6 +304,8 @@ const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
     error_detalle: 'TEXT',
     renovacion_de: 'TEXT',
     responsable_id: 'INTEGER',
+    solo_precio_en: 'TEXT',
+    sin_memoria_en: 'TEXT',
   },
   licitaciones: {
     origen: "TEXT NOT NULL DEFAULT 'feed'",
@@ -841,6 +847,30 @@ function guardarAdjudicaciones(db: Db, l: LicitacionData): void {
 export type Guardado = 'nueva' | 'actualizada' | 'igual';
 export type Origen = 'feed' | 'historico';
 
+/**
+ * Apunta cuándo la PLACSP hizo que una oportunidad cumpliera cada filtro de «Qué puntúa», para que sus búsquedas
+ * guardadas la cuenten como nueva desde entonces. Va antes de pisar la versión anterior, que es con la que se compara.
+ * Casi nada del histórico tiene oportunidad: sin ella, solo cuesta una búsqueda por clave.
+ */
+function anotarValoracion(db: Db, id: string, nueva: FilaLotes): void {
+  const enJuego = db
+    .prepare('SELECT lotes_interes, lotes_prefiltro FROM oportunidades WHERE licitacion_id = ?')
+    .get(id) as Pick<FilaLotes, 'lotes_interes' | 'lotes_prefiltro'> | undefined;
+  if (!enJuego) return;
+  const previa = db
+    .prepare(
+      'SELECT datos, presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion FROM licitaciones WHERE id = ?',
+    )
+    .get(id) as FilaLotes;
+  const tipos = tiposNuevos({ ...previa, ...enJuego }, { ...nueva, ...enJuego });
+  if (!tipos.length) return;
+  const ts = ahora();
+  db.prepare(
+    `UPDATE oportunidades SET solo_precio_en = COALESCE(solo_precio_en, ?), sin_memoria_en = COALESCE(sin_memoria_en, ?)
+    WHERE licitacion_id = ?`,
+  ).run(tipos.includes('solo_precio') ? ts : null, tipos.includes('sin_memoria') ? ts : null, id);
+}
+
 /** Inserta o actualiza una licitación si lo que llega es igual o más reciente. */
 export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'feed'): Guardado {
   const previa = db.prepare('SELECT actualizada_en FROM licitaciones WHERE id = ?').get(l.id) as
@@ -873,6 +903,12 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
     organo,
     mapper: VERSION_MAPPER,
   });
+  const reglaLotes = {
+    presentacion_lotes: presentacion.codigo,
+    max_lotes_oferta: presentacion.maximo_lotes,
+    max_lotes_adjudicacion: presentacion.maximo_adjudicables,
+  };
+  if (previa) anotarValoracion(db, l.id, { datos, ...reglaLotes });
   db.prepare(
     `INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, url, estado, actualizada_en, organo_nombre,
       organo_nif, tipo_contrato, procedimiento, presupuesto_sin_iva, valor_estimado, cpvs, nuts, lugar, fecha_limite, datos, vista_en, origen,
@@ -898,9 +934,7 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
     datos,
     vista_en: ahora(),
     origen,
-    presentacion_lotes: presentacion.codigo,
-    max_lotes_oferta: presentacion.maximo_lotes,
-    max_lotes_adjudicacion: presentacion.maximo_adjudicables,
+    ...reglaLotes,
     organo_dir3: organo.dir3,
     organo_norm: normalizarOrgano(organo.nombre, organo.superior ?? null),
     titulo_palabras: palabrasTexto(l.titulo),

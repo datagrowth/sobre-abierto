@@ -165,37 +165,56 @@ export function cumpleValoracion(v: Valoracion | null, filtro: readonly TipoValo
   return filtro.some((tipo) => (tipo === 'sin_memoria' ? v.marcas.length > 0 : v.marcas.some((m) => m.tipo === tipo)));
 }
 
+/** Los tipos que el contrato no cumplía con la versión anterior de la PLACSP y cumple con la nueva, sin mirar la ficha. */
+export function tiposNuevos(antes: FilaLotes, despues: FilaLotes): TipoValoracion[] {
+  const [previa, nueva] = [valoracionDe(antes), valoracionDe(despues)];
+  return TIPOS_VALORACION.filter((tipo) => !cumpleValoracion(previa, [tipo]) && cumpleValoracion(nueva, [tipo]));
+}
+
+// oportunidades.solo_precio_en y sin_memoria_en: cuándo lo dijo una versión posterior de la PLACSP (store.ts).
+type FechasPlacsp = Record<`${TipoValoracion}_en`, string | null>;
+type FilaValorable = FilaLotes & FechasPlacsp & { id: string; creada_en: string | null };
 /** valoracion: la vigente. desde: cuándo se supo que cumple el filtro; null si la vigente no lo cumple. */
 type ValoracionLeida = { valoracion: Valoracion | null; desde: string | null };
-type FichaLeida = { criterios: string | null; regla: string | null; creada_en: string | null };
+type FichaLeida = { criterios: string | null; regla: string | null; creada_en: string };
 
-// La PLACSP sola, antes de que haya ficha.
-const SIN_FICHA: FichaLeida = { criterios: null, regla: null, creada_en: null };
+/** Cuándo dio la etiqueta la primera ficha que la dio, con sus propios criterios y no con lo que publica hoy la PLACSP. */
+function primeraFicha(nuevasPrimero: FichaLeida[], filtro: readonly TipoValoracion[]): string | null {
+  return (
+    nuevasPrimero.filter((x) => cumpleValoracion(valoracionDe({ datos: '{}' }, x.criterios), filtro)).at(-1)
+      ?.creada_en ?? null
+  );
+}
 
 /**
- * Lee la valoración de cada fila con sus fichas aprobadas. La vigente es la última (la de id mayor). `desde` no es
- * siempre la entrada en la lista (creada_en de la fila): si la etiqueta la dio una ficha, cuenta la primera que la dio.
- * Así la licitación es nueva para quien filtra cuando llega la etiqueta, y no otra vez cuando la ficha se regenera.
+ * Lee la valoración de cada fila con sus fichas aprobadas. La vigente es la última (la de id mayor). `desde` es la
+ * entrada en la lista (creada_en de la fila) o, si la etiqueta se supo después, lo primero que la dio: una versión de
+ * la PLACSP o una ficha. Así la licitación es nueva para quien filtra cuando llega la etiqueta, y no otra vez cuando la
+ * ficha se regenera o la PLACSP la confirma.
  */
 export function lectorValoracion(
   db: Db,
   filtro: readonly TipoValoracion[] = [],
-): (f: FilaLotes & { id: string; creada_en: string | null }) => ValoracionLeida {
+): (f: FilaValorable) => ValoracionLeida {
   const fichas = db.prepare(
     `SELECT json_extract(datos, '$.criterios') AS criterios, json_extract(datos, '$.presentacion_lotes.regla') AS regla, creada_en
     FROM fichas WHERE licitacion_id = ? AND estado = 'aprobada' ORDER BY id DESC`,
   );
   return (f) => {
-    const valorar = (x: FichaLeida) => valoracionDe({ ...f, regla_ficha: x.regla }, x.criterios);
-    const vigente = (fichas.get(f.id) as FichaLeida | undefined) ?? SIN_FICHA;
-    const valoracion = valorar(vigente);
+    const vigente = fichas.get(f.id) as FichaLeida | undefined;
+    const valoracion = valoracionDe({ ...f, regla_ficha: vigente?.regla ?? null }, vigente?.criterios);
     if (!cumpleValoracion(valoracion, filtro)) return { valoracion, desde: null };
+    const dePlacsp = vigente ? valoracionDe({ ...f, regla_ficha: null }) : valoracion;
+    const fechas = filtro.filter((tipo) => cumpleValoracion(dePlacsp, [tipo])).map((tipo) => f[`${tipo}_en`]);
     // Ya se sabía al entrar. Las demás fichas solo se leen si la fecha depende de ellas: cada una pesa decenas de KB.
-    if (!filtro.length || vigente === SIN_FICHA || cumpleValoracion(valorar(SIN_FICHA), filtro))
-      return { valoracion, desde: f.creada_en };
-    const deViejaANueva = (fichas.all(f.id) as FichaLeida[]).reverse();
-    const primera = deViejaANueva.find((x) => cumpleValoracion(valorar(x), filtro)) ?? vigente;
-    const fechas = [f.creada_en, primera.creada_en].filter((x) => x !== null).sort();
-    return { valoracion, desde: fechas.at(-1) ?? null };
+    if (!filtro.length || fechas.includes(null)) return { valoracion, desde: f.creada_en };
+    const deFicha = vigente ? primeraFicha(fichas.all(f.id) as FichaLeida[], filtro) : null;
+    const seSupo = [...fechas, deFicha].filter((x) => x !== null).sort()[0] ?? null;
+    const desde =
+      [f.creada_en, seSupo]
+        .filter((x) => x !== null)
+        .sort()
+        .at(-1) ?? null;
+    return { valoracion, desde };
   };
 }

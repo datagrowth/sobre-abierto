@@ -326,3 +326,23 @@ test('should_take_the_last_ficha_by_id_as_the_current_one', () => {
   assert.equal(listaRevision(db, filtro(), AHORA).items[0]!.valoracion, null);
   assert.equal(listaRevision(db, filtro({ valoracion: 'solo_precio' }), AHORA).total, 0);
 });
+
+test('should_open_a_database_from_before_the_label_dates_and_count_from_the_entry', () => {
+  // Arrange: una base sin las dos columnas, con una licitación que ya era solo precio.
+  const { db, ids } = conOportunidades([{ titulo: 'Analítica', publicada: '2026-10-01', estado: 'nueva' }]);
+  criterios(db, ids[0]!, [['OBJ', '1', 100]]);
+  for (const columna of ['solo_precio_en', 'sin_memoria_en'])
+    db.exec(`ALTER TABLE oportunidades DROP COLUMN ${columna}`);
+  const dir = path.dirname(db.name);
+  db.close();
+
+  // Act
+  const abierta = abrirLicitaciones(dir);
+  abiertas.push(abierta);
+  const desde = (creada_desde: string) =>
+    listaRevision(abierta, filtro({ valoracion: 'solo_precio', creada_desde }), AHORA).items.map((x) => x.id);
+
+  // Assert: entró el 1 de octubre a las 10:00.
+  assert.deepEqual(desde('2026-10-01T09:00:00Z'), ids);
+  assert.deepEqual(desde('2026-10-02T00:00:00Z'), []);
+});
