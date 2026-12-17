@@ -144,6 +144,8 @@ const BASE = {
     status: 200,
     body: { agentes: 2, ultima_llamada: '2026-10-23T07:57:00.000Z', llamadas_24h: 41 },
   },
+  // Oportunidades › Desiertas: ninguna, salvo que el spec sirva las suyas.
+  'GET /api/licitaciones/desiertas': { status: 200, body: { total: 0, items: [] } },
   'GET /api/licitaciones/busquedas': {
     status: 200,
     body: {

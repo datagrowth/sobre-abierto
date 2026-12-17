@@ -5,12 +5,16 @@ import {
   conPagina,
   etiquetaCpv,
   textoEnPliego,
+  consultaDesiertas,
   consultaRevision,
+  contratoDesierta,
   plazoQueManda,
+  PESTANAS_OPORTUNIDADES,
   unirPaginas,
   filtrosIniciales,
   leerImporte,
   textoOpinion,
+  textoPieDesiertas,
   textoPieOportunidades,
   tituloValoracion,
 } from './oportunidadesFormato.js';
@@ -166,4 +170,69 @@ test('should_say_where_the_label_comes_from_and_that_a_memory_may_still_be_asked
   const PUEDE = ' El pliego puede pedir una memoria aunque no la puntúe.';
   assert.equal(tituloValoracion({ origen: 'placsp' }), `Según los criterios publicados en la PLACSP.${PUEDE}`);
   assert.equal(tituloValoracion({ origen: 'ficha' }), `Según la ficha de Hermes, que ha leído el pliego.${PUEDE}`);
+});
+
+test('should_send_only_the_filters_that_make_sense_for_the_deserted_ones', () => {
+  // Arrange: con una opinión y «solo precio» marcadas, que en Desiertas no significan nada.
+  const filtros = {
+    ...filtrosIniciales(PREFILTRO),
+    opinion: ['interesa'],
+    valoracion: ['solo_precio'],
+    importe_max: 90000,
+    comunidades: ['ES70', 'ES30'],
+  };
+
+  // Act
+  const q = new URLSearchParams(consultaDesiertas({ texto: ' cabildo ', filtros, pagina: 2 }));
+  const sinNada = new URLSearchParams(consultaDesiertas({ filtros: filtrosIniciales(null) }));
+
+  // Assert
+  assert.deepEqual([...q.keys()].sort(), [
+    'comunidad',
+    'cpv',
+    'excluir',
+    'idiomas',
+    'importe_max',
+    'importe_min',
+    'limite',
+    'pagina',
+    'palabras',
+    'texto',
+    'tipos',
+  ]);
+  assert.equal(q.get('texto'), 'cabildo');
+  assert.equal(q.get('pagina'), '2');
+  assert.equal(q.get('limite'), '50');
+  assert.equal(q.get('cpv'), '72,80');
+  assert.equal(q.get('comunidad'), 'ES70,ES30');
+  assert.deepEqual([...sinNada.keys()], ['pagina', 'limite']);
+});
+
+test('should_send_the_same_filters_as_the_list_of_pending_ones', () => {
+  // Arrange
+  const filtros = { ...filtrosIniciales(PREFILTRO), comunidades: ['ES70'] };
+
+  // Act
+  const desiertas = new URLSearchParams(consultaDesiertas({ texto: 'ia', filtros }));
+  const revision = new URLSearchParams(
+    consultaRevision({ texto: 'ia', filtros: { ...filtros, opinion: ['interesa', 'revisar', 'descartar'] } }),
+  );
+
+  // Assert
+  for (const [k, v] of desiertas) assert.equal(revision.get(k), v, k);
+});
+
+test('should_have_the_deserted_tab_last_and_open_from_its_own_key', () => {
+  assert.deepEqual(PESTANAS_OPORTUNIDADES.at(-1), { key: 'desiertas', label: 'Desiertas' });
+});
+
+test('should_name_the_contract_and_lot_of_a_deserted_one', () => {
+  assert.equal(contratoDesierta({ titulo_corto: 'Formación FFI', lote: '' }), '«Formación FFI»');
+  assert.equal(contratoDesierta({ titulo_corto: 'Formación FFI', lote: '2' }), '«Formación FFI», lote 2');
+});
+
+test('should_count_the_deserted_ones_in_the_footer', () => {
+  assert.equal(textoPieDesiertas(4, 4), '4 desiertas');
+  assert.equal(textoPieDesiertas(1, 1), '1 desierta');
+  assert.equal(textoPieDesiertas(50, 120), '50 de 120 desiertas');
 });

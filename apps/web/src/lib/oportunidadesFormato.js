@@ -11,6 +11,8 @@ export const PESTANAS_OPORTUNIDADES = [
   { key: 'sin_cribar', label: 'Sin cribar' },
   { key: 'errores', label: 'Errores' },
   { key: 'descartadas', label: 'Descartadas' },
+  // Sin número: sus cuentas no salen de /revision sino de /desiertas.
+  { key: 'desiertas', label: 'Desiertas' },
 ];
 export const PESTANA_INICIAL = 'por_revisar';
 
@@ -91,6 +93,26 @@ export function consultaRevision({
   return q.toString();
 }
 
+/**
+ * La consulta de GET /desiertas: los filtros de Oportunidades que valen para algo ya resuelto. No llevan ni la
+ * pestaña, ni la opinión de Hermes, ni qué puntúa, ni la búsqueda en los pliegos.
+ */
+export function consultaDesiertas({ texto = '', filtros, pagina = 1, limite = 50 }) {
+  const q = new URLSearchParams({ pagina: String(pagina), limite: String(limite) });
+  if (texto.trim()) q.set('texto', texto.trim());
+  const f = filtros ?? filtrosIniciales(null);
+  if (f.comunidades?.length) q.set('comunidad', f.comunidades.join(','));
+  if (f.importe_min !== null) q.set('importe_min', String(f.importe_min));
+  if (f.importe_max !== null) q.set('importe_max', String(f.importe_max));
+  for (const k of ['cpv', 'palabras', 'excluir', 'tipos', 'idiomas']) if (f[k].length) q.set(k, f[k].join(','));
+  return q.toString();
+}
+
+/** «Título», o «Título», lote 2» si la desierta es de un lote: de qué contrato habla el botón de avisar. */
+export function contratoDesierta(d) {
+  return `«${d.titulo_corto}»${d.lote ? `, lote ${d.lote}` : ''}`;
+}
+
 // Se ve en la nota del filtro, porque el título de la etiqueta no sale en táctil ni con teclado.
 export const PUEDE_PEDIR_MEMORIA = 'El pliego puede pedir una memoria aunque no la puntúe.';
 
@@ -119,6 +141,11 @@ export function textoPieOportunidades(vistas, total) {
   return vistas === total
     ? plural(total, 'oportunidad', 'oportunidades')
     : `${vistas} de ${plural(total, 'oportunidad', 'oportunidades')}`;
+}
+
+/** «12 de 40 desiertas» al pie de la lista de desiertas. */
+export function textoPieDesiertas(vistas, total) {
+  return vistas === total ? plural(total, 'desierta') : `${vistas} de ${plural(total, 'desierta')}`;
 }
 
 /** La misma consulta pidiendo otra página. */

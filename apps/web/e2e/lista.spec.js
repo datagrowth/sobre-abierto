@@ -3,7 +3,7 @@
 // y Descartar con motivo desde la fila, los filtros del prefiltro en la consulta y la ficha en su
 // propia página con migas para volver, y «Ver más» pasadas las 50 primeras.
 import { test, expect } from '@playwright/test';
-import { servirFixture } from './api.js';
+import { desbordeHorizontal, entrarComo, persona, servirFixture, USUARIOS } from './api.js';
 
 const CASO_E = 'p-91000080';
 const LISTA = '/#/oportunidades';
@@ -41,7 +41,7 @@ const ITEMS = [
     titulo_corto: 'Formación FFI',
     valoracion: { origen: 'placsp', marcas: [{ tipo: 'solo_precio', lotes: ['2'], texto: 'Solo precio · lote 2' }] },
   }),
-  fila('p-3', { opinion: 'revisar' }),
+  fila('p-3', { opinion: 'revisar', desierta_de: 'p-7|2' }),
 ];
 const CUENTAS = { por_revisar: 3, sin_cribar: 2, errores: 1, descartadas: 31 };
 
@@ -67,6 +67,42 @@ async function servirLista(page) {
   return consultas;
 }
 
+// Una desierta de un lote, sin aviso pedido; `extra` cambia lo que cada test necesite.
+const DESIERTA = {
+  id: 'p-7|2',
+  licitacion_id: 'p-7',
+  lote: '2',
+  titulo: 'Servicio de formación para personal municipal',
+  titulo_corto: 'Formación municipal',
+  nombre_lote: 'Formación en IA',
+  organo: 'Ayuntamiento de Ejemplo',
+  fecha: '2026-09-14',
+  importe: 52000,
+  ofertas: 2,
+  que_paso: 'Se presentaron 2 y ninguna valió',
+  avisar: false,
+  encontrada_id: null,
+};
+
+async function servirDesiertas(page, items = [DESIERTA], total = items.length) {
+  const consultas = [];
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/desiertas',
+    (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const q = new URL(route.request().url()).searchParams;
+      consultas.push(q);
+      const desde = (Number(q.get('pagina')) - 1) * Number(q.get('limite'));
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ total, items: items.slice(desde, desde + Number(q.get('limite'))) }),
+      });
+    },
+  );
+  return consultas;
+}
+
 test('should_show_the_four_tabs_and_dim_what_hermes_discarded', async ({ page }) => {
   // Arrange
   await servirLista(page);
@@ -82,6 +118,19 @@ test('should_show_the_four_tabs_and_dim_what_hermes_discarded', async ({ page })
   await expect(page.locator(`tr[data-fila="${CASO_E}"]`)).not.toHaveAttribute('data-apagada', 'true');
   await expect(page.getByTestId('aplicar-p-1')).toBeVisible();
   await expect(page.getByTestId('lista-pie')).toHaveText('3 oportunidades');
+  await expect(page.getByTestId('oportunidades-pestana-desiertas')).toHaveText('Desiertas');
+});
+
+test('should_mark_a_pending_one_that_looks_like_a_deserted_one_that_someone_followed', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+
+  // Act
+  await page.goto(LISTA);
+
+  // Assert
+  await expect(page.getByTestId('desierta-p-3')).toHaveText('quedó desierta antes');
+  await expect(page.locator('[data-testid^="desierta-"]')).toHaveCount(1);
 });
 
 test('should_show_and_filter_what_scores_only_the_price', async ({ page }) => {
@@ -211,4 +260,264 @@ test('should_load_more_than_fifty_with_see_more', async ({ page }) => {
   await expect(page.getByTestId('lista-pie')).toHaveText('120 oportunidades');
   await expect(page.locator('tr[data-fila="p-1119"]')).toBeVisible();
   await expect(page.getByTestId('lista-ver-mas')).toHaveCount(0);
+});
+
+test('should_list_deserted_contracts_and_ask_to_be_told_if_they_come_back', async ({ page }) => {
+  await servirLista(page);
+  await servirDesiertas(page);
+  await page.goto('/#/oportunidades/desiertas');
+  await expect(page.getByTestId('oportunidades-pestana-desiertas')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('oportunidades-pestana-por_revisar')).toContainText('3');
+  await expect(page.locator('tr[data-fila="p-7|2"]')).toContainText('Se presentaron 2 y ninguna valió');
+  for (const id of ['guardar-busqueda', 'oportunidades-csv', 'buscar-en-pliegos'])
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  for (const grupo of ['Opinión de Hermes', 'Qué puntúa']) await expect(page.getByText(grupo)).toHaveCount(0);
+  await page.getByTestId('avisar-desierta-p-7-2').click();
+  await expect(page.getByText('entrará en Por revisar como «quedó desierta antes»')).toBeVisible();
+  expect(page.__escrituras).toEqual([
+    { metodo: 'POST', ruta: '/api/licitaciones/desiertas/avisar', cuerpo: { licitacion_id: 'p-7', lote: '2' } },
+  ]);
+});
+
+test('should_show_the_lot_the_date_and_the_amount_of_a_deserted_one_and_open_its_ficha', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page, [
+    DESIERTA,
+    { ...DESIERTA, id: 'p-8|', licitacion_id: 'p-8', lote: '', nombre_lote: null },
+  ]);
+
+  // Act
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Assert
+  const fila = page.locator('tr[data-fila="p-7|2"]');
+  await expect(fila).toContainText('Lote 2 · Formación en IA');
+  await expect(fila).toContainText('Ayuntamiento de Ejemplo');
+  await expect(fila).toContainText('52.000 €');
+  await expect(fila).toContainText('14 sept');
+  await expect(page.locator('tr[data-fila="p-8|"]')).not.toContainText('Lote');
+  await expect(page.getByTestId('avisar-desierta-p-8-contrato')).toBeVisible();
+  await expect(page.getByTestId('lista-pie')).toHaveText('2 desiertas');
+
+  // Act: el título es un botón, también para el teclado.
+  await fila.getByRole('button', { name: 'Formación municipal', exact: true }).press('Enter');
+
+  // Assert
+  await expect(page).toHaveURL(/#\/licitacion\/p-7$/);
+});
+
+test('should_name_the_contract_in_the_notice_button_and_say_when_it_is_already_on', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page, [DESIERTA, { ...DESIERTA, id: 'p-9|', licitacion_id: 'p-9', lote: '', avisar: true }]);
+
+  // Act
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Assert
+  const apagado = page.getByRole('button', { name: /^Avisarme si vuelve a salir: «Formación municipal», lote 2/ });
+  await expect(apagado).toHaveText('Avisarme');
+  const encendido = page.getByTestId('avisar-desierta-p-9-contrato');
+  await expect(encendido).toHaveText('Avisando');
+  await expect(encendido).toHaveAccessibleName(/^Avisando de «Formación municipal».*quitar el aviso/);
+});
+
+test('should_stop_following_a_deserted_one_with_a_second_press', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page, [{ ...DESIERTA, avisar: true }]);
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Act
+  await page.getByTestId('avisar-desierta-p-7-2').click();
+
+  // Assert
+  await expect(page.getByText('Ya no te avisamos de esta desierta.')).toBeVisible();
+  expect(page.__escrituras).toEqual([
+    { metodo: 'DELETE', ruta: '/api/licitaciones/desiertas/avisar', cuerpo: { licitacion_id: 'p-7', lote: '2' } },
+  ]);
+});
+
+test('should_link_to_the_new_licitacion_when_a_followed_one_came_back', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page, [{ ...DESIERTA, avisar: true, encontrada_id: 'p-77' }]);
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Act
+  await page.getByRole('button', { name: 'Ver la nueva licitación de «Formación municipal», lote 2' }).click();
+
+  // Assert
+  await expect(page).toHaveURL(/#\/licitacion\/p-77$/);
+});
+
+test('should_say_why_the_notice_failed_and_leave_the_button_ready_to_try_again', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page);
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/desiertas/avisar',
+    (route) =>
+      route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'sin_organo', message: 'La PLACSP no identifica al órgano de este contrato.' }),
+      }),
+  );
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Act
+  await page.getByTestId('avisar-desierta-p-7-2').click();
+
+  // Assert
+  await expect(page.getByRole('alert')).toContainText('La PLACSP no identifica al órgano de este contrato.');
+  await expect(page.getByTestId('avisar-desierta-p-7-2')).toHaveText('Avisarme');
+  await expect(page.getByTestId('avisar-desierta-p-7-2')).toBeEnabled();
+});
+
+test('should_not_offer_the_notice_to_a_reader', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page);
+  await entrarComo(page, persona(USUARIOS[2]));
+
+  // Act
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Assert
+  await expect(page.getByTestId('avisar-desierta-p-7-2')).toBeDisabled();
+});
+
+test('should_say_there_are_none_and_how_to_widen_the_search', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page, []);
+
+  // Act
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Assert
+  await expect(page.getByText('Ninguna desierta en los últimos 12 meses')).toBeVisible();
+  await expect(
+    page.getByText('Con estos filtros no queda ninguna. Quita algún filtro o ajusta tus CPV en Ajustes.'),
+  ).toBeVisible();
+  await expect(page.getByText('Aún no hay oportunidades aquí')).toHaveCount(0);
+});
+
+test('should_say_the_request_failed_instead_of_saying_there_are_none', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/desiertas',
+    (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'fallo', message: 'No se pudo leer la base de datos.' }),
+      }),
+  );
+
+  // Act
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Assert
+  await expect(page.getByRole('alert')).toContainText('No se pudo leer la base de datos.');
+  await expect(page.getByText('Ninguna desierta en los últimos 12 meses')).toHaveCount(0);
+});
+
+test('should_send_the_filters_and_go_back_to_the_first_page_when_they_change', async ({ page }) => {
+  // Arrange: 120 desiertas, servidas de 50 en 50.
+  await servirLista(page);
+  const todas = Array.from({ length: 120 }, (_, i) => ({
+    ...DESIERTA,
+    id: `p-${1000 + i}|`,
+    licitacion_id: `p-${1000 + i}`,
+    lote: '',
+  }));
+  const consultas = await servirDesiertas(page, todas);
+  await page.goto('/#/oportunidades/desiertas');
+  await expect(page.getByTestId('lista-pie')).toHaveText('50 de 120 desiertas');
+  await page.getByTestId('lista-ver-mas').click();
+  await expect(page.getByTestId('lista-pie')).toHaveText('100 de 120 desiertas');
+
+  // Act
+  await page.getByRole('group', { name: 'Tipo de contrato' }).getByLabel('Obras').check();
+
+  // Assert
+  await expect.poll(() => consultas.at(-1).get('tipos')).toContain('3');
+  await expect(page.getByTestId('lista-pie')).toHaveText('50 de 120 desiertas');
+  expect(consultas.at(-1).get('pagina')).toBe('1');
+  expect(consultas.at(-1).has('pestana')).toBe(false);
+  expect(consultas.at(-1).has('opinion')).toBe(false);
+});
+
+test('should_ignore_a_late_answer_to_an_older_search', async ({ page }) => {
+  // Arrange: la respuesta a la búsqueda vieja llega después que la de la nueva.
+  await servirLista(page);
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/desiertas',
+    async (route) => {
+      const texto = new URL(route.request().url()).searchParams.get('texto');
+      const item = {
+        ...DESIERTA,
+        id: `${texto ?? 'nada'}|`,
+        licitacion_id: texto ?? 'nada',
+        lote: '',
+        titulo_corto: `Contrato ${texto ?? 'nada'}`,
+      };
+      if (texto === 'vieja') await new Promise((r) => setTimeout(r, 1200));
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ total: 1, items: texto ? [item] : [] }),
+      });
+    },
+  );
+  await page.goto('/#/oportunidades/desiertas');
+  const buscador = page.getByLabel('Buscar oportunidades');
+
+  // Act
+  await buscador.fill('vieja');
+  await page.waitForTimeout(450);
+  await buscador.fill('nueva');
+
+  // Assert
+  await expect(page.getByText('Contrato nueva')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByText('Contrato nueva')).toBeVisible();
+  await expect(page.getByText('Contrato vieja')).toHaveCount(0);
+});
+
+test('should_keep_the_tabs_reachable_by_link_and_keyboard', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page);
+  await page.goto('/#/oportunidades/descartadas');
+
+  // Act
+  await page.getByTestId('oportunidades-pestana-descartadas').focus();
+  await page.keyboard.press('ArrowRight');
+
+  // Assert
+  await expect(page).toHaveURL(/#\/oportunidades\/desiertas$/);
+  await expect(page.getByTestId('oportunidades-pestana-desiertas')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('oportunidades-pestana-desiertas')).toBeFocused();
+});
+
+test('should_not_scroll_sideways_at_400px_in_the_deserted_tab', async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 400, height: 900 });
+  await servirLista(page);
+  await servirDesiertas(page, [
+    DESIERTA,
+    { ...DESIERTA, id: 'p-9|', licitacion_id: 'p-9', lote: '', avisar: true, encontrada_id: 'p-99' },
+  ]);
+
+  // Act
+  await page.goto('/#/oportunidades/desiertas');
+  await expect(page.locator('tr[data-fila="p-7|2"]')).toBeVisible();
+
+  // Assert
+  expect(await desbordeHorizontal(page)).toBeLessThanOrEqual(0);
 });

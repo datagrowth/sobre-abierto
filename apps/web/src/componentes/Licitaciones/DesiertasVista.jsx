@@ -1,0 +1,178 @@
+// Oportunidades › Desiertas: lo que quedó desierto en los últimos 12 meses, con los filtros de Oportunidades, y
+// «Avisarme» si el órgano lo vuelve a publicar: la nueva entra en Por revisar como «quedó desierta antes».
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { licitacionesApi } from '../../lib/licitacionesApi';
+import { euros, fechaCorta } from '../../lib/formato';
+import { conPagina, contratoDesierta, textoPieDesiertas, unirPaginas } from '../../lib/oportunidadesFormato';
+import usePeticionVigente from '../../hooks/usePeticionVigente';
+import { Aviso, Boton, Esqueleto, Tabla, Vacio } from '../ui';
+
+const AVISO_SEGUIDA = 'Si el órgano la vuelve a publicar, entrará en Por revisar como «quedó desierta antes».';
+const AVISO_DEJADA = 'Ya no te avisamos de esta desierta.';
+
+// Las páginas vistas se recargan juntas (un evento o «Avisarme» no devuelven a las 50 primeras); otra consulta
+// (un filtro, la búsqueda) vuelve a la primera. Una respuesta de una consulta anterior que llegue tarde no cuenta.
+function useDesiertas(consulta, version) {
+  const [carga, setCarga] = useState({ kind: 'loading', consulta });
+  const paginas = useRef(1);
+  const anterior = useRef(null);
+  const nuevaPeticion = usePeticionVigente();
+  const pedir = useCallback(
+    (n) => {
+      const vigente = nuevaPeticion();
+      const pedidas = Array.from({ length: n }, (_, i) => licitacionesApi.desiertas(conPagina(consulta, i + 1)));
+      return Promise.all(pedidas).then(
+        (ps) => {
+          if (!vigente()) return;
+          paginas.current = n;
+          setCarga({ kind: 'ready', data: unirPaginas(ps), consulta });
+        },
+        (e) => vigente() && setCarga({ kind: 'error', message: e.message, consulta }),
+      );
+    },
+    [consulta, nuevaPeticion],
+  );
+  useEffect(() => {
+    const n = anterior.current === pedir ? paginas.current : 1;
+    anterior.current = pedir;
+    pedir(n);
+  }, [pedir, version]);
+  const cargar = useCallback(() => pedir(paginas.current), [pedir]);
+  const verMas = useCallback(() => pedir(paginas.current + 1), [pedir]);
+  // Con otra consulta no se enseña lo de la anterior mientras llega la nueva.
+  return { carga: carga.consulta === consulta ? carga : { kind: 'loading' }, cargar, verMas };
+}
+
+// Las acciones de la fila no abren la ficha.
+const parar = (e) => e.stopPropagation();
+
+function CeldaAviso({ d, onAvisar, ocupada, onVerLicitacion }) {
+  const contrato = contratoDesierta(d);
+  return (
+    <span className="grid gap-1 justify-items-start" onClick={parar} onKeyDown={parar} role="presentation">
+      <Boton
+        tamano="pequeno"
+        escribe
+        variante={d.avisar ? 'texto' : undefined}
+        cargando={ocupada}
+        testid={`avisar-desierta-${d.licitacion_id}-${d.lote || 'contrato'}`}
+        etiqueta={
+          d.avisar ? `Avisando de ${contrato}: pulsa para quitar el aviso` : `Avisarme si vuelve a salir: ${contrato}`
+        }
+        onClick={() => onAvisar(d)}
+      >
+        {d.avisar ? 'Avisando' : 'Avisarme'}
+      </Boton>
+      {d.encontrada_id && (
+        <Boton
+          variante="texto"
+          tamano="pequeno"
+          etiqueta={`Ver la nueva licitación de ${contrato}`}
+          onClick={() => onVerLicitacion(d.encontrada_id)}
+        >
+          Ver la nueva
+        </Boton>
+      )}
+    </span>
+  );
+}
+
+function columnas(onAvisar, ocupado, onVerLicitacion) {
+  return [
+    {
+      clave: 'titulo',
+      titulo: 'Contrato',
+      celda: (d) => (
+        <span className="grid">
+          <button
+            type="button"
+            className="text-left font-medium text-cuerpo text-tinta bg-transparent border-0 p-0 cursor-pointer hover:underline"
+            onClick={(e) => {
+              parar(e);
+              onVerLicitacion(d.licitacion_id);
+            }}
+            title={d.titulo}
+          >
+            {d.titulo_corto}
+          </button>
+          {d.lote && (
+            <span className="text-leyenda text-tinta">
+              Lote {d.lote}
+              {d.nombre_lote ? ` · ${d.nombre_lote}` : ''}
+            </span>
+          )}
+          <span className="text-leyenda text-tinta-2">{d.organo}</span>
+        </span>
+      ),
+    },
+    { clave: 'fecha', titulo: 'Fecha', celda: (d) => <span className="whitespace-nowrap">{fechaCorta(d.fecha)}</span> },
+    { clave: 'importe', titulo: 'Importe', alinear: 'derecha', celda: (d) => euros(d.importe), ancho: 110 },
+    { clave: 'que_paso', titulo: 'Qué pasó', celda: (d) => d.que_paso },
+    {
+      clave: 'avisar',
+      titulo: <span className="sr-only">Aviso</span>,
+      nitida: true,
+      ancho: 150,
+      celda: (d) => (
+        <CeldaAviso d={d} onAvisar={onAvisar} ocupada={ocupado === d.id} onVerLicitacion={onVerLicitacion} />
+      ),
+    },
+  ];
+}
+
+/**
+ * consulta: la de GET /desiertas (consultaDesiertas); onVerLicitacion(id): abre la ficha. Se monta al abrir la pestaña:
+ * al volver a ella empieza de la primera página.
+ */
+export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
+  const { carga, cargar, verMas } = useDesiertas(consulta, version);
+  const [ocupado, setOcupado] = useState(null);
+  const [aviso, setAviso] = useState(null);
+  const avisar = async (d) => {
+    setOcupado(d.id);
+    try {
+      await licitacionesApi.avisarDesierta({ licitacion_id: d.licitacion_id, lote: d.lote }, !d.avisar);
+      setAviso({ tono: 'ok', texto: d.avisar ? AVISO_DEJADA : AVISO_SEGUIDA });
+      await cargar();
+    } catch (e) {
+      setAviso({ tono: 'error', texto: e.message });
+    } finally {
+      setOcupado(null);
+    }
+  };
+  const datos = carga.kind === 'ready' ? carga.data : null;
+  return (
+    <div className="grid gap-1.5 min-w-0" data-testid="desiertas">
+      {aviso && <Aviso tono={aviso.tono}>{aviso.texto}</Aviso>}
+      {carga.kind === 'loading' && <Esqueleto lineas={5} etiqueta="Cargando desiertas…" />}
+      {carga.kind === 'error' && <Aviso tono="error">{carga.message}</Aviso>}
+      {datos && datos.total === 0 && (
+        <Vacio
+          titulo="Ninguna desierta en los últimos 12 meses"
+          texto="Con estos filtros no queda ninguna. Quita algún filtro o ajusta tus CPV en Ajustes."
+        />
+      )}
+      {datos && datos.total > 0 && (
+        <>
+          <Tabla
+            columnas={columnas(avisar, ocupado, onVerLicitacion)}
+            filas={datos.items}
+            onFila={(d) => onVerLicitacion(d.licitacion_id)}
+            etiqueta="Oportunidades: Desiertas"
+            testid="tabla-desiertas"
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            <p data-testid="lista-pie" className="m-0 text-leyenda text-tinta-2">
+              {textoPieDesiertas(datos.items.length, datos.total)}
+            </p>
+            {datos.items.length < datos.total && (
+              <Boton tamano="pequeno" onClick={verMas} testid="lista-ver-mas">
+                Ver {Math.min(50, datos.total - datos.items.length)} más
+              </Boton>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
