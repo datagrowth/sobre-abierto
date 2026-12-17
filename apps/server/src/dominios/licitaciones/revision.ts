@@ -16,6 +16,7 @@ import { ESTADOS, PROCEDIMIENTOS, nombreDe } from './placsp/codigos.js';
 import { evaluarConLotes, pasaSinTema, type FiltrosData } from './prefiltro.js';
 import { leerLotesInteres } from './lotes.js';
 import { SQL_CON_ERROR, tituloCorto } from './pipeline.js';
+import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion } from './valoracion.js';
 
 // Por fecha de cierre, la más cercana primero. Lo que descartó Hermes (criba «descartar» o ficha «No go») va a
 // «Descartadas», apagado y con su motivo, junto a lo que descartó una persona, y se puede aplicar igual. Los
@@ -58,9 +59,12 @@ export const FiltroRevision = z.object({
   excluir: lista(z.string().min(2).max(80)),
   tipos: lista(z.string().regex(/^\d{1,3}$/)),
   idiomas: lista(z.enum(IDIOMAS_DETECTABLES)),
+  // Qué se puntúa (valoracion.ts): solo el precio, o fórmulas sin memoria técnica.
+  valoracion: lista(z.enum(TIPOS_VALORACION)),
   pagina: z.coerce.number().int().min(1).default(1),
   limite: z.coerce.number().int().min(1).max(100).default(50),
-  // Solo las que llegaron a la lista desde entonces (ISO): las nuevas de una búsqueda guardada.
+  // Solo las que llegaron a la lista desde entonces (ISO): las nuevas de una búsqueda guardada. Con `valoracion`
+  // cuentan desde que se supo que la cumplen, que puede ser después.
   creada_desde: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}T/)
@@ -92,6 +96,8 @@ export type ItemRevision = {
   en_pliego: EnPliego | null;
   // El encaje 0-100 con su desglose; null sin datos para calcularlo.
   encaje: Encaje | null;
+  // Qué se puntúa; null si no se sabe o si hay memoria técnica.
+  valoracion: Valoracion | null;
   // El contrato que vencía y que alguien seguía (Mercado › Vencimientos): «renovación que seguías».
   renovacion_de: string | null;
 };
@@ -178,7 +184,7 @@ function pasaFiltros(f: FiltrosData, l: Parameters<typeof evaluarConLotes>[1], a
 const opinionDe = (r: Fila): Opinion =>
   opinionQueManda({ de_hermes: Boolean(r.de_hermes), decision_ficha: r.decision_ficha, veredicto_ia: r.veredicto_ia });
 
-function aItem(r: Fila, enPliego: EnPliego | null, encaje: Encaje | null): ItemRevision {
+function aItem(r: Fila, enPliego: EnPliego | null, encaje: Encaje | null, valoracion: Valoracion | null): ItemRevision {
   const opinion = opinionDe(r);
   return {
     id: r.id,
@@ -204,6 +210,7 @@ function aItem(r: Fila, enPliego: EnPliego | null, encaje: Encaje | null): ItemR
     creada_en: r.creada_en,
     en_pliego: enPliego,
     encaje,
+    valoracion,
     renovacion_de: r.renovacion_de,
   };
 }
@@ -215,12 +222,23 @@ function proximoPlazo(r: Fila, ahora: string): string {
 
 function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
   const comunidades = f.comunidad ?? [];
+  // Con `valoracion`, una que ya estaba en la lista puede ser nueva por la etiqueta que trajo su ficha: aquí se dejan
+  // pasar todas las que tienen una ficha desde entonces, y valoracionesDe mira la fecha de la etiqueta.
+  const llegada = [
+    'COALESCE(o.reaparecida_en, o.creada_en) >= ?',
+    ...(f.valoracion?.length
+      ? [
+          "EXISTS (SELECT 1 FROM fichas fi WHERE fi.licitacion_id = o.licitacion_id AND fi.estado = 'aprobada' AND fi.creada_en >= ?)",
+        ]
+      : []),
+  ];
+  const { creada_desde: creadaDesde } = f;
   const donde = [
     `(${PESTANA_SQL}) IS NOT NULL`,
     comunidades.length ? `(${comunidades.map(() => 'l.nuts LIKE ?').join(' OR ')})` : null,
-    f.creada_desde ? 'COALESCE(o.reaparecida_en, o.creada_en) >= ?' : null,
+    creadaDesde ? `(${llegada.join(' OR ')})` : null,
   ].filter(Boolean);
-  const args = [...comunidades.map((c) => `${c}%`), ...(f.creada_desde ? [f.creada_desde] : [])];
+  const args = [...comunidades.map((c) => `${c}%`), ...(creadaDesde ? llegada.map(() => creadaDesde) : [])];
   return db
     .prepare(
       `SELECT l.rowid, l.id, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
@@ -232,6 +250,32 @@ function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
     FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id WHERE ${donde.join(' AND ')}`,
     )
     .all(...args) as Fila[];
+}
+
+// Qué se puntúa en cada fila, leído una vez: con filtro, en todas las que pasan los demás; sin él, solo en la página.
+// `pasa`: las que cumplen el filtro y, con creada_desde, solo si se supo desde entonces.
+function valoracionesDe(
+  db: Db,
+  f: FiltroRevisionData,
+): { de: (r: Fila) => Valoracion | null; pasa: (r: Fila) => boolean } {
+  const filtro = f.valoracion ?? [];
+  // Sin creada_desde no importa desde cuándo se sabe, y averiguarlo obliga a leer todas las fichas de cada fila.
+  const lector = lectorValoracion(db, f.creada_desde ? filtro : []);
+  const leidas = new Map<string, ReturnType<typeof lector>>();
+  const leer = (r: Fila) => {
+    const leida = leidas.get(r.id) ?? lector(r);
+    leidas.set(r.id, leida);
+    return leida;
+  };
+  return {
+    de: (r) => leer(r).valoracion,
+    pasa: (r) => {
+      if (!filtro.length) return true;
+      const { valoracion, desde } = leer(r);
+      if (!cumpleValoracion(valoracion, filtro)) return false;
+      return !f.creada_desde || (desde !== null && desde >= f.creada_desde);
+    },
+  };
 }
 
 /** La lista de una pestaña, afinada con los filtros, por fecha de cierre, con las cuentas de cada pestaña y opinión. */
@@ -247,10 +291,13 @@ export function listaRevision(
   const filtros = filtrosDe(f);
   const candidatas = filasCandidatas(db, f);
   const texto = coincidencias(db, f, candidatas, idx);
+  const valoraciones = valoracionesDe(db, f);
   const pasan = candidatas.filter(
     (r) =>
       (!texto || texto.titulo.has(r.rowid) || texto.pliego.has(r.id)) &&
-      (r.renovacion_de !== null || pasaFiltros(filtros, r, ahoraMs)),
+      (r.renovacion_de !== null || pasaFiltros(filtros, r, ahoraMs)) &&
+      // La última: lee las fichas y los criterios de cada fila.
+      valoraciones.pasa(r),
   );
   const cuentas = Object.fromEntries(
     PESTANAS_REVISION.map((p) => [p, pasan.filter((r) => r.pestana === p).length]),
@@ -276,7 +323,7 @@ export function listaRevision(
   const pagina = vistas.slice(desde, desde + f.limite);
   return {
     total: vistas.length,
-    items: pagina.map((r) => aItem(r, enPliego(r), encaje(r))),
+    items: pagina.map((r) => aItem(r, enPliego(r), encaje(r), valoraciones.de(r))),
     cuentas,
     opiniones,
     orden: porEncaje ? 'encaje' : 'plazo',

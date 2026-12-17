@@ -3,6 +3,7 @@
 // puntúa una memoria es el peor fallo.
 import { z } from 'zod';
 import { idsDelAmbito, lotesDeFila, TODOS_LOS_LOTES, type FilaLotes } from './lotes.js';
+import type { Db } from './store.js';
 import { textoComparable } from './temas.js';
 
 export const TIPOS_VALORACION = ['solo_precio', 'sin_memoria'] as const;
@@ -162,4 +163,39 @@ export function cumpleValoracion(v: Valoracion | null, filtro: readonly TipoValo
   if (!filtro.length) return true;
   if (!v) return false;
   return filtro.some((tipo) => (tipo === 'sin_memoria' ? v.marcas.length > 0 : v.marcas.some((m) => m.tipo === tipo)));
+}
+
+/** valoracion: la vigente. desde: cuándo se supo que cumple el filtro; null si la vigente no lo cumple. */
+type ValoracionLeida = { valoracion: Valoracion | null; desde: string | null };
+type FichaLeida = { criterios: string | null; regla: string | null; creada_en: string | null };
+
+// La PLACSP sola, antes de que haya ficha.
+const SIN_FICHA: FichaLeida = { criterios: null, regla: null, creada_en: null };
+
+/**
+ * Lee la valoración de cada fila con sus fichas aprobadas. La vigente es la última (la de id mayor). `desde` no es
+ * siempre la entrada en la lista (creada_en de la fila): si la etiqueta la dio una ficha, cuenta la primera que la dio.
+ * Así la licitación es nueva para quien filtra cuando llega la etiqueta, y no otra vez cuando la ficha se regenera.
+ */
+export function lectorValoracion(
+  db: Db,
+  filtro: readonly TipoValoracion[] = [],
+): (f: FilaLotes & { id: string; creada_en: string | null }) => ValoracionLeida {
+  const fichas = db.prepare(
+    `SELECT json_extract(datos, '$.criterios') AS criterios, json_extract(datos, '$.presentacion_lotes.regla') AS regla, creada_en
+    FROM fichas WHERE licitacion_id = ? AND estado = 'aprobada' ORDER BY id DESC`,
+  );
+  return (f) => {
+    const valorar = (x: FichaLeida) => valoracionDe({ ...f, regla_ficha: x.regla }, x.criterios);
+    const vigente = (fichas.get(f.id) as FichaLeida | undefined) ?? SIN_FICHA;
+    const valoracion = valorar(vigente);
+    if (!cumpleValoracion(valoracion, filtro)) return { valoracion, desde: null };
+    // Ya se sabía al entrar. Las demás fichas solo se leen si la fecha depende de ellas: cada una pesa decenas de KB.
+    if (!filtro.length || vigente === SIN_FICHA || cumpleValoracion(valorar(SIN_FICHA), filtro))
+      return { valoracion, desde: f.creada_en };
+    const deViejaANueva = (fichas.all(f.id) as FichaLeida[]).reverse();
+    const primera = deViejaANueva.find((x) => cumpleValoracion(valorar(x), filtro)) ?? vigente;
+    const fechas = [f.creada_en, primera.creada_en].filter((x) => x !== null).sort();
+    return { valoracion, desde: fechas.at(-1) ?? null };
+  };
 }

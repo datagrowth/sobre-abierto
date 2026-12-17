@@ -102,3 +102,54 @@ test('should_count_the_new_ones_of_each_search_in_the_last_days', () => {
   const lista = b.busquedasConNuevas(db, PACO, 7, AHORA);
   assert.equal(lista.find((x) => x.id === r.data!.id)?.nuevas, 2, 'p-80002 y p-80003, de esta semana');
 });
+
+function ficha(id: string, creada: string, tipo: 'formula' | 'juicio_valor') {
+  db.prepare(
+    `INSERT INTO fichas (licitacion_id, estado, datos, agente, creada_en, actualizada_en, revisada_en)
+     VALUES (?, 'aprobada', ?, 'hermes', ?, ?, ?)`,
+  ).run(id, JSON.stringify({ criterios: [{ descripcion: 'Precio', tipo, peso: 100 }] }), creada, creada, creada);
+}
+
+test('should_tell_a_saved_search_once_when_the_ficha_gives_the_label', () => {
+  llega('p-80010', 'Formación en hojas de cálculo', '2026-10-22T08:00:00.000Z');
+  ficha('p-80010', '2026-10-23T06:00:00.000Z', 'juicio_valor');
+  ficha('p-80010', '2026-10-23T08:00:00.000Z', 'formula');
+  ficha('p-80010', '2026-10-23T09:30:00.000Z', 'formula'); // Hermes la regenera
+  const desde = (hora: string) =>
+    b
+      .nuevasDeBusqueda(db, { consulta: { valoracion: 'solo_precio' } }, `2026-10-23T${hora}:00.000Z`, AHORA)
+      .items.map((x) => x.id);
+  assert.deepEqual(desde('07:00'), ['p-80010'], 'entró ayer, pero la etiqueta es de las 8:00');
+  assert.deepEqual(desde('09:00'), [], 'ya se avisó: regenerar la ficha no la hace nueva');
+});
+
+test('should_count_from_the_list_entry_when_the_label_was_already_known', () => {
+  const consulta = { valoracion: 'solo_precio' };
+  const nuevas = (desde: string) =>
+    b
+      .nuevasDeBusqueda(db, { consulta }, desde, AHORA)
+      .items.map((x) => `${x.id}: ${x.valoracion?.marcas.map((m) => m.texto).join()}`);
+  // La PLACSP ya lo decía al entrar: la ficha que llega después no la hace nueva.
+  llega('p-80011', 'Formación en bases de datos', '2026-10-20T08:00:00.000Z');
+  db.prepare("UPDATE licitaciones SET datos = json_set(datos, '$.criterios', json(?)) WHERE id = 'p-80011'").run(
+    JSON.stringify([{ tipo: 'OBJ', subtipo: '1', descripcion: 'Precio', peso: 100 }]),
+  );
+  ficha('p-80011', '2026-10-23T08:00:00.000Z', 'formula');
+  // La ficha es anterior a su entrada en la lista (volvió a Por revisar): cuenta la entrada.
+  llega('p-80012', 'Formación en estadística', '2026-10-01T08:00:00.000Z');
+  ficha('p-80012', '2026-10-02T08:00:00.000Z', 'formula');
+  db.prepare(
+    "UPDATE oportunidades SET reaparecida_en = '2026-10-23T08:30:00.000Z' WHERE licitacion_id = 'p-80012'",
+  ).run();
+
+  assert.deepEqual(nuevas('2026-10-23T08:15:00.000Z'), ['p-80012: Solo precio']);
+  assert.deepEqual(nuevas('2026-10-23T07:30:00.000Z').sort(), ['p-80010: Solo precio', 'p-80012: Solo precio']);
+  assert.ok(nuevas('2026-10-20T00:00:00.000Z').includes('p-80011: Solo precio'), 'nueva al entrar, con su etiqueta');
+});
+
+test('should_save_a_search_by_what_scores', () => {
+  const guardar = (valoracion: string) =>
+    b.guardarBusqueda(db, ELISA, { nombre: 'Por lo que puntúa', consulta: { valoracion } });
+  assert.deepEqual(guardar('solo_precio,sin_memoria').data?.consulta, { valoracion: 'solo_precio,sin_memoria' });
+  assert.equal(guardar('barato').error?.code, 'invalid_input');
+});

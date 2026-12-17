@@ -24,6 +24,7 @@ const CLAVES = [
   'excluir',
   'tipos',
   'idiomas',
+  'valoracion',
 ] as const;
 const Consulta = z
   .partialRecord(z.enum(CLAVES), z.string().max(2000))
