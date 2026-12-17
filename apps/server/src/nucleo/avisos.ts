@@ -14,12 +14,15 @@ import { errorMessage, fail, ok, type Result } from './result.js';
 const log = logger('avisos');
 
 // El resumen llega los días y a la hora (de la zona de la empresa) que decide un admin, a las personas que marca
-// y con lo que elige; cuenta desde el último que salió. Los demás avisos (plazo a 48 h, resolución, búsquedas
-// guardadas, caducidades) son personales y los registra cada dominio. Cada aviso se envía una vez
+// y con lo que elige; cuenta desde el último que le llegó a alguien. Los demás avisos (plazo a 48 h, resolución,
+// búsquedas guardadas, caducidades) son personales y los registra cada dominio. Cada aviso se envía una vez
 // (avisos_enviados) aunque la vuelta pase cada minuto, y sin SMTP queda apuntado como no enviado. Ningún aviso
 // lleva precios, costes ni datos de CV.
 const SECCIONES_RESUMEN = ['plazos', 'nuevas', 'solo_precio', 'novedades', 'lecciones'] as const;
 type SeccionResumenClave = (typeof SECCIONES_RESUMEN)[number];
+// Las que conoce la versión 0.1.4, que descarta la configuración entera (destinatarios incluidos) si ve otra en
+// `secciones`: las demás se guardan en `secciones_nuevas`, para que se pueda volver a ella.
+const SECCIONES_0_1_4: ReadonlySet<string> = new Set(['plazos', 'nuevas', 'novedades', 'lecciones']);
 
 const ConfigResumen = z.strictObject({
   destinatarios: z.array(z.number().int().positive()).max(200),
@@ -43,7 +46,7 @@ const RESUMEN_POR_DEFECTO: ConfigResumenData = {
   destinatarios: [],
   dias: [1],
   hora: 8,
-  secciones: { plazos: true, nuevas: true, solo_precio: true, novedades: true, lecciones: true },
+  secciones: Object.fromEntries(SECCIONES_RESUMEN.map((s) => [s, true])) as Record<SeccionResumenClave, boolean>,
 };
 
 // Sin `dias` (una fila escrita por la versión anterior), o con un primero que ya no es `dia` (esa versión cambió el
@@ -53,15 +56,35 @@ function diasGuardados(dias: string | null, dia: number): unknown {
   return Array.isArray(guardados) && guardados[0] === dia ? guardados : [dia];
 }
 
+type FilaConfig = {
+  destinatarios: string;
+  dia: number;
+  dias: string | null;
+  hora: number;
+  secciones: string;
+  secciones_nuevas: string | null;
+};
+
+const filtrarSecciones = (secciones: object, lleva: (clave: string) => boolean) =>
+  Object.fromEntries(Object.entries(secciones).filter(([clave]) => lleva(clave)));
+
+// Las dos columnas juntas. De las nuevas se dejan fuera las que esta versión no conoce (las guardó una posterior).
+function seccionesGuardadas(f: FilaConfig): unknown {
+  const nuevas = JSON.parse(f.secciones_nuevas ?? '{}') as object;
+  const conocidas: readonly string[] = SECCIONES_RESUMEN;
+  return { ...(JSON.parse(f.secciones) as object), ...filtrarSecciones(nuevas, (s) => conocidas.includes(s)) };
+}
+
 export function configResumen(db: Db): ConfigResumenData {
-  const f = db.prepare('SELECT destinatarios, dia, dias, hora, secciones FROM avisos_config WHERE id = 1').get() as
-    { destinatarios: string; dia: number; dias: string | null; hora: number; secciones: string } | undefined;
+  const f = db
+    .prepare('SELECT destinatarios, dia, dias, hora, secciones, secciones_nuevas FROM avisos_config WHERE id = 1')
+    .get() as FilaConfig | undefined;
   if (!f) return RESUMEN_POR_DEFECTO;
   const v = ConfigResumen.safeParse({
     destinatarios: JSON.parse(f.destinatarios),
     dias: diasGuardados(f.dias, f.dia),
     hora: f.hora,
-    secciones: JSON.parse(f.secciones),
+    secciones: seccionesGuardadas(f),
   });
   return v.success
     ? { ...v.data, secciones: { ...RESUMEN_POR_DEFECTO.secciones, ...v.data.secciones } }
@@ -77,15 +100,16 @@ export function guardarConfigResumen(db: Db, datos: unknown): Result<ConfigResum
     );
   const c = v.data;
   db.prepare(
-    `INSERT INTO avisos_config (id, destinatarios, dia, dias, hora, secciones, actualizado_en) VALUES (1, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET destinatarios = excluded.destinatarios, dia = excluded.dia, dias = excluded.dias, hora = excluded.hora, secciones = excluded.secciones, actualizado_en = excluded.actualizado_en`,
+    `INSERT INTO avisos_config (id, destinatarios, dia, dias, hora, secciones, secciones_nuevas, actualizado_en) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET destinatarios = excluded.destinatarios, dia = excluded.dia, dias = excluded.dias, hora = excluded.hora, secciones = excluded.secciones, secciones_nuevas = excluded.secciones_nuevas, actualizado_en = excluded.actualizado_en`,
   ).run(
     JSON.stringify([...new Set(c.destinatarios)]),
     // `dia` es NOT NULL y se sigue escribiendo (con el primero): así también funciona volver a la versión anterior.
     c.dias[0],
     JSON.stringify(c.dias),
     c.hora,
-    JSON.stringify(c.secciones),
+    JSON.stringify(filtrarSecciones(c.secciones, (s) => SECCIONES_0_1_4.has(s))),
+    JSON.stringify(filtrarSecciones(c.secciones, (s) => !SECCIONES_0_1_4.has(s))),
     new Date().toISOString(),
   );
   return ok(configResumen(db));
@@ -100,7 +124,7 @@ type Periodico = (ahoraMs: number) => Promise<void>;
 const proveedores = new Map<string, Proveedor>();
 const periodicos = new Map<string, Periodico>();
 
-/** El contenido del resumen que pone un dominio: lo ocurrido desde el último enviado y lo de los próximos días. */
+/** El contenido del resumen que pone un dominio: lo ocurrido desde el último que llegó y lo de los próximos días. */
 export function registrarResumen(dominio: string, fn: Proveedor): void {
   proveedores.set(dominio, fn);
 }
@@ -111,7 +135,10 @@ export function registrarAvisoPeriodico(id: string, fn: Periodico): void {
 }
 
 const DIA_MS = 86_400_000;
-const PERIODO_MAXIMO_MS = 7 * DIA_MS;
+const PERIODO_MS = 7 * DIA_MS;
+// Con un solo día marcado, entre dos resúmenes puede pasar algo más de una semana (el cambio de hora, el servidor parado
+// unas horas): hasta este margen se cuenta desde el anterior, para no dejar un hueco entre los dos.
+const MARGEN_PERIODO_MS = 8 * DIA_MS;
 
 // El tipo con el que se apunta el resumen sigue siendo `resumen_semanal` aunque ya no sea semanal: es el de las
 // filas que ya había, y de ellas sale cuándo fue el último.
@@ -127,17 +154,18 @@ export function textoDias(dias: number[]): string {
   return `los ${nombres.length ? `${nombres.join(', ')} y ` : ''}${ultimo}`;
 }
 
-// Desde cuándo cuenta el resumen: el último que salió (estado «enviado»; uno que falló lo recoge el siguiente), y
-// nunca más de 7 días.
+// Desde cuándo cuenta el resumen: el último que le llegó al menos a una persona (`destinatarios` es a cuántas les llegó,
+// aunque el estado sea «fallo»: un buzón que falla siempre no repite lo mismo a los demás). Lo del que no llegó a nadie lo
+// recoge el siguiente. Si hace 8 días o más del último, o no hay ninguno, los 7 últimos.
 function desdeDelResumen(db: Db, ahoraMs: number): number {
   const f = db
-    .prepare("SELECT MAX(en) AS en FROM avisos_enviados WHERE tipo = ? AND estado = 'enviado'")
+    .prepare('SELECT MAX(en) AS en FROM avisos_enviados WHERE tipo = ? AND destinatarios > 0')
     .get(TIPO_RESUMEN) as { en: string | null };
   const ultimo = f.en ? Date.parse(f.en) : Number.NaN;
-  return Math.max(ahoraMs - PERIODO_MAXIMO_MS, Number.isNaN(ultimo) ? -Infinity : ultimo);
+  return ahoraMs - ultimo < MARGEN_PERIODO_MS ? ultimo : ahoraMs - PERIODO_MS;
 }
 
-/** El resumen con lo de cada dominio desde el último enviado y solo las secciones elegidas. */
+/** El resumen con lo de cada dominio desde el último que llegó y solo las secciones elegidas. */
 export function montarResumen(db: Db, ahoraMs = Date.now()): Plantilla {
   const cfg = configResumen(db);
   const desdeMs = desdeDelResumen(db, ahoraMs);
@@ -232,18 +260,30 @@ export async function resumenSiToca(db: Db, ahoraMs = Date.now()): Promise<Envio
   });
 }
 
-/** Una vuelta: el resumen si toca y cada aviso periódico; un fallo de uno no para a los demás. */
+let enMarcha = false;
+
+/**
+ * Una vuelta: el resumen si toca y cada aviso periódico; un fallo de uno no para a los demás. Un aviso se apunta al
+ * terminar de enviarlo, y con un SMTP lento eso puede pasar del minuto: si la vuelta anterior sigue, esta no hace nada,
+ * o lo enviaría otra vez.
+ */
 export async function vueltaAvisos(db: Db, ahoraMs = Date.now()): Promise<void> {
+  if (enMarcha) return;
+  enMarcha = true;
   try {
-    await resumenSiToca(db, ahoraMs);
-  } catch (err) {
-    log.error('resumen sin enviar', { error: errorMessage(err) });
-  }
-  for (const [id, fn] of periodicos) {
     try {
-      await fn(ahoraMs);
+      await resumenSiToca(db, ahoraMs);
     } catch (err) {
-      log.error('aviso periódico fallido', { id, error: errorMessage(err) });
+      log.error('resumen sin enviar', { error: errorMessage(err) });
     }
+    for (const [id, fn] of periodicos) {
+      try {
+        await fn(ahoraMs);
+      } catch (err) {
+        log.error('aviso periódico fallido', { id, error: errorMessage(err) });
+      }
+    }
+  } finally {
+    enMarcha = false;
   }
 }

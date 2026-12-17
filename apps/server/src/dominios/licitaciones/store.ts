@@ -294,7 +294,9 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // solo lo ha dado una ficha desde la última versión. Una vez puestas no cambian.
 // adjudicaciones.vista_en y licitaciones.publicada_vista_en: cuándo conoció la plataforma ese resultado o ese anuncio de
 // licitación (sqlConocida). Los resultados se publican después de su fecha oficial, y preguntar solo por ella pierde
-// novedades. Null en lo anterior a esta versión y en lo que llega del histórico: ahí cuenta el día oficial.
+// novedades. Null en lo anterior a esta versión y en lo que llega del histórico: ahí cuenta el día oficial. Si una versión
+// mueve la fecha oficial de algo con la hora en null, pasan a llevar el final del día oficial anterior (o la hora de esa
+// versión, si ese día no había terminado).
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
   oportunidades: {
@@ -828,10 +830,15 @@ const SOLO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
  * Lo que dice cuándo se conoce algo ya publicado, para el resumen: «COALESCE(vista, oficial)» a partir de `@desde`. Sin
  * hora vista (lo anterior a esta versión y el histórico) cuenta el final del día oficial: con la hora sin conocer se
  * prefiere repetir una novedad a perderla. Lo oficialmente más antiguo que 60 días antes de `@desde` no vuelve aunque se
- * vea ahora (una recarga del histórico). Recibe los nombres de dos columnas fijas del código, nunca texto de fuera.
+ * vea ahora (una recarga del histórico). Sin hora vista, una fecha oficial posterior a hoy es una errata y no cuenta: si
+ * no, saldría en todos los resúmenes hasta ese día. «Hoy» va dos horas por delante de UTC para que lo de hoy cuente desde
+ * la medianoche peninsular. Recibe los nombres de dos columnas fijas del código, nunca texto de fuera.
  */
 export function sqlConocida(vista: string, oficial: string): string {
-  return `COALESCE(${vista}, ${oficial} || '${FIN_DE_DIA}') >= @desde AND ${oficial} >= date(@desde, '-60 days')`;
+  return (
+    `COALESCE(${vista}, ${oficial} || '${FIN_DE_DIA}') >= @desde AND ${oficial} >= date(@desde, '-60 days')` +
+    ` AND (${vista} IS NOT NULL OR ${oficial} <= date('now', '+2 hours'))`
+  );
 }
 
 type ClaseResultado = 'adjudicado' | 'desierto' | 'otro';
@@ -880,13 +887,16 @@ function conocidasPrevias(db: Db, id: string): Map<string, Conocida> {
 
 // Un resultado que ya estaba conserva su hora (aunque sea null). Con la hora null cuenta su fecha oficial, y si una
 // versión la mueve (un resultado sin fecha propia toma la de la versión; la formalización trae otra), se guarda el final
-// del día oficial anterior: lo que ya contaba como conocido no vuelve a salir. Lo que aparece por primera vez lleva la
-// hora de ahora si viene del feed, y null si viene del histórico.
+// del día oficial anterior: lo que ya contaba como conocido no vuelve a salir. Si ese final no ha llegado (la fecha
+// anterior era futura, por errata), se guarda la hora de ahora. Lo que aparece por primera vez lleva la hora de ahora si
+// viene del feed, y null si viene del histórico.
 function vistaDe(antes: Conocida | undefined, fechaRef: string, nueva: string | null): string | null {
   if (!antes) return nueva;
   const previa = antes.fecha_ref;
-  if (antes.vista === null && previa !== null && SOLO_FECHA.test(previa) && previa !== fechaRef)
-    return `${previa}${FIN_DE_DIA}`;
+  if (antes.vista === null && previa !== null && SOLO_FECHA.test(previa) && previa !== fechaRef) {
+    const [fin, ya] = [`${previa}${FIN_DE_DIA}`, ahora()];
+    return fin < ya ? fin : ya;
+  }
   return antes.vista;
 }
 
@@ -990,7 +1000,7 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
         WHEN licitaciones.publicada_en IS NULL THEN excluded.publicada_vista_en
         WHEN licitaciones.publicada_vista_en IS NULL AND length(licitaciones.publicada_en) = 10
           AND excluded.publicada_en IS NOT NULL AND excluded.publicada_en <> licitaciones.publicada_en
-          THEN licitaciones.publicada_en || '${FIN_DE_DIA}'
+          THEN min(licitaciones.publicada_en || '${FIN_DE_DIA}', excluded.vista_en)
         ELSE licitaciones.publicada_vista_en END,
       publicada_en = COALESCE(excluded.publicada_en, licitaciones.publicada_en), titulo_palabras = excluded.titulo_palabras,
       fecha_solicitud = COALESCE(excluded.fecha_solicitud, licitaciones.fecha_solicitud)`,

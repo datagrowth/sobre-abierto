@@ -143,7 +143,8 @@ const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
     nif_estado: 'TEXT',
   },
   // avisos_config.dias: los días del resumen (JSON, de 1 lunes a 7 domingo); `dia` queda con el primero.
-  avisos_config: { dias: 'TEXT' },
+  // secciones_nuevas: las secciones (JSON) que no conoce la versión 0.1.4, que no admite otras en `secciones`.
+  avisos_config: { dias: 'TEXT', secciones_nuevas: 'TEXT' },
 };
 
 // Al crear a_mano (DEFAULT 0), lo que una persona pidió antes quedaría como automático: perdería

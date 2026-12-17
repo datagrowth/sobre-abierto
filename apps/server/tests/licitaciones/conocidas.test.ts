@@ -205,7 +205,10 @@ test('should_not_count_again_a_tender_notice_when_a_later_version_moves_its_date
 test('should_count_it_from_when_it_is_known_and_from_the_end_of_the_official_day_without_it', () => {
   const DESDE = '2026-12-06T09:00:00.000Z';
   const sql = sqlConocida('x', 'y');
-  assert.equal(sql, "COALESCE(x, y || 'T23:59:59.999Z') >= @desde AND y >= date(@desde, '-60 days')");
+  assert.equal(
+    sql,
+    "COALESCE(x, y || 'T23:59:59.999Z') >= @desde AND y >= date(@desde, '-60 days') AND (x IS NOT NULL OR y <= date('now', '+2 hours'))",
+  );
   const cuenta = (vista: string | null, oficial: string) =>
     (
       db.prepare(`SELECT ${sql} AS pasa FROM (SELECT @vista AS x, @oficial AS y)`).get({
@@ -220,4 +223,41 @@ test('should_count_it_from_when_it_is_known_and_from_the_end_of_the_official_day
   assert.equal(cuenta(null, '2026-12-06'), 1, 'el mismo día que el resumen anterior, sin saber la hora');
   assert.equal(cuenta(null, '2026-12-05'), 0);
   assert.equal(cuenta('2026-12-07T08:00:00.000Z', '2026-09-01'), 0, 'lo de hace más de 60 días no vuelve');
+});
+
+// ─── Una fecha oficial futura por errata ─────────────────────────────────────
+
+const FUTURA = '2099-03-01';
+const hoy = () => new Date().toISOString().slice(0, 10);
+const haceUnaHora = () => new Date(Date.now() - 3_600_000).toISOString();
+const conFecha = (id: string, fecha: string, actualizada: string) =>
+  licitacionSintetica({
+    id,
+    actualizada_en: actualizada,
+    publicada_en: fecha,
+    resultados: [resultadoSintetico({ lote: '1', codigo: '8', fecha })],
+  });
+
+test('should_not_count_an_unseen_one_with_a_future_official_date', () => {
+  guardarLicitacion(db, conFecha('p-30', FUTURA, '2026-04-01T10:00:00Z'), 'historico');
+  assert.deepEqual([vista('p-30', '1'), publicadaVista('p-30')], [null, null]);
+  assert.deepEqual([cuentan('a', 'p-30', haceUnaHora()), cuentan('l', 'p-30', haceUnaHora())], [0, 0]);
+});
+
+test('should_count_an_unseen_one_with_the_official_date_of_today', () => {
+  guardarLicitacion(db, conFecha('p-31', hoy(), '2026-04-01T10:00:00Z'), 'historico');
+  assert.deepEqual([vista('p-31', '1'), publicadaVista('p-31')], [null, null]);
+  assert.deepEqual([cuentan('a', 'p-31', haceUnaHora()), cuentan('l', 'p-31', haceUnaHora())], [1, 1]);
+});
+
+test('should_not_store_a_time_later_than_now_when_a_future_official_date_is_corrected', () => {
+  guardarLicitacion(db, conFecha('p-32', FUTURA, '2026-04-01T10:00:00Z'), 'historico');
+  const antes = new Date().toISOString();
+  guardarLicitacion(db, conFecha('p-32', hoy(), '2026-04-02T10:00:00Z'));
+  const despues = new Date().toISOString();
+  for (const v of [vista('p-32', '1')!, publicadaVista('p-32')!])
+    assert.ok(v >= antes && v <= despues, `la hora de ahora, no la del día de la errata: ${v}`);
+  assert.deepEqual([cuentan('a', 'p-32', antes), cuentan('l', 'p-32', antes)], [1, 1], 'sale en el siguiente');
+  const manana = new Date(Date.now() + 86_400_000).toISOString();
+  assert.deepEqual([cuentan('a', 'p-32', manana), cuentan('l', 'p-32', manana)], [0, 0], 'y en los de después, no');
 });

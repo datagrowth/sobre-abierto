@@ -88,7 +88,7 @@ function nueva(id: string, titulo: string, llegada: number, presupuesto = 48_000
   ).run(id, ts(llegada), ts(llegada));
 }
 
-test('should_leave_amounts_and_outside_people_out_of_the_weekly_summary', () => {
+test('should_leave_amounts_and_outside_people_out_of_the_summary', () => {
   // Arrange: dos nuevas con importe, una presentada que ganó una persona física, un competidor
   // seguido que es empresa y otro que es una persona.
   nueva('p-90001', 'Formación en inteligencia artificial generativa', LUNES - 2 * 86_400_000, 48_250);
@@ -560,4 +560,150 @@ test('should_keep_the_solo_precio_section_on_for_a_summary_saved_before_it_exist
     novedades: true,
     lecciones: false,
   });
+});
+
+// ─── Huecos, fallos, vueltas solapadas y volver a la versión anterior ────────
+
+// Desde cuándo cuenta el resumen que sale en cada momento, en orden.
+async function periodos(momentos: number[]): Promise<string[]> {
+  const desde: string[] = [];
+  avisos.registrarResumen('espia', (d) => {
+    desde.push(ts(d));
+    return [];
+  });
+  for (const ms of momentos) await avisos.resumenSiToca(dbN, ms);
+  avisos.registrarResumen('espia', () => []);
+  return desde;
+}
+
+test('should_leave_no_gap_in_the_week_the_clocks_go_back', async () => {
+  olvidarResumenes();
+  configurar([1]);
+  // Las 8:00 de Canarias: en verano, las 7:00 UTC; desde el domingo 25 de octubre, las 8:00 UTC.
+  const antes = Date.parse('2026-10-19T07:00:00Z');
+  const despues = Date.parse('2026-10-26T08:00:00Z');
+  assert.deepEqual((await periodos([antes, despues]))[1], ts(antes), 'desde el anterior, aunque pasen 7 días y 1 hora');
+});
+
+test('should_leave_no_gap_when_the_summary_goes_out_later_than_the_previous_week', async () => {
+  olvidarResumenes();
+  configurar([1]);
+  const D = LUNES + 35 * DIA_MS;
+  const tarde = D + 7 * DIA_MS + 6 * 3_600_000;
+  assert.equal((await periodos([D, tarde]))[1], ts(D), 'seis horas más tarde que el de la semana anterior');
+  olvidarResumenes();
+  configurar([1, 2]);
+  assert.equal((await periodos([D, D + 8 * DIA_MS]))[1], ts(D + DIA_MS), 'con 8 días ya no: los 7 últimos');
+});
+
+test('should_move_the_period_on_when_the_summary_reaches_at_least_one_person', async () => {
+  // Arrange: dos personas, y el buzón de una falla siempre.
+  olvidarResumenes();
+  avisos.guardarConfigResumen(dbN, {
+    destinatarios: [ELISA.id, LUIS.id],
+    dias: [1, 2, 3, 4, 5, 6, 7],
+    hora: 8,
+    secciones: {},
+  });
+  const D = LUNES + 42 * DIA_MS;
+  const falla = (quien: (para: string) => boolean) =>
+    usarEnvioDePrueba(async (c) =>
+      quien(c.para)
+        ? { data: null, error: { code: 'smtp', message: 'buzón lleno' } }
+        : { data: { id: '1' }, error: null },
+    );
+  // Act: dos días falla solo Luis, el tercero fallan los dos y el cuarto vuelve a fallar solo él.
+  falla((para) => para === 'luis@example.com');
+  const desde = await periodos([D, D + DIA_MS]);
+  falla(() => true);
+  desde.push(...(await periodos([D + 2 * DIA_MS])));
+  falla((para) => para === 'luis@example.com');
+  desde.push(...(await periodos([D + 3 * DIA_MS])));
+  // Assert
+  assert.deepEqual(
+    desde,
+    [-7, 0, 1, 1].map((dias) => ts(D + dias * DIA_MS)),
+    'avanza si le llega a alguien; si no le llega a nadie, lo recoge el siguiente',
+  );
+  const apuntados = dbN
+    .prepare("SELECT estado, destinatarios FROM avisos_enviados WHERE tipo = 'resumen_semanal' ORDER BY en")
+    .all() as { estado: string; destinatarios: number }[];
+  assert.deepEqual(
+    apuntados.map((f) => [f.estado, f.destinatarios]),
+    [
+      ['fallo', 1],
+      ['fallo', 1],
+      ['fallo', 0],
+      ['fallo', 1],
+    ],
+  );
+});
+
+test('should_send_the_summary_once_when_two_rounds_overlap', async () => {
+  // Arrange: un envío que no termina hasta que se le deja.
+  olvidarResumenes();
+  configurar([1]);
+  const D = LUNES + 49 * DIA_MS;
+  let resumenes = 0;
+  let terminar = () => {};
+  const espera = new Promise<void>((listo) => {
+    terminar = listo;
+  });
+  usarEnvioDePrueba(async (c) => {
+    if (/tu resumen del/.test(c.asunto)) resumenes += 1;
+    await espera;
+    return { data: { id: '1' }, error: null };
+  });
+  // Act
+  const primera = avisos.vueltaAvisos(dbN, D);
+  const segunda = avisos.vueltaAvisos(dbN, D + 60_000);
+  terminar();
+  await Promise.all([primera, segunda]);
+  // Assert
+  assert.equal(resumenes, 1);
+});
+
+test('should_run_the_next_round_after_one_that_failed', async () => {
+  olvidarResumenes();
+  configurar([1]);
+  const D = LUNES + 56 * DIA_MS;
+  const resumenes: string[] = [];
+  usarEnvioDePrueba(async () => {
+    throw new Error('el SMTP se ha caído');
+  });
+  await avisos.vueltaAvisos(dbN, D);
+  usarEnvioDePrueba(async (c) => {
+    if (/tu resumen del/.test(c.asunto)) resumenes.push(c.para);
+    return { data: { id: '1' }, error: null };
+  });
+  await avisos.vueltaAvisos(dbN, D + 60_000);
+  assert.deepEqual(resumenes, ['elisa@example.com']);
+});
+
+test('should_keep_apart_the_sections_the_previous_version_does_not_know', () => {
+  // Arrange
+  const secciones = { plazos: true, nuevas: false, solo_precio: false, novedades: true, lecciones: false };
+  const guardado = () =>
+    dbN.prepare('SELECT secciones, secciones_nuevas FROM avisos_config WHERE id = 1').get() as {
+      secciones: string;
+      secciones_nuevas: string | null;
+    };
+  // Act
+  const r = avisos.guardarConfigResumen(dbN, { destinatarios: [ELISA.id], dias: [1], hora: 8, secciones });
+  // Assert: la versión anterior descarta la configuración entera si ve una sección que no conoce.
+  assert.deepEqual(r.data?.secciones, secciones);
+  assert.deepEqual(avisos.configResumen(dbN).secciones, secciones, 'lo leído es lo guardado');
+  assert.deepEqual(JSON.parse(guardado().secciones), {
+    plazos: true,
+    nuevas: false,
+    novedades: true,
+    lecciones: false,
+  });
+  assert.deepEqual(JSON.parse(guardado().secciones_nuevas!), { solo_precio: false });
+  // Una sección de una versión posterior no se lleva por delante lo demás, y sin valor vale lo de por defecto.
+  dbN.prepare('UPDATE avisos_config SET secciones_nuevas = \'{"solo_precio":false,"otra":true}\'').run();
+  assert.deepEqual(avisos.configResumen(dbN).secciones, secciones);
+  assert.deepEqual(avisos.configResumen(dbN).destinatarios, [ELISA.id]);
+  dbN.prepare('UPDATE avisos_config SET secciones_nuevas = NULL').run();
+  assert.deepEqual(avisos.configResumen(dbN).secciones, { ...secciones, solo_precio: true });
 });
