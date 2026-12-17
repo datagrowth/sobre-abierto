@@ -46,6 +46,7 @@ const { OpcionesPrecios, preciosDeLicitacion, comparablesDeLicitacion } =
   await import('../../src/dominios/licitaciones/precios/index.js');
 const { equipoDeLicitacion } = await import('../../src/dominios/licitaciones/equipo.js');
 const { etiquetaLote, lotesDeFila } = await import('../../src/dominios/licitaciones/lotes.js');
+const { licitacionSintetica } = await import('../helpers/licitacion.js');
 
 type FiltrosData = typeof FILTROS_INICIALES;
 
@@ -336,6 +337,44 @@ test('should_give_hermes_the_rule_maximums_and_lots_of_each_candidate', () => {
   const agregada = candidatas.find((c) => c['id'] === AGREGADA)!;
   assert.equal((agregada['presentacion'] as { codigo: string | null }).codigo, null);
   assert.equal(agregada['lotes_total'], 4);
+});
+
+test('should_give_hermes_first_the_criteria_of_the_contract_and_then_those_of_the_lots_that_fit', () => {
+  const id = 'p-criterios-mixtos';
+  const criterio = (descripcion: string, lote: string | null) => ({
+    tipo: 'OBJ',
+    subtipo: '1',
+    descripcion,
+    peso: 10,
+    nota: null,
+    lote,
+  });
+  guardarLicitacion(
+    db,
+    licitacionSintetica({
+      id,
+      lotes: ['1', '2', '3'].map((n) => ({ id: n, nombre: `Lote ${n}`, presupuesto_sin_iva: 1000, cpvs: [] })),
+      presentacion: { codigo: '3', maximo_lotes: null, maximo_adjudicables: null, combinacion: null },
+      criterios: [
+        criterio('Precio del contrato', null),
+        criterio('Calidad del lote 2', '2'),
+        criterio('Calidad del 3', '3'),
+      ],
+    }),
+  );
+  nuevaOportunidad(id, 'candidata', { lotes_prefiltro: '["2"]' });
+  const [nuevo] = crearLotes(db, 40);
+  try {
+    const candidata = (candidatasDelLote(db, nuevo!).data?.candidatas as Record<string, unknown>[]).find(
+      (c) => c['id'] === id,
+    )!;
+    assert.deepEqual(candidata['criterios'], ['Precio del contrato (10)', '[lote 2] Calidad del lote 2 (10)']);
+  } finally {
+    // Los tests que siguen vuelven a crear lotes: esta candidata no puede quedar en la base.
+    db.prepare('DELETE FROM oportunidades WHERE licitacion_id = ?').run(id);
+    db.prepare('DELETE FROM lotes_criba WHERE id = ?').run(nuevo);
+    db.prepare('DELETE FROM licitaciones WHERE id = ?').run(id);
+  }
 });
 
 test('should_reject_lots_of_interest_that_do_not_exist_repeat_or_come_with_a_discard', () => {

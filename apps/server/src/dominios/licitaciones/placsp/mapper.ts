@@ -42,8 +42,8 @@ const parser = new XMLParser({
 const Num = z.number().finite().nonnegative().nullable();
 const Txt = z.string().nullable();
 
-// subtipo: AwardingCriteriaSubTypeCode (1 precio, 2 coste, 99 otros); lote: null si es del contrato. Los dos son
-// opcionales porque lo guardado antes no los trae.
+// subtipo: AwardingCriteriaSubTypeCode; en los de tipo OBJ, el 1 es el precio y los demás códigos son otros
+// criterios. lote: null si es del contrato. Los dos son opcionales porque lo guardado antes no los trae.
 const Criterio = z.object({
   tipo: Txt,
   subtipo: Txt.optional(),
