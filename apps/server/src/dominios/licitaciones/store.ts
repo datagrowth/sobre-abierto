@@ -821,14 +821,17 @@ function nifOrgano(l: LicitacionData): string | null {
   return l.organo.nif ? normalizarNif(l.organo.nif) : null;
 }
 
+const FIN_DE_DIA = 'T23:59:59.999Z';
+const SOLO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * Lo que dice cuándo se conoce algo ya publicado, para el resumen: «COALESCE(vista, oficial)» a partir de `@desde`. Sin
- * hora vista (lo anterior a esta versión y el histórico) cuenta el final del día oficial; y lo oficialmente más
- * antiguo que 60 días antes de `@desde` no vuelve aunque se vea ahora (una recarga del histórico). Recibe los nombres de
- * dos columnas fijas del código, nunca texto de fuera.
+ * hora vista (lo anterior a esta versión y el histórico) cuenta el final del día oficial: con la hora sin conocer se
+ * prefiere repetir una novedad a perderla. Lo oficialmente más antiguo que 60 días antes de `@desde` no vuelve aunque se
+ * vea ahora (una recarga del histórico). Recibe los nombres de dos columnas fijas del código, nunca texto de fuera.
  */
 export function sqlConocida(vista: string, oficial: string): string {
-  return `COALESCE(${vista}, ${oficial} || 'T23:59:59.999Z') >= @desde AND ${oficial} >= date(@desde, '-60 days')`;
+  return `COALESCE(${vista}, ${oficial} || '${FIN_DE_DIA}') >= @desde AND ${oficial} >= date(@desde, '-60 days')`;
 }
 
 type ClaseResultado = 'adjudicado' | 'desierto' | 'otro';
@@ -842,24 +845,53 @@ const claseDe = (codigo: string | null): ClaseResultado =>
 const claveResultado = (lote: string, codigo: string | null, nif: string | null) =>
   `${lote}|${claseDe(codigo)}|${nif ?? ''}`;
 
-// Lo que ya se sabía: un resultado que se repite en la versión siguiente conserva su valor (aunque sea null) y solo lo
-// que aparece por primera vez lleva la hora de ahora, y solo si viene del feed.
-function vistasPrevias(db: Db, id: string): Map<string, (string | null)[]> {
-  const previas = new Map<string, (string | null)[]>();
+type Conocida = { vista: string | null; fecha_ref: string | null };
+
+// Lo que ya se sabía de cada resultado, uno por clave aunque la clave estuviera repetida: la más antigua de sus horas
+// (null si alguna lo era) y de sus fechas oficiales.
+function conocidasPrevias(db: Db, id: string): Map<string, Conocida> {
+  const previas = new Map<string, Conocida>();
   const filas = db
     .prepare(
-      'SELECT lote, resultado, adjudicatario_nif, vista_en FROM adjudicaciones WHERE licitacion_id = ? ORDER BY ord',
+      'SELECT lote, resultado, adjudicatario_nif, vista_en, fecha_ref FROM adjudicaciones WHERE licitacion_id = ?',
     )
-    .all(id) as { lote: string; resultado: string | null; adjudicatario_nif: string | null; vista_en: string | null }[];
+    .all(id) as {
+    lote: string;
+    resultado: string | null;
+    adjudicatario_nif: string | null;
+    vista_en: string | null;
+    fecha_ref: string | null;
+  }[];
+  const masAntigua = (a: string | null, b: string | null) => (a !== null && b !== null && b < a ? b : (a ?? b));
   for (const f of filas) {
     const clave = claveResultado(f.lote, f.resultado, f.adjudicatario_nif);
-    previas.set(clave, [...(previas.get(clave) ?? []), f.vista_en]);
+    const antes = previas.get(clave);
+    previas.set(clave, {
+      vista: antes
+        ? antes.vista === null || f.vista_en === null
+          ? null
+          : masAntigua(antes.vista, f.vista_en)
+        : f.vista_en,
+      fecha_ref: antes ? masAntigua(antes.fecha_ref, f.fecha_ref) : f.fecha_ref,
+    });
   }
   return previas;
 }
 
+// Un resultado que ya estaba conserva su hora (aunque sea null). Con la hora null cuenta su fecha oficial, y si una
+// versión la mueve (un resultado sin fecha propia toma la de la versión; la formalización trae otra), se guarda el final
+// del día oficial anterior: lo que ya contaba como conocido no vuelve a salir. Lo que aparece por primera vez lleva la
+// hora de ahora si viene del feed, y null si viene del histórico.
+function vistaDe(antes: Conocida | undefined, fechaRef: string, nueva: string | null): string | null {
+  if (!antes) return nueva;
+  const previa = antes.fecha_ref;
+  if (antes.vista === null && previa !== null && SOLO_FECHA.test(previa) && previa !== fechaRef)
+    return `${previa}${FIN_DE_DIA}`;
+  return antes.vista;
+}
+
 function guardarAdjudicaciones(db: Db, l: LicitacionData, origen: Origen): void {
-  const previas = vistasPrevias(db, l.id);
+  const previas = conocidasPrevias(db, l.id);
   db.prepare('DELETE FROM adjudicaciones WHERE licitacion_id = ?').run(l.id);
   const insert =
     db.prepare(`INSERT INTO adjudicaciones (licitacion_id, lote, resultado, fecha, ofertas, oferta_min, oferta_max,
@@ -871,8 +903,8 @@ function guardarAdjudicaciones(db: Db, l: LicitacionData, origen: Origen): void 
     const presupuesto = presupuestoDelLote(l, r.lote);
     const adjudicado = r.codigo !== null && RESULTADOS_ADJUDICADOS.has(r.codigo);
     const nif = r.adjudicatario_nif ? normalizarNif(r.adjudicatario_nif) : null;
-    const antes = previas.get(claveResultado(r.lote ?? '', r.codigo, nif));
-    const vista = antes?.length ? antes.shift()! : vistaNueva;
+    const fechaRef = r.fecha?.slice(0, 10) || fechaVersion;
+    const vista = vistaDe(previas.get(claveResultado(r.lote ?? '', r.codigo, nif)), fechaRef, vistaNueva);
     insert.run(
       l.id,
       r.lote ?? '',
@@ -891,7 +923,7 @@ function guardarAdjudicaciones(db: Db, l: LicitacionData, origen: Origen): void 
       nifOrgano(l),
       cpvsDelLote(l, r.lote),
       l.nuts,
-      r.fecha?.slice(0, 10) || fechaVersion,
+      fechaRef,
       nif === null ? null : Number(estadoNif(nif) !== 'no_valido'),
       vista,
     );
@@ -954,7 +986,12 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
       fecha_limite = excluded.fecha_limite, datos = excluded.datos, borrada_en = NULL, borrada_motivo = NULL,
       presentacion_lotes = excluded.presentacion_lotes, max_lotes_oferta = excluded.max_lotes_oferta,
       max_lotes_adjudicacion = excluded.max_lotes_adjudicacion, organo_dir3 = excluded.organo_dir3, organo_norm = excluded.organo_norm,
-      publicada_vista_en = CASE WHEN licitaciones.publicada_en IS NULL THEN excluded.publicada_vista_en ELSE licitaciones.publicada_vista_en END,
+      publicada_vista_en = CASE
+        WHEN licitaciones.publicada_en IS NULL THEN excluded.publicada_vista_en
+        WHEN licitaciones.publicada_vista_en IS NULL AND length(licitaciones.publicada_en) = 10
+          AND excluded.publicada_en IS NOT NULL AND excluded.publicada_en <> licitaciones.publicada_en
+          THEN licitaciones.publicada_en || '${FIN_DE_DIA}'
+        ELSE licitaciones.publicada_vista_en END,
       publicada_en = COALESCE(excluded.publicada_en, licitaciones.publicada_en), titulo_palabras = excluded.titulo_palabras,
       fecha_solicitud = COALESCE(excluded.fecha_solicitud, licitaciones.fecha_solicitud)`,
   ).run({

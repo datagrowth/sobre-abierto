@@ -90,6 +90,118 @@ test('should_note_when_the_tender_notice_was_first_seen', () => {
   assert.ok(publicadaVista('p-13')! > ANTES, 'un anuncio que entra ya con la fecha');
 });
 
+test('should_keep_the_value_of_an_award_that_turns_into_several_rows_of_the_same_lot_class_and_nif', () => {
+  const ANTES = '2026-03-02T11:00:00.000Z';
+  const MAS_TARDE = '2026-03-05T11:00:00.000Z';
+  const filas = (id: string) =>
+    (
+      db.prepare('SELECT vista_en FROM adjudicaciones WHERE licitacion_id = ? ORDER BY ord').all(id) as {
+        vista_en: string | null;
+      }[]
+    ).map((f) => f.vista_en);
+  const poner = (id: string, valores: (string | null)[]) =>
+    valores.forEach((v, ord) =>
+      db.prepare('UPDATE adjudicaciones SET vista_en = ? WHERE licitacion_id = ? AND ord = ?').run(v, id, ord),
+    );
+  const uno = licitacionSintetica({ id: 'p-20', resultados: [resultadoSintetico({ lote: '1', codigo: '8' })] });
+  guardarLicitacion(db, uno);
+  fijar(ANTES);
+  // Una fila pasa a dos con el mismo lote, clase y NIF: las dos son la que ya se conocía.
+  const dos = (dia: string) => ({
+    ...uno,
+    actualizada_en: `2026-04-${dia}T10:00:00Z`,
+    resultados: [
+      resultadoSintetico({ lote: '1', codigo: '8' }),
+      resultadoSintetico({ lote: '1', codigo: '9', importe_sin_iva: 79_000 }),
+    ],
+  });
+  guardarLicitacion(db, dos('02'));
+  assert.deepEqual(filas('p-20'), [ANTES, ANTES]);
+  // Si ya estaba repetida con valores distintos, vale el más antiguo.
+  poner('p-20', [MAS_TARDE, ANTES]);
+  guardarLicitacion(db, dos('03'));
+  assert.deepEqual(filas('p-20'), [ANTES, ANTES]);
+  // Y si alguno era null, null.
+  poner('p-20', [null, ANTES]);
+  guardarLicitacion(db, dos('04'));
+  assert.deepEqual(filas('p-20'), [null, null]);
+  // De una a dos con la previa en null: las dos en null.
+  guardarLicitacion(db, licitacionSintetica({ id: 'p-21', resultados: [resultadoSintetico({ lote: '1' })] }));
+  db.prepare("UPDATE adjudicaciones SET vista_en = NULL WHERE licitacion_id = 'p-21'").run();
+  guardarLicitacion(db, { ...dos('02'), id: 'p-21', atom_id: 'atom-p-21' });
+  assert.deepEqual(filas('p-21'), [null, null]);
+});
+
+// Cuántas de las adjudicaciones o de los anuncios de una licitación cuentan como conocidas desde `desde`.
+const cuentan = (tabla: 'a' | 'l', id: string, desde: string): number => {
+  const sql =
+    tabla === 'a'
+      ? `SELECT COUNT(*) AS n FROM adjudicaciones a WHERE a.licitacion_id = @id AND ${sqlConocida('a.vista_en', 'a.fecha_ref')}`
+      : `SELECT COUNT(*) AS n FROM licitaciones l WHERE l.id = @id AND ${sqlConocida('l.publicada_vista_en', 'l.publicada_en')}`;
+  return (db.prepare(sql).get({ id, desde }) as { n: number }).n;
+};
+const fechaRef = (id: string) =>
+  (db.prepare('SELECT fecha_ref AS f FROM adjudicaciones WHERE licitacion_id = ?').get(id) as { f: string }).f;
+
+test('should_not_count_again_an_award_without_own_date_when_a_later_version_moves_its_reference_date', () => {
+  const resultado = resultadoSintetico({ lote: '1', codigo: '8', fecha: null });
+  const uno = licitacionSintetica({ id: 'p-22', resultados: [resultado] });
+  guardarLicitacion(db, uno);
+  assert.equal(fechaRef('p-22'), '2026-03-02', 'sin fecha propia, la de la versión');
+  fijar(null);
+  // Salió en el resumen del 3 de marzo (no cuenta por el día oficial); la versión de abril adelanta la fecha.
+  guardarLicitacion(db, { ...uno, actualizada_en: '2026-04-02T10:00:00Z' });
+  assert.equal(fechaRef('p-22'), '2026-04-02');
+  assert.equal(vista('p-22', '1'), '2026-03-02T23:59:59.999Z', 'el final del día oficial anterior');
+  assert.equal(cuentan('a', 'p-22', '2026-03-03T09:00:00.000Z'), 0, 'no vuelve a salir');
+  guardarLicitacion(db, { ...uno, actualizada_en: '2026-05-02T10:00:00Z' });
+  assert.equal(vista('p-22', '1'), '2026-03-02T23:59:59.999Z', 'ya puesta, no cambia');
+});
+
+test('should_not_count_again_a_formalization_that_brings_another_date', () => {
+  const uno = licitacionSintetica({
+    id: 'p-23',
+    resultados: [resultadoSintetico({ lote: '1', codigo: '8', fecha: '2026-03-01' })],
+  });
+  guardarLicitacion(db, uno);
+  fijar(null);
+  const formalizada = resultadoSintetico({ lote: '1', codigo: '9', fecha: '2026-03-20' });
+  guardarLicitacion(db, { ...uno, actualizada_en: '2026-04-02T10:00:00Z', resultados: [formalizada] });
+  assert.equal(fechaRef('p-23'), '2026-03-20');
+  assert.equal(vista('p-23', '1'), '2026-03-01T23:59:59.999Z');
+  assert.equal(cuentan('a', 'p-23', '2026-03-02T09:00:00.000Z'), 0);
+});
+
+test('should_leave_the_value_null_when_the_reference_date_does_not_change_or_was_not_known', () => {
+  const uno = licitacionSintetica({
+    id: 'p-24',
+    resultados: [resultadoSintetico({ lote: '1', codigo: '8', fecha: '2026-03-01' })],
+  });
+  guardarLicitacion(db, uno);
+  fijar(null);
+  guardarLicitacion(db, { ...uno, actualizada_en: '2026-04-02T10:00:00Z' });
+  assert.equal(vista('p-24', '1'), null, 'la misma fecha oficial');
+  db.prepare("UPDATE adjudicaciones SET fecha_ref = NULL WHERE licitacion_id = 'p-24'").run();
+  guardarLicitacion(db, {
+    ...uno,
+    actualizada_en: '2026-05-02T10:00:00Z',
+    resultados: [resultadoSintetico({ lote: '1', codigo: '8', fecha: '2026-03-15' })],
+  });
+  assert.equal(vista('p-24', '1'), null, 'sin fecha previa no hay nada que conservar');
+});
+
+test('should_not_count_again_a_tender_notice_when_a_later_version_moves_its_date', () => {
+  const anuncio = (publicada: string, actualizada: string) =>
+    licitacionSintetica({ id: 'p-25', estado: 'PUB', publicada_en: publicada, actualizada_en: actualizada });
+  guardarLicitacion(db, anuncio('2026-04-01', '2026-04-02T10:00:00Z'), 'historico');
+  assert.equal(publicadaVista('p-25'), null);
+  guardarLicitacion(db, anuncio('2026-04-01', '2026-04-03T10:00:00Z'));
+  assert.equal(publicadaVista('p-25'), null, 'la misma fecha oficial');
+  guardarLicitacion(db, anuncio('2026-04-10', '2026-04-11T10:00:00Z'));
+  assert.equal(publicadaVista('p-25'), '2026-04-01T23:59:59.999Z');
+  assert.equal(cuentan('l', 'p-25', '2026-04-02T09:00:00.000Z'), 0, 'no vuelve a salir');
+});
+
 test('should_count_it_from_when_it_is_known_and_from_the_end_of_the_official_day_without_it', () => {
   const DESDE = '2026-12-06T09:00:00.000Z';
   const sql = sqlConocida('x', 'y');

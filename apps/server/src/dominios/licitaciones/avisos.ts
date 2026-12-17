@@ -99,7 +99,7 @@ function nuevas(db: Db, desdeMs: number, ahoraMs: number): BloqueCorreo {
 }
 
 // Las nuevas en las que solo puntúa el precio: las de la lista, desde que se supo que lo cumplen (que puede ser después
-// de entrar: una ficha o una versión de la PLACSP). Con las del lote, si lo son solo de algunos.
+// de entrar: una ficha o una versión de la PLACSP). El detalle nombra los lotes si solo lo cumplen algunos.
 function soloPrecio(db: Db, desdeMs: number, ahoraMs: number): BloqueCorreo {
   const r = listaRevision(
     db,
