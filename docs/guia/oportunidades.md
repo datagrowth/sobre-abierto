@@ -61,24 +61,26 @@ ninguno), hasta 10 en total y cada uno con su lote. La ficha también los enseñ
 La pestaña **Desiertas** enseña los contratos que no se adjudicaron, para ver qué compra cada órgano y no consigue y
 estar atento a si lo vuelve a publicar.
 
-- **Qué entra.** Cada lote (o el contrato entero, si no tiene lotes) cuyo último resultado en la PLACSP es desierto,
-  provisional o definitivo, de los últimos 12 meses por la fecha del resultado. Si otro resultado del mismo lote lo
-  adjudicó, no sale. Tampoco lo retirado de la PLACSP. La fila dice qué pasó («No se presentó nadie», «Se presentó 1 y
+- **Qué entra.** Cada lote (o el contrato entero, si no tiene lotes) con un resultado desierto en la PLACSP, provisional
+  o definitivo, de los últimos 12 meses por la fecha del resultado, y ninguno adjudicado. Tampoco sale lo retirado de la
+  PLACSP. La fila dice qué pasó («No se presentó nadie», «Se presentó 1 y
   no valió», «Se presentaron 3 y ninguna valió», «Sin dato de ofertas»), con el importe del lote y el órgano.
 - **Filtros.** Valen los de Oportunidades que tienen sentido en algo ya resuelto: la búsqueda, la comunidad autónoma,
   el importe por lote, los CPV, las palabras clave y las que descartan, el tipo de contrato y las lenguas. No valen la
   opinión de Hermes, «Qué puntúa» ni la búsqueda en los pliegos. Sin CPV ni palabras clave, entra cualquier tema.
+  La lista enseña como mucho 1.000 filas: si hay más, afina los filtros para ver el resto.
 - **Cómo contactar con el órgano.** Debajo del órgano salen su teléfono y su correo, como enlaces para llamar y
   escribir, para preguntarle si volverá a publicar el contrato. Salen del perfil del órgano en la PLACSP, que no los
   publica siempre: las plataformas autonómicas no los traen, y entonces la fila enseña **Ver contacto en la plataforma**,
   que abre la ficha en la plataforma que publica, donde puede constar. Lo que ya estaba guardado los tendrá cuando
-  llegue otra versión de la licitación o al recargar el histórico. Solo se ven aquí: no van en el resumen por correo ni
-  llegan a Hermes.
+  llegue otra versión de la licitación o al recargar el histórico. No van en el resumen por correo ni llegan a Hermes.
 - **Avisarme si vuelve a salir.** Es un botón por fila, para `editor` y `admin`. Desde entonces, y como mucho una vez
   por hora, la plataforma busca entre lo que el mismo órgano ha publicado después (anuncios previos y licitaciones en
   plazo) algo que se parezca por objeto, con la misma regla que los antecedentes de la ficha. Lo que encuentra entra en
-  **Por revisar** con la etiqueta **quedó desierta antes**, aunque no pase los filtros, y ningún descarte automático
-  lo mueve. Si una desierta se sigue, su fila enseña **Ver la nueva** en cuanto sale algo. Hace falta que la PLACSP
+  **Por revisar** con la etiqueta **quedó desierta antes**, y ningún descarte automático lo mueve. Sale aunque no pase
+  los filtros del tema (CPV y palabras), el importe, el tipo de contrato ni las lenguas; la comunidad, la búsqueda, «Qué
+  puntúa» y la opinión que elijas en la lista sí se le aplican. Una búsqueda guardada solo avisa de ello si la cumple
+  entera. Si una desierta se sigue, su fila enseña **Ver la nueva** en cuanto sale algo. Hace falta que la PLACSP
   identifique al órgano.
 - **La coincidencia puede no ser la buena.** Que se parezca no es que sea la misma licitación, así que, aunque ya haya
   salido algo, se sigue buscando por si aparece otra más parecida. Se deja de buscar si la desierta acaba adjudicada o

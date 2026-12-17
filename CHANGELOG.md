@@ -35,9 +35,10 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   y allí sale un enlace a su ficha en la plataforma. No van en el resumen ni llegan a Hermes.
 - **«Avisarme si vuelve a salir» en las desiertas** (para `editor` y `admin`): como mucho una vez por hora se busca si el
   órgano ha publicado después algo parecido, con la regla de los antecedentes. Lo que aparece entra en Por revisar con
-  la etiqueta **quedó desierta antes**, aunque no pase los filtros, y ningún descarte automático lo mueve. Como lo
-  parecido puede no ser lo mismo, se sigue buscando aunque ya haya salido algo, hasta que la desierta se adjudique o
-  pasen los 12 meses. Solo detecta lo que se vuelve a publicar en la PLACSP.
+  la etiqueta **quedó desierta antes**, y ningún descarte automático lo mueve. Sale aunque no pase los filtros del tema,
+  el importe, el tipo de contrato ni las lenguas; la comunidad, la búsqueda, «Qué puntúa» y la opinión sí se le aplican.
+  Como lo parecido puede no ser lo mismo, se sigue buscando aunque ya haya salido algo, hasta que la desierta se
+  adjudique o pasen los 12 meses. Solo detecta lo que se vuelve a publicar en la PLACSP.
 - **Sección «Desiertas» en el resumen**: primero lo que vuelve a salir (con la fecha en que quedó desierta y su cierre) y
   después las desiertas de tu sector que la plataforma ha conocido desde el último resumen, hasta 10 filas y un «y N más»
   que abre la pestaña. Se activa o se quita en Ajustes › Avisos («Desiertas: las de tu sector y las que vuelven a
@@ -56,6 +57,13 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   después, el resumen ya había pasado. Ahora cuentan desde que la plataforma lo conoce, salvo lo publicado oficialmente
   más de 60 días antes del resumen anterior, que no sale. Una novedad ya avisada no se repite si llega otra versión o se
   recarga el histórico.
+- **Las búsquedas guardadas avisaban de renovaciones de otro tema**: una licitación con la etiqueta «renovación que
+  seguías» entraba en las de todo el mundo, aunque no cumpliera la búsqueda. Ahora solo cuenta si la cumple, igual que
+  lo que vuelve a salir de una desierta. En Por revisar se sigue viendo siempre.
+- **Un fallo al preparar una sección del resumen dejaba el correo sin las demás**: ahora esa sección dice que no se ha
+  podido preparar esta vez y el resto sale igual.
+- **Los filtros con muchas palabras hacían lenta la lista de Oportunidades**: las palabras se preparan una sola vez, y no
+  por cada licitación.
 
 ### Cambiado
 
