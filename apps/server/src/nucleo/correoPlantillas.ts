@@ -84,6 +84,9 @@ ${botonHtml(p, urlWeb, c)}
 </td></tr></table></td></tr></table></body></html>`;
 }
 
+// En texto plano, un título o un órgano con saltos de línea podría hacerse pasar por otra sección.
+const enUnaLinea = (t: string): string => t.replace(/\s+/g, ' ').trim();
+
 function texto(p: Plantilla, urlWeb: string | null): string {
   const bloques = p.bloques.map((b) =>
     [
@@ -91,7 +94,7 @@ function texto(p: Plantilla, urlWeb: string | null): string {
       ...(b.filas.length
         ? b.filas.map((f) => {
             const url = enlaceWeb(urlWeb, f.enlace);
-            return `- ${f.texto}${f.detalle ? ` — ${f.detalle}` : ''}${url ? `\n  ${url}` : ''}`;
+            return `- ${enUnaLinea(f.texto)}${f.detalle ? ` — ${enUnaLinea(f.detalle)}` : ''}${url ? `\n  ${url}` : ''}`;
           })
         : [b.vacio ?? 'Nada esta vez.']),
     ].join('\n'),

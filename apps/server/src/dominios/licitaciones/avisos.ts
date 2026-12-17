@@ -262,14 +262,28 @@ function lecciones(db: Db): BloqueCorreo {
   return { titulo: 'Lecciones por revisar', filas, vacio: 'Ninguna lección espera revisión.' };
 }
 
+// El error sin su mensaje, que puede citar lo que se estaba leyendo (el de JSON.parse lleva un trozo).
+const claseDeError = (err: unknown): string =>
+  err instanceof Error ? ((err as NodeJS.ErrnoException).code ?? err.name) : 'desconocido';
+
+// Cada sección va aparte: si una falla, el correo lo dice en su sitio y las demás salen igual.
+function seccion(clave: SeccionResumen['clave'], titulo: string, preparar: () => BloqueCorreo): SeccionResumen {
+  try {
+    return { clave, bloque: preparar() };
+  } catch (err) {
+    log.error('resumen sin una sección', { seccion: clave, error: claseDeError(err) });
+    return { clave, bloque: { titulo, filas: [], vacio: 'Esta sección no se ha podido preparar esta vez.' } };
+  }
+}
+
 function seccionesResumen(db: Db, desdeMs: number, ahoraMs: number): SeccionResumen[] {
   return [
-    { clave: 'plazos', bloque: plazos(db, ahoraMs) },
-    { clave: 'nuevas', bloque: nuevas(db, desdeMs, ahoraMs) },
-    { clave: 'solo_precio', bloque: soloPrecio(db, desdeMs, ahoraMs) },
-    { clave: 'desiertas', bloque: desiertas(db, desdeMs, ahoraMs) },
-    { clave: 'novedades', bloque: novedades(db, desdeMs) },
-    { clave: 'lecciones', bloque: lecciones(db) },
+    seccion('plazos', 'Cierran en los próximos 7 días', () => plazos(db, ahoraMs)),
+    seccion('nuevas', 'Nuevas por revisar', () => nuevas(db, desdeMs, ahoraMs)),
+    seccion('solo_precio', 'Solo precio', () => soloPrecio(db, desdeMs, ahoraMs)),
+    seccion('desiertas', 'Desiertas', () => desiertas(db, desdeMs, ahoraMs)),
+    seccion('novedades', 'Novedades', () => novedades(db, desdeMs)),
+    seccion('lecciones', 'Lecciones por revisar', () => lecciones(db)),
   ];
 }
 

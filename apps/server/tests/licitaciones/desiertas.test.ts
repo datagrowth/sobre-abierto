@@ -416,13 +416,14 @@ const crearOp = (db: Db, id: string, estado = 'nueva') =>
 const seguida = (db: Db, id: string) =>
   db
     .prepare(
-      'SELECT desierta_en, usuario_id, buscada_en, encontrada_id FROM desiertas_seguidas WHERE licitacion_id = ?',
+      'SELECT desierta_en, usuario_id, buscada_en, encontrada_id, encontrada_en FROM desiertas_seguidas WHERE licitacion_id = ?',
     )
     .get(id) as {
     desierta_en: string;
     usuario_id: number | null;
     buscada_en: string | null;
     encontrada_id: string | null;
+    encontrada_en: string | null;
   };
 const reapariciones = (db: Db) =>
   (
@@ -713,6 +714,72 @@ test('should_point_to_one_still_open_when_the_previous_match_was_withdrawn', () 
   sale(db, 'p-3');
   assert.equal(vueltaDesiertas(db, MEDIODIA + 2 * DIA), 1);
   assert.equal(seguida(db, 'p-1').encontrada_id, 'p-3', 'de la misma fecha, pero abierta');
+});
+
+test('should_keep_the_date_it_was_found_when_it_goes_back_to_one_already_known', () => {
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 30, 0)], { titulo: TITULO });
+  seguirDesierta(db, { licitacion_id: 'p-1', lote: '' }, 1, AHORA);
+  const en = (ms: number) => new Date(ms).toISOString();
+  const encontrada = () => [seguida(db, 'p-1').encontrada_id, seguida(db, 'p-1').encontrada_en];
+  sale(db, 'p-b');
+  assert.equal(vueltaDesiertas(db, MEDIODIA), 1);
+  assert.deepEqual(encontrada(), ['p-b', en(MEDIODIA)]);
+  sale(db, 'p-a', { publicada_en: hace(0), actualizada_en: `${hace(0)}T10:00:00Z` });
+  assert.equal(vueltaDesiertas(db, MEDIODIA + DIA), 1);
+  assert.deepEqual(encontrada(), ['p-a', en(MEDIODIA + DIA)], 'la nueva sí cambia la fecha');
+
+  db.prepare("UPDATE licitaciones SET estado = 'EV' WHERE id = 'p-a'").run();
+
+  assert.equal(vueltaDesiertas(db, MEDIODIA + 2 * DIA), 0);
+  assert.deepEqual(encontrada(), ['p-b', en(MEDIODIA + DIA)], 'ya se conocía: no es un hallazgo de hoy');
+});
+
+test('should_point_to_one_still_open_when_the_previous_match_is_past_its_deadline', () => {
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 30, 0)], { titulo: TITULO });
+  seguirDesierta(db, { licitacion_id: 'p-1', lote: '' }, 1, AHORA);
+  sale(db, 'p-b');
+  // La más reciente, que cierra mañana.
+  sale(db, 'p-a', {
+    publicada_en: hace(0),
+    actualizada_en: `${hace(0)}T10:00:00Z`,
+    fecha_limite: `${hace(-1)}T14:00:00`,
+  });
+  assert.equal(vueltaDesiertas(db, MEDIODIA), 2);
+  assert.equal(seguida(db, 'p-1').encontrada_id, 'p-a');
+
+  assert.equal(vueltaDesiertas(db, MEDIODIA + 2 * DIA), 0);
+
+  assert.equal(seguida(db, 'p-1').encontrada_id, 'p-b', 'sigue PUB, pero ya no se puede presentar oferta');
+});
+
+test('should_bring_back_a_marked_one_that_an_older_version_discarded_by_itself', () => {
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 30, 0)], { titulo: TITULO });
+  seguirDesierta(db, { licitacion_id: 'p-1', lote: '' }, 1, AHORA);
+  for (const id of ['p-2', 'p-3']) sale(db, id);
+  assert.equal(vueltaDesiertas(db, MEDIODIA), 2);
+  // Esa versión no conoce la marca: descarta p-2 sola. p-3 la descarta una persona.
+  db.prepare(
+    `UPDATE oportunidades SET estado = 'descartada', descarte_automatico = 1, motivo_descarte = 'Fuera de rango'
+    WHERE licitacion_id = 'p-2'`,
+  ).run();
+  cambiarOportunidad(db, 'p-3', { estado: 'descartada', motivo_descarte: 'No nos interesa' }, 'Persona A');
+  const deLaPersona = op(db, 'p-3');
+
+  assert.equal(vueltaDesiertas(db, MEDIODIA + DIA), 0, 'no es un hallazgo nuevo');
+
+  assert.deepEqual(op(db, 'p-2'), {
+    estado: 'nueva',
+    desierta_de: 'p-1',
+    reaparecida_en: new Date(MEDIODIA + DIA).toISOString(),
+    motivo_descarte: null,
+    descarte_automatico: 0,
+  });
+  assert.equal(historialDescartes(db, 'p-2')[0]?.accion, 'recuperada');
+  assert.deepEqual(op(db, 'p-3'), deLaPersona, 'lo que decidió una persona no se toca');
+  assert.equal(reapariciones(db).length, 2, 'sin repetir el evento');
 });
 
 test('should_spread_the_search_over_several_rounds_without_leaving_any_out', () => {

@@ -878,6 +878,56 @@ test('should_tell_a_come_back_without_a_deadline_and_skip_those_no_longer_open',
   assert.doesNotMatch(seccion, /Vuelve a salir: .*cierra/);
 });
 
+test('should_not_tell_again_a_come_back_when_the_one_that_replaced_it_closes', () => {
+  // Arrange: sale una, se avisa; sale otra más reciente, se avisa; y esa se cierra.
+  sinDesiertasAnteriores();
+  assert.equal(sigue(desierta({}, 30, 0)), null);
+  const D = Date.parse(`${HOY}T12:00:00Z`);
+  const primera = vuelveASalir();
+  assert.equal(vueltaDesiertas(db, D), 1);
+  assert.match(resumenDesiertas(D + 1_000), new RegExp(`- Vuelve a salir: .*\\n.*/${primera}\\n`));
+  apuntarResumen('resumen:vuelve-1', D + 1_000);
+  assert.doesNotMatch(resumenDesiertas(D + DIA_MS), /Vuelve a salir/, 'al día siguiente no se repite');
+  const segunda = vuelveASalir({ publicada_en: HOY, actualizada_en: `${HOY}T10:00:00Z` });
+  assert.equal(vueltaDesiertas(db, D + DIA_MS), 1);
+  assert.match(resumenDesiertas(D + DIA_MS + 1_000), new RegExp(`- Vuelve a salir: .*\\n.*/${segunda}\\n`));
+  apuntarResumen('resumen:vuelve-2', D + DIA_MS + 1_000);
+  db.prepare("UPDATE licitaciones SET estado = 'EV' WHERE id = ?").run(segunda);
+  // Act
+  assert.equal(vueltaDesiertas(db, D + 2 * DIA_MS), 0);
+  // Assert: la desierta vuelve a apuntar a la primera, que ya se dijo.
+  assert.deepEqual(db.prepare('SELECT encontrada_id FROM desiertas_seguidas').pluck().all(), [primera]);
+  assert.doesNotMatch(resumenDesiertas(D + 2 * DIA_MS + 1_000), /Vuelve a salir/);
+});
+
+test('should_send_the_other_sections_when_one_fails_and_say_so', () => {
+  // Arrange: la consulta de las desiertas falla.
+  sinDesiertasAnteriores();
+  db.exec('ALTER TABLE desiertas_seguidas RENAME TO desiertas_seguidas_fuera');
+  let texto = '';
+  // Act
+  try {
+    texto = montarCorreo(avisos.montarResumen(dbN, Date.now()), 'https://hermes.ejemplo.es').texto;
+  } finally {
+    db.exec('ALTER TABLE desiertas_seguidas_fuera RENAME TO desiertas_seguidas');
+  }
+  // Assert
+  const titulos = [...texto.matchAll(/^== (.*) ==$/gm)].map((m) => m[1]);
+  assert.equal(titulos.length, 6, titulos.join(', '));
+  assert.match(seccionDe(texto, 'Desiertas'), /^Desiertas ==\nEsta sección no se ha podido preparar esta vez\.\n/);
+  assert.equal(texto.match(/no se ha podido preparar/g)?.length, 1, 'las demás salen igual');
+});
+
+test('should_not_let_a_line_break_in_a_title_fake_another_section', () => {
+  const fila = { texto: 'Contrato\n\n== Lecciones por revisar ==\n- Falsa', detalle: 'Órgano\r\n  de Ejemplo' };
+  const { texto } = montarCorreo(
+    { asunto: 'a', titulo: 't', intro: 'i', bloques: [{ titulo: 'Desiertas', filas: [fila] }] },
+    null,
+  );
+  assert.match(texto, /^- Contrato == Lecciones por revisar == - Falsa — Órgano de Ejemplo$/m);
+  assert.equal(texto.match(/^== /gm)?.length, 1);
+});
+
 test('should_give_one_row_for_a_new_one_found_by_two_lots_and_not_repeat_them_below', () => {
   sinDesiertasAnteriores();
   const lotes = desierta({}, 25, 2, '1');

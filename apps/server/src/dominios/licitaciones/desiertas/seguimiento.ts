@@ -126,12 +126,14 @@ function objetosDe(fila: FilaLicitacion, idLote: string): { contrato: Objeto; lo
 
 type Busqueda = { halladas: Candidata[]; encontrada: string | null };
 
-// La encontrada antes, si sigue abierta: una cerrada o retirada no le quita el sitio a otra.
-function encontradaAbierta(db: Db, s: Seguida, delOrgano: Candidata[]): Candidata | undefined {
-  const abierta = db
-    .prepare("SELECT 1 FROM licitaciones WHERE id = ? AND estado IN ('PRE', 'PUB') AND borrada_en IS NULL")
-    .get(s.encontrada_id);
-  return abierta ? delOrgano.find((c) => c.id === s.encontrada_id) : undefined;
+// La encontrada antes, si sigue abierta y en plazo: una cerrada, vencida o retirada no le quita el sitio a otra.
+function encontradaAbierta(db: Db, s: Seguida, delOrgano: Candidata[], ahoraMs: number): Candidata | undefined {
+  const fila = db
+    .prepare('SELECT estado, fecha_limite, borrada_en FROM licitaciones WHERE id = ?')
+    .get(s.encontrada_id) as Pick<FilaLicitacion, 'estado' | 'fecha_limite' | 'borrada_en'> | undefined;
+  return fila && abiertaOSinPlazo(fila, horaLocalEspana(ahoraMs))
+    ? delOrgano.find((c) => c.id === s.encontrada_id)
+    : undefined;
 }
 
 // Leer el órgano entero es lo caro: solo se hace si tiene algo abierto que mirar.
@@ -160,18 +162,21 @@ function buscar(db: Db, s: Seguida, cache: CacheOrganos, ahoraMs: number): Busqu
   // La más reciente, contando la que ya estaba: en esta búsqueda puede salir solo una anterior a ella.
   const reciente = [...halladas.values()].reduce<Candidata | undefined>(
     (m, c) => (m && m.fecha >= c.fecha ? m : c),
-    encontradaAbierta(db, s, delOrgano),
+    encontradaAbierta(db, s, delOrgano, ahoraMs),
   );
   return { halladas: [...halladas.values()], encontrada: reciente?.id ?? s.encontrada_id };
 }
 
-// Devuelve si la ha marcado (false: ya lo estaba). Lo que decidió una persona solo gana la marca.
+// Devuelve si la ha marcado (false: ya lo estaba). Lo que decidió una persona solo gana la marca. Una ya marcada y
+// descartada sola la descartó una versión que no conoce la marca (se volvió a ella y se actualizó otra vez): vuelve a
+// Por revisar, sin contarla como nueva.
 function marcar(db: Db, s: Seguida, id: string, ahora: string): boolean {
   const op = db
     .prepare('SELECT estado, cambiada_a_mano, desierta_de FROM oportunidades WHERE licitacion_id = ?')
     .get(id) as { estado: string; cambiada_a_mano: number; desierta_de: string | null } | undefined;
-  if (op && op.desierta_de !== null) return false;
+  const yaMarcada = op !== undefined && op.desierta_de !== null;
   const descartadaSola = op?.estado === 'descartada' && op.cambiada_a_mano === 0;
+  if (yaMarcada && !descartadaSola) return false;
   if (!op)
     db.prepare(
       `INSERT INTO oportunidades (licitacion_id, estado, motivo_prefiltro, rescatada, cambiada_a_mano, desierta_de, creada_en, actualizada_en)
@@ -179,7 +184,7 @@ function marcar(db: Db, s: Seguida, id: string, ahora: string): boolean {
     ).run(id, MOTIVO_DESIERTA, s.licitacion_id, ahora, ahora);
   else if (op.estado === 'candidata' || descartadaSola)
     db.prepare(
-      `UPDATE oportunidades SET estado = 'nueva', desierta_de = ?, motivo_descarte = NULL, descarte_automatico = 0,
+      `UPDATE oportunidades SET estado = 'nueva', desierta_de = COALESCE(desierta_de, ?), motivo_descarte = NULL, descarte_automatico = 0,
         reaparecida_en = ?, actualizada_en = ? WHERE licitacion_id = ?`,
     ).run(s.licitacion_id, ahora, ahora, id);
   else db.prepare('UPDATE oportunidades SET desierta_de = ? WHERE licitacion_id = ?').run(s.licitacion_id, id);
@@ -192,6 +197,7 @@ function marcar(db: Db, s: Seguida, id: string, ahora: string): boolean {
       quien: QUIEN_AUTOMATICO,
       ts: ahora,
     });
+  if (yaMarcada) return false;
   emitir(db, {
     tipo: 'licitacion.desierta_reaparece',
     dominio: 'licitaciones',
@@ -201,14 +207,23 @@ function marcar(db: Db, s: Seguida, id: string, ahora: string): boolean {
   return true;
 }
 
+// encontrada_en es lo que mira el resumen por correo. Si al cerrarse la última se vuelve a otra que ya se conocía, no
+// cambia: si no, el correo la daría otra vez por nueva.
 function guardarBusqueda(db: Db, s: Seguida, b: Busqueda, ahora: string): number {
-  const marcadas = b.halladas.filter((c) => marcar(db, s, c.id, ahora)).length;
+  const marcadas = b.halladas.filter((c) => marcar(db, s, c.id, ahora)).map((c) => c.id);
   db.prepare(
     `UPDATE desiertas_seguidas SET buscada_en = @ahora, encontrada_id = @encontrada,
-      encontrada_en = CASE WHEN encontrada_id IS @encontrada THEN encontrada_en ELSE @ahora END
+      encontrada_en = CASE WHEN encontrada_id IS @encontrada OR (encontrada_id IS NOT NULL AND NOT @recien)
+        THEN encontrada_en ELSE @ahora END
     WHERE licitacion_id = @id AND lote = @lote`,
-  ).run({ ahora, encontrada: b.encontrada, id: s.licitacion_id, lote: s.lote });
-  return marcadas;
+  ).run({
+    ahora,
+    encontrada: b.encontrada,
+    recien: Number(b.encontrada !== null && marcadas.includes(b.encontrada)),
+    id: s.licitacion_id,
+    lote: s.lote,
+  });
+  return marcadas.length;
 }
 
 // Una búsqueda que falla también cuenta como hecha: si no, sería la primera de todas las vueltas y dejaría sin turno a
