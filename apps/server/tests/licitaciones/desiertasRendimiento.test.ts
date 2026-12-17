@@ -43,7 +43,9 @@ const fecha = (dias: number) => new Date(AHORA - dias * DIA).toISOString().slice
 function poblar(): void {
   const azar = aleatorio(11);
   // Más de una página de disco: la fila se desborda y leer lo que va detrás de `datos` cuesta.
-  const datos = JSON.stringify({ lotes: [], relleno: 'x'.repeat(6000) });
+  // Con el contacto del órgano, como el de los perfiles: solo se lee el de las filas de la página.
+  const contacto = { telefono: '000 000 000', email: 'contratacion@example.com' };
+  const datos = JSON.stringify({ lotes: [], organo: { nombre: 'Órgano', contacto }, relleno: 'x'.repeat(6000) });
   const cpvs = [',72000000,', ',48000000,', ',45000000,', ',80000000,'];
   const lic =
     db.prepare(`INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, estado, actualizada_en, organo_nombre, organo_nif,
@@ -119,6 +121,7 @@ test('should_list_20k_deserted_ones_in_under_two_seconds_with_and_without_filter
   assert.ok(conFiltros.valor.length > 1_000 && conFiltros.valor.length < DESIERTAS);
   assert.equal(sinFiltros.valor.total, DESIERTAS);
   assert.equal(sinFiltros.valor.items.length, 50);
+  assert.ok(sinFiltros.valor.items.every((i) => i.contacto?.email === 'contratacion@example.com'));
   assert.ok(conFiltros.ms < MAX_MS, `con los filtros iniciales: ${conFiltros.ms} ms`);
   assert.ok(sinFiltros.ms < MAX_MS, `sin filtros: ${sinFiltros.ms} ms`);
 });

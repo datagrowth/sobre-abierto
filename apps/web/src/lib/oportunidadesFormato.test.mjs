@@ -8,6 +8,8 @@ import {
   consultaDesiertas,
   consultaRevision,
   contratoDesierta,
+  enlaceCorreo,
+  enlaceTelefono,
   plazoQueManda,
   PESTANAS_OPORTUNIDADES,
   unirPaginas,
@@ -229,6 +231,23 @@ test('should_have_the_deserted_tab_last_and_open_from_its_own_key', () => {
 test('should_name_the_contract_and_lot_of_a_deserted_one', () => {
   assert.equal(contratoDesierta({ titulo_corto: 'Formación FFI', lote: '' }), '«Formación FFI»');
   assert.equal(contratoDesierta({ titulo_corto: 'Formación FFI', lote: '2' }), '«Formación FFI», lote 2');
+});
+
+test('should_build_the_phone_link_from_the_first_number_only', () => {
+  assert.equal(enlaceTelefono('000 000 000'), 'tel:000000000');
+  assert.equal(enlaceTelefono('(+34) 000-000-000'), 'tel:+34000000000');
+  assert.equal(enlaceTelefono('000 000 000 / 000 000 001'), 'tel:000000000', 'dos números no se juntan en uno');
+  assert.equal(enlaceTelefono('000 000 000 ext. 5'), 'tel:000000000');
+  assert.equal(enlaceTelefono('sin teléfono'), null);
+  assert.equal(enlaceTelefono(null), null);
+});
+
+test('should_build_the_mail_link_without_subject_or_extra_recipients', () => {
+  assert.equal(enlaceCorreo('contratacion@example.com'), 'mailto:contratacion@example.com');
+  assert.equal(enlaceCorreo('a@example.com?bcc=b@example.com'), null);
+  assert.equal(enlaceCorreo('a@example.com,b@example.com'), null);
+  assert.equal(enlaceCorreo('no es un correo'), null);
+  assert.equal(enlaceCorreo(null), null);
 });
 
 test('should_count_the_deserted_ones_in_the_footer', () => {

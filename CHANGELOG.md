@@ -30,7 +30,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - **Pestaña «Desiertas» en Oportunidades**: los contratos (por lote) que quedaron desiertos en los últimos 12 meses,
   con los filtros de Oportunidades que valen para algo ya resuelto (búsqueda, comunidad, importe por lote, CPV,
   palabras, tipo de contrato y lenguas) y qué pasó en cada uno («No se presentó nadie», «Se presentaron 3 y ninguna
-  valió»). Lo adjudicado después o retirado de la PLACSP no sale.
+  valió»). Lo adjudicado después o retirado de la PLACSP no sale. Cada fila enseña el teléfono y el correo del órgano
+  (enlaces para llamar y escribir) para preguntarle si volverá a publicarlo; las plataformas autonómicas no los traen
+  y allí sale un enlace a su ficha en la plataforma. No van en el resumen ni llegan a Hermes.
 - **«Avisarme si vuelve a salir» en las desiertas** (para `editor` y `admin`): como mucho una vez por hora se busca si el
   órgano ha publicado después algo parecido, con la regla de los antecedentes. Lo que aparece entra en Por revisar con
   la etiqueta **quedó desierta antes**, aunque no pase los filtros, y ningún descarte automático lo mueve. Como lo
@@ -75,6 +77,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   reiniciar Hermes). Lo que ya estaba guardado se completa con su siguiente versión en la PLACSP o al recargar el
   histórico. Hasta entonces, una licitación antigua con lotes solo lleva etiqueta si la da la ficha de Hermes, porque
   no se guardaban los criterios de cada lote; una sin lotes la lleva si los criterios guardados bastan para saberla.
+- Para que el contacto del órgano salga en las desiertas ya guardadas, recarga el histórico: lo guardado antes no lo
+  trae y solo lo completa la siguiente versión de cada licitación en la PLACSP.
 - El primer arranque puede tardar unos segundos más: crea los índices que usa la lista de desiertas.
 - Si vuelves a la versión anterior, pausa antes las búsquedas guardadas con el filtro «Qué puntúa»: esa versión no lo
   conoce, lo ignora y avisaría de más.

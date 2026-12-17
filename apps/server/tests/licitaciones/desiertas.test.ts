@@ -17,7 +17,12 @@ import {
 import { aplicarCriba, crearLotes } from '../../src/dominios/licitaciones/criba.js';
 import { proponerFicha } from '../../src/dominios/licitaciones/ficha.js';
 import { descartarSola } from '../../src/dominios/licitaciones/gonogo.js';
-import { cambiarOportunidad, detalle, historialDescartes } from '../../src/dominios/licitaciones/oportunidades.js';
+import {
+  cambiarOportunidad,
+  detalle,
+  detalleParaAgente,
+  historialDescartes,
+} from '../../src/dominios/licitaciones/oportunidades.js';
 import { descartarSinPliegos } from '../../src/dominios/licitaciones/pliegos.js';
 import {
   descartarPorIdioma,
@@ -106,6 +111,104 @@ test('should_list_what_was_deserted_in_the_last_twelve_months_by_lot', () => {
   assert.equal(primera?.avisar, false);
   assert.equal(primera?.encontrada_id, null);
   assert.equal('vista_en' in (primera ?? {}), false, 'la hora en que se conoció es interna');
+});
+
+const CONTACTO = { telefono: '000 000 000', email: 'contratacion@example.com' };
+
+test('should_give_each_row_the_contact_of_the_body_or_the_link_to_the_platform_when_it_has_none', () => {
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 10, 0)], { organo: { ...ORGANO, contacto: CONTACTO }, url: 'https://example.com/p-1' });
+  contrato(db, 'p-2', [r('3', 20, 0)], { url: 'https://example.com/p-2' });
+  contrato(db, 'p-3', [r('3', 30, 0)], { organo: { ...ORGANO, contacto: { telefono: null, email: CONTACTO.email } } });
+  contrato(db, 'p-4', [r('3', 40, 0)]);
+
+  const filas = resumen(db).items.map((i) => [i.id, i.contacto, i.url]);
+
+  assert.deepEqual(filas, [
+    ['p-1|', CONTACTO, 'https://example.com/p-1'],
+    ['p-2|', null, 'https://example.com/p-2'],
+    ['p-3|', { telefono: null, email: CONTACTO.email }, null],
+    ['p-4|', null, null],
+  ]);
+});
+
+// Cuenta las lecturas de licitaciones que piden `datos` (el JSON), que es lo caro de leer.
+function contandoLecturasDeDatos(db: Db): { db: Db; lecturas: unknown[][] } {
+  const lecturas: unknown[][] = [];
+  const enlazada = (o: object, v: unknown) => (typeof v === 'function' ? v.bind(o) : v);
+  const delegado = new Proxy(db, {
+    get(destino, clave) {
+      if (clave !== 'prepare') return enlazada(destino, Reflect.get(destino, clave));
+      return (sql: string) => {
+        const sentencia = destino.prepare(sql);
+        if (!/\bdatos\b/.test(sql)) return sentencia;
+        return new Proxy(sentencia, {
+          get(s, metodo) {
+            const v = Reflect.get(s, metodo);
+            if (metodo !== 'get' && metodo !== 'all') return enlazada(s, v);
+            return (...args: unknown[]) => {
+              lecturas.push(args);
+              return (v as (...a: unknown[]) => unknown).apply(s, args);
+            };
+          },
+        });
+      };
+    },
+  });
+  return { db: delegado, lecturas };
+}
+
+test('should_read_the_contact_only_of_the_rows_of_the_page_it_returns', () => {
+  const { db } = base();
+  for (let i = 1; i <= 6; i += 1)
+    contrato(db, `p-${i}`, [r('3', i * 5, 0)], { organo: { ...ORGANO, contacto: CONTACTO } });
+  const { db: observada, lecturas } = contandoLecturasDeDatos(db);
+
+  const pagina = listaDesiertas(observada, FiltroDesiertas.parse({ limite: '2', pagina: '2' }), AHORA);
+
+  assert.equal(pagina.total, 6);
+  assert.deepEqual(
+    pagina.items.map((i) => i.id),
+    ['p-3|', 'p-4|'],
+  );
+  assert.equal(lecturas.length, 2, 'solo las dos filas de la página');
+  assert.deepEqual(
+    lecturas.map((a) => a[0]),
+    ['p-3', 'p-4'],
+  );
+  // La que se usa para el resumen por correo no lee `datos` de ninguna.
+  lecturas.length = 0;
+  desiertasQuePasan(observada, resumenFiltros(), { ahoraMs: AHORA });
+  assert.equal(lecturas.length, 0);
+});
+
+test('should_not_fail_the_page_when_the_stored_data_of_a_row_cannot_be_read', () => {
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 10, 0)], { organo: { ...ORGANO, contacto: CONTACTO } });
+  db.prepare("UPDATE licitaciones SET datos = 'no es json' WHERE id = 'p-1'").run();
+  contrato(db, 'p-2', [r('3', 20, 0)], { organo: { ...ORGANO, contacto: CONTACTO } });
+  db.prepare('UPDATE licitaciones SET datos = \'{"organo":{"contacto":{"email":7}}}\' WHERE id = \'p-2\'').run();
+
+  assert.deepEqual(
+    resumen(db).items.map((i) => [i.id, i.contacto]),
+    [
+      ['p-1|', null],
+      ['p-2|', null],
+    ],
+  );
+});
+
+test('should_not_send_the_contact_of_the_body_to_agents_nor_in_the_summary_rows', () => {
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 10, 0)], { organo: { ...ORGANO, contacto: CONTACTO } });
+
+  const delDetalle = detalle(db, 'p-1', new Date(AHORA), null).data!;
+  const agente = JSON.stringify(detalleParaAgente(delDetalle, null, 'Europe/Madrid'));
+  const delResumen = JSON.stringify(desiertasQuePasan(db, resumenFiltros(), { ahoraMs: AHORA }));
+
+  assert.doesNotMatch(agente, /example\.com|000 000 000|contacto/);
+  assert.match(agente, /Cabildo de Isla Ejemplo/, 'el órgano sí va');
+  assert.doesNotMatch(delResumen, /example\.com|000 000 000|contacto/);
 });
 
 test('should_show_only_the_latest_result_of_a_lot_and_leave_out_future_typos', () => {

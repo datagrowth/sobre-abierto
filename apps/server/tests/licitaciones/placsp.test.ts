@@ -207,6 +207,63 @@ test('should_read_the_participation_request_deadline_of_two_phase_procedures', (
   assert.equal(mapear('perfiles-pagina1.atom', 'p-20571214').fecha_solicitud, null, 'sin fase de solicitud, null');
 });
 
+// La primera entrada de perfiles-pagina1 con el <Contact> del órgano que se le dé (el XML, tal como lo publica la PLACSP).
+function conContacto(contacto: string): LicitacionData {
+  const xml = leer('perfiles-pagina1.atom').replace(
+    '</cac:Party>',
+    `<cac:Contact>${contacto}</cac:Contact></cac:Party>`,
+  );
+  const l = entradas(xml)
+    .map((e) => mapearEntrada('perfiles', e))
+    .find((m) => m.data?.id === 'p-20571214');
+  assert.ok(l?.data, 'un contacto mal formado no rechaza la licitación');
+  return l.data;
+}
+
+test('should_read_the_phone_and_the_mailbox_of_the_contracting_body_and_nothing_else', () => {
+  const l = conContacto(
+    '<cbc:Name>Persona A</cbc:Name><cbc:Telephone>000 000 000</cbc:Telephone><cbc:Telefax>000 000 001</cbc:Telefax><cbc:ElectronicMail>contratacion@example.com</cbc:ElectronicMail>',
+  );
+  assert.deepEqual(l.organo.contacto, { telefono: '000 000 000', email: 'contratacion@example.com' });
+  const guardado = JSON.stringify(l.organo);
+  assert.doesNotMatch(guardado, /Persona A/, 'el nombre puede ser el de una persona');
+  assert.doesNotMatch(guardado, /000 000 001/, 'el fax no se guarda');
+});
+
+test('should_keep_the_contact_when_only_the_phone_or_only_the_mailbox_is_published', () => {
+  assert.deepEqual(conContacto('<cbc:Telephone>000 000 000</cbc:Telephone>').organo.contacto, {
+    telefono: '000 000 000',
+    email: null,
+  });
+  assert.deepEqual(conContacto('<cbc:ElectronicMail>contratacion@example.com</cbc:ElectronicMail>').organo.contacto, {
+    telefono: null,
+    email: 'contratacion@example.com',
+  });
+});
+
+test('should_drop_a_malformed_contact_without_rejecting_the_tender', () => {
+  const sinDigitos = conContacto('<cbc:Telephone>ver pliego</cbc:Telephone>');
+  const largo = conContacto(`<cbc:Telephone>000 000 000 ${'1'.repeat(40)}</cbc:Telephone>`);
+  const noEsCorreo = conContacto('<cbc:ElectronicMail>no es un correo</cbc:ElectronicMail>');
+  // Un correo con parámetros añadiría destinatarios al enlace mailto.
+  const conParametros = conContacto('<cbc:ElectronicMail>a@example.com?bcc=b@example.com</cbc:ElectronicMail>');
+  assert.equal(sinDigitos.organo.contacto, undefined);
+  assert.equal(largo.organo.contacto, undefined);
+  assert.equal(noEsCorreo.organo.contacto, undefined);
+  assert.equal(conParametros.organo.contacto, undefined);
+  assert.deepEqual(
+    conContacto('<cbc:Telephone>ver pliego</cbc:Telephone><cbc:ElectronicMail>a@example.com</cbc:ElectronicMail>')
+      .organo.contacto,
+    { telefono: null, email: 'a@example.com' },
+    'lo que está bien se conserva',
+  );
+});
+
+test('should_leave_the_contact_out_when_the_entry_has_none', () => {
+  assert.equal(mapear('perfiles-pagina1.atom', 'p-20571214').organo.contacto, undefined);
+  assert.equal(mapear('agregadas.atom', 'a-20508788').organo.contacto, undefined, 'las agregadas no lo traen');
+});
+
 test('should_keep_the_feed_fixtures_anonymous_with_fictitious_tax_ids_and_mailboxes', () => {
   const feeds = fs.readdirSync(FIX).filter((f) => f.endsWith('.atom'));
   assert.ok(feeds.length > 0);

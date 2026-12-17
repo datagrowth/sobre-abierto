@@ -71,6 +71,15 @@ test('should_have_no_serious_accessibility_violations_in_oportunidades-desiertas
     { ...base, id: 'p-7|2', licitacion_id: 'p-7', lote: '2', avisar: false },
     { ...base, id: 'p-8|', licitacion_id: 'p-8', lote: '', nombre_lote: null, avisar: true },
     { ...base, id: 'p-9|', licitacion_id: 'p-9', lote: '', nombre_lote: null, avisar: true, encontrada_id: 'p-99' },
+    // El contacto del órgano, o el enlace a la plataforma cuando no lo trae (datos inventados).
+    {
+      ...base,
+      id: 'p-10|',
+      licitacion_id: 'p-10',
+      lote: '',
+      contacto: { telefono: '000 000 000', email: 'contratacion@example.com' },
+    },
+    { ...base, id: 'p-11|', licitacion_id: 'p-11', lote: '', contacto: null, url: 'https://example.com/ficha/p-11' },
   ];
   await page.route(
     (url) => url.pathname === '/api/licitaciones/desiertas',

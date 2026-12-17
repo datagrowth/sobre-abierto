@@ -40,6 +40,15 @@ export type ItemDesierta = {
   encontrada_id: string | null;
 };
 
+// Cómo preguntar al órgano si la volverá a publicar. Solo lo lleva la página que se enseña: el contacto está dentro de
+// `datos`, que es caro de leer, y no sale por ningún otro sitio (ni en el resumen por correo ni hacia Hermes).
+export type ContactoOrgano = { telefono: string | null; email: string | null };
+export type ItemDesiertaConContacto = ItemDesierta & {
+  contacto: ContactoOrgano | null;
+  // La ficha en la plataforma que publica, para consultar el contacto allí cuando no lo trae el feed.
+  url: string | null;
+};
+
 const DIA_MS = 86_400_000;
 const ADJUDICADOS = [...RESULTADOS_ADJUDICADOS].map((c) => `'${c}'`).join(',');
 
@@ -52,7 +61,7 @@ const ADJUDICADOS = [...RESULTADOS_ADJUDICADOS].map((c) => `'${c}'`).join(',');
  */
 export function sqlDesiertas(conocida: boolean, una = false): string {
   return `SELECT a.licitacion_id, a.lote, a.fecha_ref, a.ofertas, a.presupuesto_sin_iva AS importe, a.cpvs, a.nuts,
-    l.titulo, l.expediente, l.organo_nombre, l.tipo_contrato,
+    l.titulo, l.expediente, l.organo_nombre, l.tipo_contrato, l.url,
     (SELECT t.titulo FROM lotes t WHERE t.licitacion_id = a.licitacion_id AND t.numero = a.lote) AS nombre_lote
   FROM adjudicaciones a JOIN licitaciones l ON l.id = a.licitacion_id
   WHERE ${condicionDesierta('a.')} AND a.fecha_ref >= @minimo AND a.fecha_ref <= @maximo
@@ -75,6 +84,7 @@ type Fila = {
   expediente: string;
   organo_nombre: string;
   tipo_contrato: string | null;
+  url: string | null;
   nombre_lote: string | null;
 };
 
@@ -182,6 +192,26 @@ function aItems(db: Db, filas: Fila[]): ItemDesierta[] {
   });
 }
 
+const comoTexto = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+// El contacto guardado en `datos`; un dato ilegible se queda en null y no estropea la página.
+function contactoDe(db: Db): (licitacionId: string) => ContactoOrgano | null {
+  const leer = db.prepare(
+    "SELECT CASE WHEN json_valid(datos) THEN json_extract(datos, '$.organo.contacto') END AS contacto FROM licitaciones WHERE id = ?",
+  );
+  return (id) => {
+    const fila = leer.get(id) as { contacto: string | null } | undefined;
+    if (!fila?.contacto) return null;
+    try {
+      const c = JSON.parse(fila.contacto) as { telefono?: unknown; email?: unknown };
+      const contacto = { telefono: comoTexto(c.telefono), email: comoTexto(c.email) };
+      return contacto.telefono || contacto.email ? contacto : null;
+    } catch {
+      return null;
+    }
+  };
+}
+
 /** Las que pasan los filtros, la más reciente primero. conocidaDesde (ISO): solo las que se conocen desde entonces. */
 export function desiertasQuePasan(
   db: Db,
@@ -195,9 +225,16 @@ export function listaDesiertas(
   db: Db,
   f: z.infer<typeof FiltroDesiertas>,
   ahoraMs = Date.now(),
-): { total: number; items: ItemDesierta[] } {
+): { total: number; items: ItemDesiertaConContacto[] } {
   // `comunidad` es un prefijo de NUTS, como el de Ajustes › Filtros. Solo la página pasa a ItemDesierta.
   const todas = filasQuePasan(db, { ...filtrosDe(f), nuts_prefijos: f.comunidad ?? [] }, { ahoraMs, texto: f.texto });
   const desde = (f.pagina - 1) * f.limite;
-  return { total: todas.length, items: aItems(db, todas.slice(desde, desde + f.limite)) };
+  const pagina = todas.slice(desde, desde + f.limite);
+  const contacto = contactoDe(db);
+  const items = aItems(db, pagina).map((item, i) => ({
+    ...item,
+    contacto: contacto(item.licitacion_id),
+    url: pagina[i]?.url ?? null,
+  }));
+  return { total: todas.length, items };
 }

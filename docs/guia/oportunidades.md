@@ -68,6 +68,12 @@ estar atento a si lo vuelve a publicar.
 - **Filtros.** Valen los de Oportunidades que tienen sentido en algo ya resuelto: la búsqueda, la comunidad autónoma,
   el importe por lote, los CPV, las palabras clave y las que descartan, el tipo de contrato y las lenguas. No valen la
   opinión de Hermes, «Qué puntúa» ni la búsqueda en los pliegos. Sin CPV ni palabras clave, entra cualquier tema.
+- **Cómo contactar con el órgano.** Debajo del órgano salen su teléfono y su correo, como enlaces para llamar y
+  escribir, para preguntarle si volverá a publicar el contrato. Salen del perfil del órgano en la PLACSP, que no los
+  publica siempre: las plataformas autonómicas no los traen, y entonces la fila enseña **Ver contacto en la plataforma**,
+  que abre la ficha en la plataforma que publica, donde puede constar. Lo que ya estaba guardado los tendrá cuando
+  llegue otra versión de la licitación o al recargar el histórico. Solo se ven aquí: no van en el resumen por correo ni
+  llegan a Hermes.
 - **Avisarme si vuelve a salir.** Es un botón por fila, para `editor` y `admin`. Desde entonces, y como mucho una vez
   por hora, la plataforma busca entre lo que el mismo órgano ha publicado después (anuncios previos y licitaciones en
   plazo) algo que se parezca por objeto, con la misma regla que los antecedentes de la ficha. Lo que encuentra entra en

@@ -837,6 +837,19 @@ test('should_tell_deserted_ones_once_and_first_those_that_come_back', () => {
   );
 });
 
+test('should_not_put_the_contact_of_the_body_in_the_summary', () => {
+  // Arrange: una desierta del sector cuyo órgano publica teléfono y correo.
+  sinDesiertasAnteriores();
+  desierta({
+    organo: { ...ORGANO_DESIERTAS, contacto: { telefono: '000 000 000', email: 'contratacion@example.com' } },
+  });
+  // Act
+  const correo = montarCorreo(avisos.montarResumen(dbN, Date.now() + 1_000), 'https://hermes.ejemplo.es');
+  // Assert
+  assert.match(resumenDesiertas(Date.now() + 1_000), /No se presentó nadie/, 'la desierta sale');
+  assert.doesNotMatch(correo.texto + correo.html, /example\.com|000 000 000/);
+});
+
 // Marca que `desierta` ya ha vuelto a salir como `nueva`, sin pasar por la búsqueda.
 function encontrada(desierta: string, nueva: string, lote = ''): void {
   assert.equal(sigue(desierta, lote), null);

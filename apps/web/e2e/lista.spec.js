@@ -307,6 +307,87 @@ test('should_show_the_lot_the_date_and_the_amount_of_a_deserted_one_and_open_its
   await expect(page).toHaveURL(/#\/licitacion\/p-7$/);
 });
 
+// Datos inventados: ni el teléfono ni el correo son de nadie.
+const CONTACTO = { telefono: '000 000 000', email: 'contratacion@example.com' };
+
+// Una pulsación en un enlace tel: o mailto: no debe sacar al navegador de la prueba: se cancela la navegación, no el clic.
+async function sinAbrirEnlaces(page) {
+  await page.evaluate(() =>
+    document.addEventListener('click', (e) => e.target.closest?.('a') && e.preventDefault(), true),
+  );
+}
+
+test('should_show_the_phone_and_the_mail_of_the_body_as_links_that_do_not_open_the_ficha', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page, [{ ...DESIERTA, contacto: CONTACTO, url: 'https://example.com/ficha/p-7' }]);
+  await page.goto('/#/oportunidades/desiertas');
+  const fila = page.locator('tr[data-fila="p-7|2"]');
+  await sinAbrirEnlaces(page);
+
+  // Assert: texto visible, enlaces y nombre accesible con el órgano
+  const llamar = fila.getByRole('link', { name: /^Llamar a Ayuntamiento de Ejemplo/ });
+  const escribir = fila.getByRole('link', { name: /^Escribir a Ayuntamiento de Ejemplo/ });
+  await expect(llamar).toHaveText('000 000 000');
+  await expect(llamar).toHaveAttribute('href', 'tel:000000000');
+  await expect(escribir).toHaveText('contratacion@example.com');
+  await expect(escribir).toHaveAttribute('href', 'mailto:contratacion@example.com');
+  await expect(fila.getByTestId('contacto-desierta')).toHaveText('000 000 000 · contratacion@example.com');
+  await expect(fila.getByRole('link', { name: 'Ver contacto en la plataforma' })).toHaveCount(0);
+
+  // Act
+  await llamar.click();
+  await escribir.click();
+
+  // Assert: ni una ni otra abre la ficha
+  await expect(page).toHaveURL(/#\/oportunidades\/desiertas$/);
+});
+
+test('should_show_only_the_one_the_body_published', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page, [
+    { ...DESIERTA, contacto: { telefono: null, email: CONTACTO.email } },
+    { ...DESIERTA, id: 'p-8|', licitacion_id: 'p-8', lote: '', contacto: { telefono: CONTACTO.telefono, email: null } },
+  ]);
+
+  // Act
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Assert
+  await expect(page.locator('tr[data-fila="p-7|2"]').getByTestId('contacto-desierta')).toHaveText(CONTACTO.email);
+  await expect(page.locator('tr[data-fila="p-8|"]').getByTestId('contacto-desierta')).toHaveText(CONTACTO.telefono);
+});
+
+test('should_link_to_the_platform_when_the_body_has_no_contact_and_show_nothing_without_a_link', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page, [
+    { ...DESIERTA, contacto: null, url: 'https://example.com/ficha/p-7' },
+    { ...DESIERTA, id: 'p-8|', licitacion_id: 'p-8', lote: '', contacto: null, url: null },
+    { ...DESIERTA, id: 'p-9|', licitacion_id: 'p-9', lote: '', url: 'javascript:alert(1)' },
+  ]);
+  await page.goto('/#/oportunidades/desiertas');
+  await sinAbrirEnlaces(page);
+
+  // Assert
+  const enlace = page.locator('tr[data-fila="p-7|2"]').getByRole('link', { name: 'Ver contacto en la plataforma' });
+  await expect(enlace).toHaveAttribute('href', 'https://example.com/ficha/p-7');
+  await expect(enlace).toHaveAttribute('target', '_blank');
+  await expect(enlace).toHaveAttribute('rel', /noopener/);
+  for (const id of ['p-8|', 'p-9|']) {
+    const otra = page.locator(`tr[data-fila="${id}"]`);
+    await expect(otra.getByRole('link')).toHaveCount(0);
+    await expect(otra.getByTestId('contacto-desierta')).toHaveCount(0);
+  }
+
+  // Act
+  await enlace.click();
+
+  // Assert: tampoco abre la ficha
+  await expect(page).toHaveURL(/#\/oportunidades\/desiertas$/);
+});
+
 test('should_name_the_contract_in_the_notice_button_and_say_when_it_is_already_on', async ({ page }) => {
   // Arrange
   await servirLista(page);
@@ -512,14 +593,31 @@ test('should_not_scroll_sideways_at_400px_in_the_deserted_tab', async ({ page })
   await servirDesiertas(page, [
     DESIERTA,
     { ...DESIERTA, id: 'p-9|', licitacion_id: 'p-9', lote: '', avisar: true, encontrada_id: 'p-99' },
+    {
+      ...DESIERTA,
+      id: 'p-10|',
+      licitacion_id: 'p-10',
+      lote: '',
+      contacto: {
+        telefono: CONTACTO.telefono,
+        email: `${'direccionmuylargasinningunsitiodondecortar'.repeat(2)}@example.com`,
+      },
+    },
+    { ...DESIERTA, id: 'p-11|', licitacion_id: 'p-11', lote: '', url: `https://example.com/${'ficha/'.repeat(20)}` },
   ]);
 
   // Act
   await page.goto('/#/oportunidades/desiertas');
-  await expect(page.locator('tr[data-fila="p-7|2"]')).toBeVisible();
+  await expect(page.locator('tr[data-fila="p-10|"]').getByTestId('contacto-desierta')).toBeVisible();
 
   // Assert
   expect(await desbordeHorizontal(page)).toBeLessThanOrEqual(0);
+  // El correo largo (más de 700 px de una línea) se parte y se ve entero dentro de la pantalla.
+  const correo = await page
+    .locator('tr[data-fila="p-10|"]')
+    .getByRole('link', { name: /^Escribir a/ })
+    .boundingBox();
+  expect(correo.x + correo.width).toBeLessThanOrEqual(400);
 });
 
 // El POST de avisar tarda: lo que la persona hace mientras tanto no se pierde cuando termina.

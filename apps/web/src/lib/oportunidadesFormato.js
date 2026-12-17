@@ -113,6 +113,21 @@ export function contratoDesierta(d) {
   return `«${d.titulo_corto}»${d.lote ? `, lote ${d.lote}` : ''}`;
 }
 
+/**
+ * El enlace tel: de un teléfono tal como lo publica el órgano («000 000 000 / 000 000 001», «(+34) 000-000-000»): solo
+ * el primer número, para no marcar dos juntos. null si no hay ninguno.
+ */
+export function enlaceTelefono(telefono) {
+  const primero = /\+?\d[\d\s().-]*/.exec(typeof telefono === 'string' ? telefono : '')?.[0];
+  const marcado = primero?.replace(/[^\d+]/g, '');
+  return marcado ? `tel:${marcado}` : null;
+}
+
+/** El enlace mailto: de un correo, sin asunto. Un correo con parámetros o varios destinatarios no se enlaza. */
+export function enlaceCorreo(email) {
+  return typeof email === 'string' && /^[^\s@?&<>,;]+@[^\s@?&<>,;]+$/.test(email) ? `mailto:${email}` : null;
+}
+
 // Se ve en la nota del filtro, porque el título de la etiqueta no sale en táctil ni con teclado.
 export const PUEDE_PEDIR_MEMORIA = 'El pliego puede pedir una memoria aunque no la puntúe.';
 

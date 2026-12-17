@@ -107,6 +107,10 @@ const Resultado = z.object({
 // PlannedPeriod del contrato: inicio y fin previstos, cuando el órgano los publica.
 const Periodo = z.object({ inicio: Txt, fin: Txt });
 
+// Cómo ponerse en contacto con el órgano (Contact del perfil). Sin el nombre del contacto, que puede ser el de una
+// persona, ni el fax. Opcional porque lo guardado antes no lo trae; las plataformas agregadas tampoco.
+const Contacto = z.object({ telefono: Txt, email: Txt });
+
 const Licitacion = z.object({
   id: z.string().min(3),
   atom_id: z.string().min(1),
@@ -125,6 +129,7 @@ const Licitacion = z.object({
     ciudad: Txt,
     cp: Txt.optional(),
     superior: Txt.optional(),
+    contacto: Contacto.nullable().optional(),
   }),
   tipo_contrato: Txt,
   procedimiento: Txt,
@@ -187,6 +192,23 @@ function cpvsDe(proyecto: Nodo): string[] {
   return [...new Set(codigos.filter((c): c is string => c !== null && /^\d{8}$/.test(c)))];
 }
 
+// Sin parámetros ni varios destinatarios: el correo acaba en un enlace mailto y no debe poder añadir nada.
+const CORREO = /^[\w.+'-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+const TELEFONO_MAX = 40;
+
+// Un dato de contacto mal formado se descarta: no puede hacer que se rechace la licitación. Sin ninguno, la clave
+// no se escribe y lo guardado queda igual que antes.
+function contacto(party: Nodo): { contacto?: z.infer<typeof Contacto> } {
+  const c = nodo(party?.['Contact']);
+  const correo = txt(c?.['ElectronicMail']);
+  const telefono = txt(c?.['Telephone']);
+  const datos = {
+    telefono: telefono && telefono.length <= TELEFONO_MAX && /\d/.test(telefono) ? telefono : null,
+    email: correo && correo.length <= 254 && CORREO.test(correo) ? correo : null,
+  };
+  return datos.telefono || datos.email ? { contacto: datos } : {};
+}
+
 function organo(cfs: Nodo): LicitacionData['organo'] {
   const party = nodo(nodo(cfs?.['LocatedContractingParty'])?.['Party']);
   const nombre = txt(nodo(party?.['PartyName'])?.['Name']) ?? 'Órgano sin nombre';
@@ -201,6 +223,7 @@ function organo(cfs: Nodo): LicitacionData['organo'] {
     ciudad,
     cp: txt(direccion?.['PostalZone']),
     superior,
+    ...contacto(party),
   };
 }
 

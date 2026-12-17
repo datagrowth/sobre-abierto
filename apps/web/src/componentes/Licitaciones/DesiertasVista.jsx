@@ -2,8 +2,15 @@
 // «Avisarme» si el órgano lo vuelve a publicar: la nueva entra en Por revisar como «quedó desierta antes».
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { licitacionesApi } from '../../lib/licitacionesApi';
-import { euros, fechaCorta } from '../../lib/formato';
-import { conPagina, contratoDesierta, textoPieDesiertas, unirPaginas } from '../../lib/oportunidadesFormato';
+import { euros, fechaCorta, urlEnlazable } from '../../lib/formato';
+import {
+  conPagina,
+  contratoDesierta,
+  enlaceCorreo,
+  enlaceTelefono,
+  textoPieDesiertas,
+  unirPaginas,
+} from '../../lib/oportunidadesFormato';
 import usePeticionVigente from '../../hooks/usePeticionVigente';
 import { Aviso, Boton, Esqueleto, Tabla, Vacio } from '../ui';
 
@@ -59,6 +66,40 @@ function useDesiertas(consulta, version) {
 
 // Las acciones de la fila no abren la ficha.
 const parar = (e) => e.stopPropagation();
+
+const ENLACE = 'text-tinta underline';
+
+// Cómo preguntar al órgano si volverá a publicarla: su teléfono y su correo (mailto sin asunto) o, si el feed no los
+// trae, la ficha en la plataforma que publica, donde puede estar. Los enlaces no abren la ficha de la fila.
+function ContactoOrgano({ d }) {
+  const tel = enlaceTelefono(d.contacto?.telefono);
+  const correo = enlaceCorreo(d.contacto?.email);
+  if (!tel && !correo) {
+    const url = urlEnlazable(d.url);
+    return (
+      url && (
+        <a href={url} target="_blank" rel="noopener noreferrer" onClick={parar} className={`text-leyenda ${ENLACE}`}>
+          Ver contacto en la plataforma
+        </a>
+      )
+    );
+  }
+  return (
+    <span data-testid="contacto-desierta" className="text-leyenda text-tinta-2 [overflow-wrap:anywhere]">
+      {tel && (
+        <a href={tel} onClick={parar} aria-label={`Llamar a ${d.organo}: ${d.contacto.telefono}`} className={ENLACE}>
+          {d.contacto.telefono}
+        </a>
+      )}
+      {tel && correo && ' · '}
+      {correo && (
+        <a href={correo} onClick={parar} aria-label={`Escribir a ${d.organo}: ${d.contacto.email}`} className={ENLACE}>
+          {d.contacto.email}
+        </a>
+      )}
+    </span>
+  );
+}
 
 function CeldaAviso({ d, onAvisar, ocupada, onVerLicitacion }) {
   const contrato = contratoDesierta(d);
@@ -116,6 +157,7 @@ function columnas(onAvisar, ocupado, onVerLicitacion) {
             </span>
           )}
           <span className="text-leyenda text-tinta-2">{d.organo}</span>
+          <ContactoOrgano d={d} />
         </span>
       ),
     },
