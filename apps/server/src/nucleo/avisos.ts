@@ -13,10 +13,11 @@ import { errorMessage, fail, ok, type Result } from './result.js';
 
 const log = logger('avisos');
 
-// El resumen llega los días y a la hora (de la zona de la empresa) que decide un admin, a las personas que
-// marca y con lo que elige; cuenta desde el último que salió. Los demás avisos (plazo a 48 h, resolución, búsquedas guardadas, caducidades) son
-// personales y los registra cada dominio. Cada aviso se envía una vez (avisos_enviados) aunque la vuelta pase
-// cada minuto, y sin SMTP queda apuntado como no enviado. Ningún aviso lleva precios, costes ni datos de CV.
+// El resumen llega los días y a la hora (de la zona de la empresa) que decide un admin, a las personas que marca
+// y con lo que elige; cuenta desde el último que salió. Los demás avisos (plazo a 48 h, resolución, búsquedas
+// guardadas, caducidades) son personales y los registra cada dominio. Cada aviso se envía una vez
+// (avisos_enviados) aunque la vuelta pase cada minuto, y sin SMTP queda apuntado como no enviado. Ningún aviso
+// lleva precios, costes ni datos de CV.
 const SECCIONES_RESUMEN = ['plazos', 'nuevas', 'novedades', 'lecciones'] as const;
 type SeccionResumenClave = (typeof SECCIONES_RESUMEN)[number];
 
@@ -45,14 +46,20 @@ const RESUMEN_POR_DEFECTO: ConfigResumenData = {
   secciones: { plazos: true, nuevas: true, novedades: true, lecciones: true },
 };
 
+// Sin `dias` (una fila escrita por la versión anterior), o con un primero que ya no es `dia` (esa versión cambió el
+// día tras volver atrás), vale el día de siempre.
+function diasGuardados(dias: string | null, dia: number): unknown {
+  const guardados: unknown = dias ? JSON.parse(dias) : null;
+  return Array.isArray(guardados) && guardados[0] === dia ? guardados : [dia];
+}
+
 export function configResumen(db: Db): ConfigResumenData {
   const f = db.prepare('SELECT destinatarios, dia, dias, hora, secciones FROM avisos_config WHERE id = 1').get() as
     { destinatarios: string; dia: number; dias: string | null; hora: number; secciones: string } | undefined;
   if (!f) return RESUMEN_POR_DEFECTO;
   const v = ConfigResumen.safeParse({
     destinatarios: JSON.parse(f.destinatarios),
-    // Sin `dias` (una fila escrita por la versión anterior) vale el día de siempre.
-    dias: f.dias ? JSON.parse(f.dias) : [f.dia],
+    dias: diasGuardados(f.dias, f.dia),
     hora: f.hora,
     secciones: JSON.parse(f.secciones),
   });
@@ -112,7 +119,7 @@ const TIPO_RESUMEN = 'resumen_semanal';
 
 const NOMBRES_DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos'];
 
-/** Los días del resumen en una frase: «todos los días», «los lunes, miércoles y viernes», «los sábados y domingos». */
+/** Los días del resumen en una frase: «todos los días», «los lunes, miércoles y viernes». */
 export function textoDias(dias: number[]): string {
   if (dias.length === 7) return 'todos los días';
   const nombres = dias.map((d) => NOMBRES_DIAS[d - 1] ?? '');
@@ -203,18 +210,19 @@ function salioHoy(db: Db, fecha: string): boolean {
 }
 
 /**
- * El resumen si toca: los días marcados y desde la hora elegida (en la hora de la empresa), una vez al día. Tampoco sale
- * si el último apuntado es de hoy, aunque lleve la clave de la versión semanal. Se monta solo si va a salir: la vuelta
- * pasa cada minuto de ese día y montarlo recorre los dominios.
+ * El resumen si toca: los días marcados y desde la hora elegida (en la hora de la empresa), una vez al día. Tampoco
+ * sale si el último apuntado es de hoy, aunque lleve la clave de la versión anterior, que era semanal. Se monta solo
+ * si va a salir: la vuelta pasa cada minuto de ese día y montarlo recorre los dominios.
  */
 export async function resumenSiToca(db: Db, ahoraMs = Date.now()): Promise<Envio | null> {
   const cfg = configResumen(db);
   const c = enHoraLocal(ahoraMs, zonaEmpresa(db));
   if (!cfg.dias.includes(c.dia) || c.hora < cfg.hora) return null;
   const clave = `resumen:${c.fecha}`;
-  if (yaEnviado(db, clave) || salioHoy(db, c.fecha)) return { estado: 'repetido', enviados: 0 };
+  if (yaEnviado(db, clave)) return { estado: 'repetido', enviados: 0 };
   const para = destinatariosDe(db, cfg.destinatarios);
   if (!para.length) return { estado: 'sin_destinatarios', enviados: 0 };
+  if (salioHoy(db, c.fecha)) return { estado: 'repetido', enviados: 0 };
   return enviarAviso(db, {
     clave,
     tipo: TIPO_RESUMEN,

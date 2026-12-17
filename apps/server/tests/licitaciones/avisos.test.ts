@@ -392,12 +392,23 @@ test('should_send_the_weekly_searches_on_the_first_marked_day', async () => {
   configurar([2, 4]);
   const MARTES = LUNES + 8 * DIA_MS;
   const delasSemanal = () => enviados.filter((c) => /Cartografía/.test(c.texto)).length;
-  nueva('p-90201', 'Cartografía digital del litoral', MARTES - 3_600_000);
-  // Act + Assert
+  // Act + Assert: el primer día marcado no hay nada, la novedad llega antes del segundo y ese día no sale.
   await lic.avisarBusquedas(db, dbN, MARTES);
-  assert.equal(delasSemanal(), 1, 'el primer día marcado');
-  nueva('p-90202', 'Cartografía de caminos rurales', MARTES + DIA_MS - 3_600_000);
-  await lic.avisarBusquedas(db, dbN, MARTES + DIA_MS);
+  assert.equal(delasSemanal(), 0, 'el primer día marcado, sin novedad, no sale nada');
+  nueva('p-90201', 'Cartografía digital del litoral', MARTES + DIA_MS - 3_600_000);
   await lic.avisarBusquedas(db, dbN, MARTES + 2 * DIA_MS);
-  assert.equal(delasSemanal(), 1, 'ni el miércoles ni el jueves, que es el segundo día marcado');
+  assert.equal(delasSemanal(), 0, 'el segundo día marcado, el jueves, no es el de las semanales');
+  // La semana siguiente nadie mira el martes (la clave de la semana lo frenaría todo el jueves si se hubiera mirado).
+  await lic.avisarBusquedas(db, dbN, MARTES + 9 * DIA_MS);
+  assert.equal(delasSemanal(), 0, 'sin mirar el primer día marcado, el segundo tampoco las manda');
+  await lic.avisarBusquedas(db, dbN, MARTES + 14 * DIA_MS);
+  assert.equal(delasSemanal(), 1, 'el primer día marcado de la semana siguiente, sí');
+});
+
+test('should_use_the_day_alone_when_the_saved_days_do_not_start_with_it', () => {
+  // La versión anterior solo conoce `dia`: si lo cambió tras volver atrás, `dias` ya no vale.
+  dbN.prepare("UPDATE avisos_config SET dia = 5, dias = '[1,3]' WHERE id = 1").run();
+  assert.deepEqual(avisos.configResumen(dbN).dias, [5]);
+  dbN.prepare("UPDATE avisos_config SET dias = '[5,7]' WHERE id = 1").run();
+  assert.deepEqual(avisos.configResumen(dbN).dias, [5, 7], 'si empieza por él, valen los dos');
 });

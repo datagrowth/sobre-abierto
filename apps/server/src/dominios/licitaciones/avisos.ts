@@ -1,4 +1,5 @@
-// Avisos por email de Licitaciones: resumen semanal, plazo a 48 h, resolución de una presentada y búsquedas guardadas.
+// Avisos por email de Licitaciones: el resumen, el plazo a 48 h, la resolución de una presentada y las búsquedas
+// guardadas.
 import type { Db as DbNucleo } from '../../nucleo/db.js';
 import {
   anotarAviso,
@@ -30,9 +31,9 @@ import { responsablesDe } from './responsable.js';
 
 const log = logger('licitaciones');
 const DIA_MS = 86_400_000;
-// El resumen semanal lleva lo que cierra, las nuevas con mejor encaje, novedades y lecciones; el plazo a 48 h,
-// lo que impide presentar o el precio sin decidir. Ningún aviso lleva importes, costes ni datos de CV; de las
-// empresas, solo las que sigue la empresa y que no son personas.
+// El resumen lleva lo que cierra, las nuevas con mejor encaje, novedades y lecciones; el plazo a 48 h, lo que
+// impide presentar o el precio sin decidir. Ningún aviso lleva importes, costes ni datos de CV; de las empresas,
+// solo las que sigue la empresa y que no son personas.
 const HORAS_URGENTE = 48;
 const NUEVAS_EN_RESUMEN = 5;
 const POR_BUSQUEDA = 10;
@@ -56,7 +57,7 @@ const filaDeItem =
       .join(' · '),
   });
 
-// ─── Resumen semanal ─────────────────────────────────────────────────────────
+// ─── Resumen ─────────────────────────────────────────────────────────────────
 
 function plazos(db: Db, ahoraMs: number): BloqueCorreo {
   const hasta = horaLocalEspana(ahoraMs + 7 * DIA_MS);
