@@ -47,9 +47,10 @@ const ADJUDICADOS = [...RESULTADOS_ADJUDICADOS].map((c) => `'${c}'`).join(',');
  * Los resultados desiertos de la ventana (`@minimo`, `@maximo`: fechas), el más reciente primero. La condición va
  * escrita igual que en el índice parcial `adjudicaciones_desiertas`: con parámetros SQLite no lo usaría. De
  * licitaciones solo se leen las columnas anteriores a `datos` (leer las de detrás obliga a recorrer su JSON).
- * Con `conocida`, además `@desde` (ISO): lo que la plataforma conoce desde entonces.
+ * Con `conocida`, además `@desde` (ISO): lo que la plataforma conoce desde entonces. Con `una`, además `@id` y `@lote`:
+ * solo los de ese lote.
  */
-export function sqlDesiertas(conocida: boolean): string {
+export function sqlDesiertas(conocida: boolean, una = false): string {
   return `SELECT a.licitacion_id, a.lote, a.fecha_ref, a.ofertas, a.presupuesto_sin_iva AS importe, a.cpvs, a.nuts,
     l.titulo, l.expediente, l.organo_nombre, l.tipo_contrato,
     (SELECT t.titulo FROM lotes t WHERE t.licitacion_id = a.licitacion_id AND t.numero = a.lote) AS nombre_lote
@@ -58,6 +59,7 @@ export function sqlDesiertas(conocida: boolean): string {
     AND NOT EXISTS (SELECT 1 FROM adjudicaciones b WHERE b.licitacion_id = a.licitacion_id AND b.lote = a.lote
       AND b.resultado IN (${ADJUDICADOS}))
     ${conocida ? `AND ${sqlConocida('a.vista_en', 'a.fecha_ref')}` : ''}
+    ${una ? 'AND a.licitacion_id = @id AND a.lote = @lote' : ''}
   ORDER BY a.fecha_ref DESC`;
 }
 
@@ -77,7 +79,7 @@ type Fila = {
 };
 
 /** Hasta mañana: una fecha más tardía es una errata y se quedaría la primera de la lista hasta que llegase. */
-function ventana(ahoraMs: number): { minimo: string; maximo: string } {
+export function ventana(ahoraMs: number): { minimo: string; maximo: string } {
   const hace12Meses = new Date(ahoraMs);
   hace12Meses.setUTCFullYear(hace12Meses.getUTCFullYear() - 1);
   return {
@@ -114,6 +116,15 @@ function seguidas(db: Db): Map<string, string | null> {
 
 const menorQue = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+const SQL_NO_BORRADA = 'SELECT 1 FROM licitaciones WHERE id = ? AND borrada_en IS NULL';
+
+/** La fecha con la que ese lote sale en la lista de desiertas (sin filtros), o null si no sale. */
+export function fechaDesierta(db: Db, d: { licitacion_id: string; lote: string }, ahoraMs: number): string | null {
+  const fila = db.prepare(sqlDesiertas(false, true)).get({ ...ventana(ahoraMs), id: d.licitacion_id, lote: d.lote }) as
+    Fila | undefined;
+  return fila && db.prepare(SQL_NO_BORRADA).get(d.licitacion_id) ? fila.fecha_ref : null;
+}
+
 // Las filas que pasan los filtros, la más reciente primero (a igual fecha, por licitación y lote).
 function filasQuePasan(db: Db, f: FiltrosData, o: { ahoraMs: number; texto?: string; conocidaDesde?: string }): Fila[] {
   const { minimo, maximo } = ventana(o.ahoraMs);
@@ -137,7 +148,7 @@ function filasQuePasan(db: Db, f: FiltrosData, o: { ahoraMs: number; texto?: str
       }) && sigueElTexto(x),
   );
   // borrada_en va detrás de `datos` en la fila: se lee solo de las que han pasado lo demás, una vez por licitación.
-  const viva = db.prepare('SELECT 1 FROM licitaciones WHERE id = ? AND borrada_en IS NULL');
+  const viva = db.prepare(SQL_NO_BORRADA);
   const vivas = new Map<string, boolean>();
   const noBorrada = (id: string) => {
     const v = vivas.get(id) ?? viva.get(id) !== undefined;

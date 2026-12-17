@@ -124,6 +124,7 @@ import {
 import { vueltaIndices } from './indices/index.js';
 import { vueltaAcierto } from './indices/acierto.js';
 import { vueltaRenovaciones } from './indices/renovaciones.js';
+import { vueltaDesiertas } from './desiertas/seguimiento.js';
 import {
   actaMercadoLeida,
   instruccionesActaMercado,
@@ -499,6 +500,12 @@ async function vuelta(): Promise<void> {
     vueltaRenovaciones(dbLicitaciones());
   } catch (err) {
     log.error('renovaciones sin buscar', { error: errorMessage(err) });
+  }
+  // Lo que vuelve a salir de las desiertas que alguien sigue.
+  try {
+    vueltaDesiertas(dbLicitaciones());
+  } catch (err) {
+    log.error('desiertas sin buscar', { error: errorMessage(err) });
   }
   await vueltaOferta(db, dbLicitaciones());
 }

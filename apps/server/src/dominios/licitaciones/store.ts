@@ -300,6 +300,8 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // novedades. Null en lo anterior a esta versión y en lo que llega del histórico: ahí cuenta el día oficial. Si una versión
 // mueve la fecha oficial de algo con la hora en null, pasan a llevar el final del día oficial anterior (o la hora de esa
 // versión, si ese día no había terminado).
+// oportunidades.desierta_de: la desierta que alguien seguía y a la que se parece esta (desiertas/seguimiento.ts). Con la
+// marca, ningún descarte automático la mueve.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
   oportunidades: {
@@ -312,6 +314,7 @@ const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
     error_proceso: 'TEXT',
     error_detalle: 'TEXT',
     renovacion_de: 'TEXT',
+    desierta_de: 'TEXT',
     responsable_id: 'INTEGER',
     solo_precio_en: 'TEXT',
     sin_memoria_en: 'TEXT',
