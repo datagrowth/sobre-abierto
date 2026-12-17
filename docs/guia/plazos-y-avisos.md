@@ -36,14 +36,14 @@ marca de la instalación, y ninguno lleva precios, costes ni datos de CV:
     lotes, la fila los nombra.
   - **Desiertas**: primero lo que vuelve a salir («Vuelve a salir: …», con «quedó desierta el dd/mm/aaaa» y su cierre,
     o solo la fecha si no publica plazo), solo si lo que salió sigue abierto y en plazo, una fila por licitación nueva
-    aunque la encuentren dos lotes. Si una búsqueda encuentra varias a la vez, el correo nombra solo la más reciente; las
+    aunque la encuentren dos lotes. De cada desierta, el correo nombra solo la más reciente de las que han salido; las
     demás están en Por revisar. Después las desiertas de tu sector que la plataforma ha conocido desde el último
     resumen (título, lote, órgano y qué pasó, sin importes), sin repetir las de arriba. Hasta 10 filas entre las dos y un
     «y N más» que abre la pestaña **Desiertas** de [Oportunidades](oportunidades.md). Lo ya avisado no se repite si
     llega otra versión del resultado, se recarga el histórico o se cierra la que había salido después. Solo se puede
-    repetir una que vuelve a salir si la encuentra más tarde otra desierta que sigas, o si la que salió después aparece y
-    se cierra entre dos resúmenes. Su casilla en Ajustes › Avisos es «Desiertas: las de tu
-    sector y las que vuelven a salir», y viene activada.
+    repetir una que vuelve a salir si la encuentra más tarde otra desierta que sigas, si la que salió después aparece y
+    se cierra entre dos resúmenes o si dejas de seguir la desierta y la vuelves a seguir. Su casilla en Ajustes › Avisos
+    es «Desiertas: las de tu sector y las que vuelven a salir», y viene activada.
   - **Novedades**: resoluciones de nuestras presentadas, competidores que seguimos que ganan algo y órganos que
     seguimos que publican.
   - **Lecciones por revisar**.
