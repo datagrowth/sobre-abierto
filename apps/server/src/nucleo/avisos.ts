@@ -18,7 +18,7 @@ const log = logger('avisos');
 // guardadas, caducidades) son personales y los registra cada dominio. Cada aviso se envía una vez
 // (avisos_enviados) aunque la vuelta pase cada minuto, y sin SMTP queda apuntado como no enviado. Ningún aviso
 // lleva precios, costes ni datos de CV.
-const SECCIONES_RESUMEN = ['plazos', 'nuevas', 'novedades', 'lecciones'] as const;
+const SECCIONES_RESUMEN = ['plazos', 'nuevas', 'solo_precio', 'novedades', 'lecciones'] as const;
 type SeccionResumenClave = (typeof SECCIONES_RESUMEN)[number];
 
 const ConfigResumen = z.strictObject({
@@ -43,7 +43,7 @@ const RESUMEN_POR_DEFECTO: ConfigResumenData = {
   destinatarios: [],
   dias: [1],
   hora: 8,
-  secciones: { plazos: true, nuevas: true, novedades: true, lecciones: true },
+  secciones: { plazos: true, nuevas: true, solo_precio: true, novedades: true, lecciones: true },
 };
 
 // Sin `dias` (una fila escrita por la versión anterior), o con un primero que ya no es `dia` (esa versión cambió el

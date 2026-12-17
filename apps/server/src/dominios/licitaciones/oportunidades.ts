@@ -562,7 +562,8 @@ function adjudicaciones(db: Db, id: string): Record<string, unknown>[] {
     string,
     unknown
   >[];
-  return filas.map((a) => ({
+  // `vista_en` es interno (cuándo lo conoció la plataforma, para el resumen): no sale a la ficha ni al MCP.
+  return filas.map(({ vista_en: _vista, ...a }) => ({
     ...a,
     resultado_nombre: nombreDe(RESULTADOS, (a['resultado'] as string | null) ?? null),
   }));

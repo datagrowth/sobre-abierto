@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { licitacion } from '../helpers/sinteticas.js';
+import { licitacionSintetica, resultadoSintetico } from '../helpers/licitacion.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'avisos-'));
 for (const d of ['salidas', 'conocimiento', '.agentes']) fs.mkdirSync(path.join(tmp, d), { recursive: true });
@@ -159,7 +160,7 @@ test('should_send_the_summary_exactly_to_the_marked_people_on_the_chosen_day_and
     enviados.map((c) => c.para),
     ['elisa@example.com'],
   );
-  assert.doesNotMatch(enviados[0]!.texto, /Novedades de la semana/, 'sin la sección que se apagó');
+  assert.doesNotMatch(enviados[0]!.texto, /Novedades/, 'sin la sección que se apagó');
   assert.equal((await avisos.resumenSiToca(dbN, LUNES + 3_600_000))?.estado, 'repetido', 'una vez por semana');
   assert.equal(await avisos.resumenSiToca(dbN, LUNES + 86_400_000), null, 'el martes no toca');
 });
@@ -411,4 +412,152 @@ test('should_use_the_day_alone_when_the_saved_days_do_not_start_with_it', () => 
   assert.deepEqual(avisos.configResumen(dbN).dias, [5]);
   dbN.prepare("UPDATE avisos_config SET dias = '[5,7]' WHERE id = 1").run();
   assert.deepEqual(avisos.configResumen(dbN).dias, [5, 7], 'si empieza por él, valen los dos');
+});
+
+// ─── Desde cuándo se conoce cada cosa y «Solo precio» ────────────────────────
+
+test('should_tell_followed_awards_and_publications_since_they_are_known', () => {
+  // Arrange: el resumen anterior salió un día antes, y se sigue a un competidor (empresa) y a un órgano.
+  const D = Date.parse('2026-12-07T09:00:00Z');
+  olvidarResumenes();
+  configurar([1]);
+  apuntarResumen('resumen:2026-12-06', D - DIA_MS);
+  dbN.prepare('UPDATE avisos_config SET secciones = \'{"plazos":false,"nuevas":false,"lecciones":false}\'').run();
+  db.prepare('UPDATE adjudicaciones SET vista_en = NULL').run();
+  const COMPETIDOR = 'B00765438';
+  const ORGANO = 'Q0000001H';
+  for (const [tipo, nif] of [
+    ['competidor', COMPETIDOR],
+    ['organismo', ORGANO],
+  ])
+    db.prepare('INSERT OR IGNORE INTO seguidos (tipo, nif, creado_en, actualizado_en) VALUES (?, ?, ?, ?)').run(
+      tipo,
+      nif,
+      ts(D),
+      ts(D),
+    );
+  const adjudicacion = (id: string, titulo: string, fecha: string, vista: number | null) => {
+    guardarLicitacion(
+      db,
+      licitacionSintetica({
+        id,
+        titulo,
+        resultados: [resultadoSintetico({ lote: null, codigo: '8', fecha, adjudicatario_nif: COMPETIDOR })],
+      }),
+    );
+    db.prepare('UPDATE adjudicaciones SET vista_en = ? WHERE licitacion_id = ?').run(
+      vista === null ? null : ts(vista),
+      id,
+    );
+  };
+  const anuncio = (id: string, titulo: string, publicada: string, vista: number) => {
+    guardarLicitacion(db, licitacionSintetica({ id, titulo, estado: 'PUB', publicada_en: publicada }));
+    db.prepare('UPDATE licitaciones SET publicada_vista_en = ? WHERE id = ?').run(ts(vista), id);
+  };
+  adjudicacion('p-91001', 'Cartografía costera publicada tarde', '2026-11-20', D - 3_600_000);
+  adjudicacion('p-91002', 'Cartografía urbana de ayer', '2026-12-05', D - 2 * DIA_MS);
+  adjudicacion('p-91003', 'Cartografía rural de la versión anterior', '2026-12-07', null);
+  anuncio('p-91004', 'Anuncio de caminos publicado tarde', '2026-12-02', D - 3_600_000);
+  anuncio('p-91005', 'Anuncio de senderos de ayer', '2026-12-06', D - 2 * DIA_MS);
+  // Act
+  const { texto } = montarCorreo(avisos.montarResumen(dbN, D), 'https://hermes.ejemplo.es');
+  // Assert
+  assert.match(texto, /Sistemas Ejemplo SA ganó: Cartografía costera publicada tarde/, 'publicada con retraso');
+  assert.doesNotMatch(texto, /Cartografía urbana de ayer/, 'ya salió');
+  assert.match(texto, /Sistemas Ejemplo SA ganó: Cartografía rural de la versión anterior/, 'sin hora vista');
+  assert.match(texto, /Cabildo publicó: Anuncio de caminos publicado tarde/);
+  assert.doesNotMatch(texto, /Anuncio de senderos de ayer/);
+  assert.equal(texto.match(/ ganó: | publicó: /g)?.length, 3, 'solo las tres que dicen sí');
+});
+
+test('should_list_the_new_ones_that_score_only_the_price', () => {
+  // Arrange: dos nuevas de hace una hora, una de precio 100 y otra de 60 de precio y 40 de juicio de valor.
+  olvidarResumenes();
+  configurar([1]);
+  apuntarResumen('resumen:anterior', LUNES - DIA_MS);
+  dbN.prepare("UPDATE avisos_config SET secciones = '{}'").run();
+  const criterio = (tipo: string, subtipo: string, descripcion: string, peso: number) => ({
+    tipo,
+    subtipo,
+    descripcion,
+    peso,
+    nota: null,
+    lote: null,
+  });
+  const conCriterios = (id: string, titulo: string, criterios: unknown[]) => {
+    nueva(id, titulo, LUNES - 3_600_000, 48_250);
+    db.prepare("UPDATE licitaciones SET datos = json_set(datos, '$.criterios', json(?)) WHERE id = ?").run(
+      JSON.stringify(criterios),
+      id,
+    );
+  };
+  conCriterios('p-92001', 'Callejero digital de los municipios', [criterio('OBJ', '1', 'Precio', 100)]);
+  conCriterios('p-92002', 'Atlas de movilidad con memoria', [
+    criterio('OBJ', '1', 'Precio', 60),
+    criterio('SUBJ', '99', 'Memoria técnica', 40),
+  ]);
+  // Act
+  const { texto, html } = montarCorreo(avisos.montarResumen(dbN, LUNES), 'https://hermes.ejemplo.es');
+  // Assert
+  const seccion = texto.split(/^== /m).find((s) => s.startsWith('Solo precio')) ?? '';
+  assert.match(seccion, /^Solo precio · 1 nueva ==/);
+  assert.match(seccion, /Callejero digital de los municipios/);
+  assert.doesNotMatch(seccion, /Atlas de movilidad con memoria/);
+  assert.doesNotMatch(seccion, /€/);
+  assert.ok(texto.indexOf('== Solo precio') > texto.indexOf('== Las 5 nuevas'), 'después de las nuevas');
+  assert.ok(texto.indexOf('== Solo precio') < texto.indexOf('== Novedades'), 'antes de las novedades');
+  assert.doesNotMatch(html, /€|48[.,]?250/);
+});
+
+test('should_cap_the_solo_precio_section_and_name_the_lots_that_score_only_the_price', () => {
+  // Arrange: 11 nuevas solo precio de hace una hora; la primera lo es solo en el lote 2.
+  db.prepare("UPDATE oportunidades SET estado = 'descartada' WHERE licitacion_id = 'p-92001'").run();
+  olvidarResumenes();
+  configurar([1]);
+  apuntarResumen('resumen:anterior', LUNES - DIA_MS);
+  dbN.prepare("UPDATE avisos_config SET secciones = '{}'").run();
+  const deLote = (lote: string, tipo: string) => ({ tipo, subtipo: '1', descripcion: 'Precio', peso: 100, lote });
+  for (let i = 0; i < 11; i += 1) {
+    const id = `p-93${String(i).padStart(3, '0')}`;
+    nueva(id, `Mapa temático número ${i}`, LUNES - 3_600_000);
+    const criterios = i === 0 ? [deLote('1', 'SUBJ'), deLote('2', 'OBJ')] : [{ ...deLote('1', 'OBJ'), lote: null }];
+    db.prepare(
+      "UPDATE licitaciones SET presentacion_lotes = NULL, datos = json_set(datos, '$.criterios', json(?), '$.lotes', json(?)) WHERE id = ?",
+    ).run(JSON.stringify(criterios), JSON.stringify(i === 0 ? [{ id: '1' }, { id: '2' }] : []), id);
+  }
+  // Act
+  const { texto } = montarCorreo(avisos.montarResumen(dbN, LUNES), 'https://hermes.ejemplo.es');
+  // Assert
+  const seccion = texto.split(/^== /m).find((s) => s.startsWith('Solo precio')) ?? '';
+  assert.match(seccion, /^Solo precio · 11 nuevas ==/);
+  assert.equal(seccion.match(/^- Mapa temático/gm)?.length, 10, 'diez filas como mucho');
+  assert.match(seccion, /^- y 1 más\n {2}https:\/\/hermes\.ejemplo\.es\/#\/oportunidades$/m);
+  assert.match(seccion, /Mapa temático número 0 — .*Solo precio · lote 2/, 'el lote donde solo puntúa el precio');
+});
+
+test('should_say_something_when_nothing_is_new_since_the_last_summary', () => {
+  const D = Date.parse('2027-06-01T09:00:00Z');
+  olvidarResumenes();
+  configurar([2]);
+  apuntarResumen('resumen:anterior', D - DIA_MS);
+  const { texto } = montarCorreo(avisos.montarResumen(dbN, D), 'https://hermes.ejemplo.es');
+  assert.match(texto, /Ninguna oferta en preparación cierra en los próximos 7 días\./);
+  assert.match(texto, /No ha entrado nada nuevo por revisar desde el último resumen\./);
+  assert.match(texto, /== Solo precio ==\nNinguna nueva en la que solo puntúe el precio desde el último resumen\./);
+  assert.match(texto, /== Novedades ==\nNi resoluciones ni novedades de lo que sigues desde el último resumen\./);
+});
+
+test('should_keep_the_solo_precio_section_on_for_a_summary_saved_before_it_existed', () => {
+  dbN
+    .prepare(
+      'UPDATE avisos_config SET secciones = \'{"plazos":true,"nuevas":true,"novedades":true,"lecciones":false}\'',
+    )
+    .run();
+  assert.deepEqual(avisos.configResumen(dbN).secciones, {
+    plazos: true,
+    nuevas: true,
+    solo_precio: true,
+    novedades: true,
+    lecciones: false,
+  });
 });

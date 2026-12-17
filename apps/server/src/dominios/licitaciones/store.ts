@@ -15,7 +15,7 @@ import { finContrato, guardarContratos, rellenarContratos, SQL_CONTRATOS } from 
 import { SQL_INDICES, SQL_RENOVACIONES } from './indices/tabla.js';
 import { detectarIncidencias, rellenarIncidencias, SQL_CALIDAD } from './calidad.js';
 import { rellenarParticipaciones, sembrarParticipaciones, SQL_PARTICIPACIONES } from './participaciones.js';
-import { RESULTADOS_ADJUDICADOS } from './placsp/codigos.js';
+import { RESULTADOS_ADJUDICADOS, RESULTADOS_DESIERTOS } from './placsp/codigos.js';
 import { normalizarOrgano, palabrasTexto } from './antecedentes/texto.js';
 import type { GuionBaseData } from './oferta/guion.js';
 import { lotesDeMemoria } from './oferta/memoriaLote.js';
@@ -292,6 +292,9 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // de la versión de la PLACSP o de la elección de lotes que lo hizo cumplir; si ya lo daba una ficha, la de la ficha; y si
 // se sabía al entrar y otra versión lo quitó, la de la entrada. Null si se sabía al entrar, si aún no lo da nadie o si
 // solo lo ha dado una ficha desde la última versión. Una vez puestas no cambian.
+// adjudicaciones.vista_en y licitaciones.publicada_vista_en: cuándo conoció la plataforma ese resultado o ese anuncio de
+// licitación (sqlConocida). Los resultados se publican después de su fecha oficial, y preguntar solo por ella pierde
+// novedades. Null en lo anterior a esta versión y en lo que llega del histórico: ahí cuenta el día oficial.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
   oportunidades: {
@@ -309,6 +312,7 @@ const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
     sin_memoria_en: 'TEXT',
   },
   licitaciones: {
+    publicada_vista_en: 'TEXT',
     origen: "TEXT NOT NULL DEFAULT 'feed'",
     presentacion_lotes: 'TEXT',
     max_lotes_oferta: 'INTEGER',
@@ -321,7 +325,14 @@ const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
   },
   // nif_valido (nucleo/identidad.ts): 1 si el NIF del adjudicatario es español con su control
   // bien o de otro país; 0 si no lo es, y entonces no entra en los índices ni en participaciones.
-  adjudicaciones: { organo_nif: 'TEXT', cpvs: 'TEXT', nuts: 'TEXT', fecha_ref: 'TEXT', nif_valido: 'INTEGER' },
+  adjudicaciones: {
+    organo_nif: 'TEXT',
+    cpvs: 'TEXT',
+    nuts: 'TEXT',
+    fecha_ref: 'TEXT',
+    nif_valido: 'INTEGER',
+    vista_en: 'TEXT',
+  },
   // origen: 'hermes' (lo escribió y registró Hermes) o 'ensamblado' (memoria .docx que monta
   // la plataforma con los apartados de Hermes: oferta/ensamblado.ts), con sus rutas hermanas.
   borradores: {
@@ -810,17 +821,58 @@ function nifOrgano(l: LicitacionData): string | null {
   return l.organo.nif ? normalizarNif(l.organo.nif) : null;
 }
 
-function guardarAdjudicaciones(db: Db, l: LicitacionData): void {
+/**
+ * Lo que dice cuándo se conoce algo ya publicado, para el resumen: «COALESCE(vista, oficial)» a partir de `@desde`. Sin
+ * hora vista (lo anterior a esta versión y el histórico) cuenta el final del día oficial; y lo oficialmente más
+ * antiguo que 60 días antes de `@desde` no vuelve aunque se vea ahora (una recarga del histórico). Recibe los nombres de
+ * dos columnas fijas del código, nunca texto de fuera.
+ */
+export function sqlConocida(vista: string, oficial: string): string {
+  return `COALESCE(${vista}, ${oficial} || 'T23:59:59.999Z') >= @desde AND ${oficial} >= date(@desde, '-60 days')`;
+}
+
+type ClaseResultado = 'adjudicado' | 'desierto' | 'otro';
+const claseDe = (codigo: string | null): ClaseResultado =>
+  codigo !== null && RESULTADOS_ADJUDICADOS.has(codigo)
+    ? 'adjudicado'
+    : codigo !== null && RESULTADOS_DESIERTOS.has(codigo)
+      ? 'desierto'
+      : 'otro';
+// Es «la misma adjudicación» la del mismo lote, de la misma clase y con el mismo adjudicatario.
+const claveResultado = (lote: string, codigo: string | null, nif: string | null) =>
+  `${lote}|${claseDe(codigo)}|${nif ?? ''}`;
+
+// Lo que ya se sabía: un resultado que se repite en la versión siguiente conserva su valor (aunque sea null) y solo lo
+// que aparece por primera vez lleva la hora de ahora, y solo si viene del feed.
+function vistasPrevias(db: Db, id: string): Map<string, (string | null)[]> {
+  const previas = new Map<string, (string | null)[]>();
+  const filas = db
+    .prepare(
+      'SELECT lote, resultado, adjudicatario_nif, vista_en FROM adjudicaciones WHERE licitacion_id = ? ORDER BY ord',
+    )
+    .all(id) as { lote: string; resultado: string | null; adjudicatario_nif: string | null; vista_en: string | null }[];
+  for (const f of filas) {
+    const clave = claveResultado(f.lote, f.resultado, f.adjudicatario_nif);
+    previas.set(clave, [...(previas.get(clave) ?? []), f.vista_en]);
+  }
+  return previas;
+}
+
+function guardarAdjudicaciones(db: Db, l: LicitacionData, origen: Origen): void {
+  const previas = vistasPrevias(db, l.id);
   db.prepare('DELETE FROM adjudicaciones WHERE licitacion_id = ?').run(l.id);
   const insert =
     db.prepare(`INSERT INTO adjudicaciones (licitacion_id, lote, resultado, fecha, ofertas, oferta_min, oferta_max,
-    adjudicatario_nif, adjudicatario_nombre, importe_sin_iva, presupuesto_sin_iva, baja, pyme, ord, organo_nif, cpvs, nuts, fecha_ref, nif_valido)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    adjudicatario_nif, adjudicatario_nombre, importe_sin_iva, presupuesto_sin_iva, baja, pyme, ord, organo_nif, cpvs, nuts, fecha_ref, nif_valido, vista_en)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const vistaNueva = origen === 'feed' ? ahora() : null;
   const fechaVersion = l.actualizada_en.slice(0, 10);
   l.resultados.forEach((r, ord) => {
     const presupuesto = presupuestoDelLote(l, r.lote);
     const adjudicado = r.codigo !== null && RESULTADOS_ADJUDICADOS.has(r.codigo);
     const nif = r.adjudicatario_nif ? normalizarNif(r.adjudicatario_nif) : null;
+    const antes = previas.get(claveResultado(r.lote ?? '', r.codigo, nif));
+    const vista = antes?.length ? antes.shift()! : vistaNueva;
     insert.run(
       l.id,
       r.lote ?? '',
@@ -841,6 +893,7 @@ function guardarAdjudicaciones(db: Db, l: LicitacionData): void {
       l.nuts,
       r.fecha?.slice(0, 10) || fechaVersion,
       nif === null ? null : Number(estadoNif(nif) !== 'no_valido'),
+      vista,
     );
   });
 }
@@ -889,10 +942,10 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
   db.prepare(
     `INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, url, estado, actualizada_en, organo_nombre,
       organo_nif, tipo_contrato, procedimiento, presupuesto_sin_iva, valor_estimado, cpvs, nuts, lugar, fecha_limite, datos, vista_en, origen,
-      presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion, organo_dir3, organo_norm, publicada_en, titulo_palabras, fecha_solicitud)
+      presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion, organo_dir3, organo_norm, publicada_en, publicada_vista_en, titulo_palabras, fecha_solicitud)
     VALUES (@id, @atom_id, @fuente, @expediente, @titulo, @url, @estado, @actualizada_en, @organo_nombre, @organo_nif,
       @tipo_contrato, @procedimiento, @presupuesto_sin_iva, @valor_estimado, @cpvs, @nuts, @lugar, @fecha_limite, @datos, @vista_en, @origen,
-      @presentacion_lotes, @max_lotes_oferta, @max_lotes_adjudicacion, @organo_dir3, @organo_norm, @publicada_en, @titulo_palabras, @fecha_solicitud)
+      @presentacion_lotes, @max_lotes_oferta, @max_lotes_adjudicacion, @organo_dir3, @organo_norm, @publicada_en, @publicada_vista_en, @titulo_palabras, @fecha_solicitud)
     ON CONFLICT(id) DO UPDATE SET titulo = excluded.titulo, url = excluded.url, estado = excluded.estado,
       origen = CASE WHEN licitaciones.origen = 'feed' THEN 'feed' ELSE excluded.origen END,
       actualizada_en = excluded.actualizada_en, organo_nombre = excluded.organo_nombre, organo_nif = excluded.organo_nif,
@@ -901,6 +954,7 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
       fecha_limite = excluded.fecha_limite, datos = excluded.datos, borrada_en = NULL, borrada_motivo = NULL,
       presentacion_lotes = excluded.presentacion_lotes, max_lotes_oferta = excluded.max_lotes_oferta,
       max_lotes_adjudicacion = excluded.max_lotes_adjudicacion, organo_dir3 = excluded.organo_dir3, organo_norm = excluded.organo_norm,
+      publicada_vista_en = CASE WHEN licitaciones.publicada_en IS NULL THEN excluded.publicada_vista_en ELSE licitaciones.publicada_vista_en END,
       publicada_en = COALESCE(excluded.publicada_en, licitaciones.publicada_en), titulo_palabras = excluded.titulo_palabras,
       fecha_solicitud = COALESCE(excluded.fecha_solicitud, licitaciones.fecha_solicitud)`,
   ).run({
@@ -916,8 +970,9 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
     organo_norm: normalizarOrgano(organo.nombre, organo.superior ?? null),
     titulo_palabras: palabrasTexto(l.titulo),
     fecha_solicitud: l.fecha_solicitud ?? null,
+    publicada_vista_en: origen === 'feed' && l.publicada_en ? ahora() : null,
   });
-  guardarAdjudicaciones(db, l);
+  guardarAdjudicaciones(db, l, origen);
   sembrarParticipaciones(db, l.id);
   guardarContratos(db, l.id);
   guardarClasificacion(db, l);

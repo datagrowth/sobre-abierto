@@ -25,7 +25,7 @@ import type { Bloqueo } from './oferta/comprobacionesTipos.js';
 import { pendientesAprendizaje } from './oferta/aprendizajeVista.js';
 import { licitacionesEnPreparacion, textoPlazo } from './oferta/plazo.js';
 import { FiltroRevision, listaRevision, type ItemRevision } from './revision.js';
-import type { Db } from './store.js';
+import { sqlConocida, type Db } from './store.js';
 import { tituloCorto } from './tituloCorto.js';
 import { responsablesDe } from './responsable.js';
 
@@ -36,6 +36,7 @@ const DIA_MS = 86_400_000;
 // solo las que sigue la empresa y que no son personas.
 const HORAS_URGENTE = 48;
 const NUEVAS_EN_RESUMEN = 5;
+const SOLO_PRECIO_EN_RESUMEN = 10;
 const POR_BUSQUEDA = 10;
 
 const enlaceFicha = (id: string) => `#/licitacion/${id}`;
@@ -71,7 +72,7 @@ function plazos(db: Db, ahoraMs: number): BloqueCorreo {
   return {
     titulo: 'Cierran en los próximos 7 días',
     filas,
-    vacio: 'Ninguna oferta en preparación cierra esta semana.',
+    vacio: 'Ninguna oferta en preparación cierra en los próximos 7 días.',
   };
 }
 
@@ -93,7 +94,34 @@ function nuevas(db: Db, desdeMs: number, ahoraMs: number): BloqueCorreo {
   return {
     titulo,
     filas: r.items.map(filaDeItem(zonaEmpresa(db))),
-    vacio: 'Esta semana no ha entrado nada nuevo por revisar.',
+    vacio: 'No ha entrado nada nuevo por revisar desde el último resumen.',
+  };
+}
+
+// Las nuevas en las que solo puntúa el precio: las de la lista, desde que se supo que lo cumplen (que puede ser después
+// de entrar: una ficha o una versión de la PLACSP). Con las del lote, si lo son solo de algunos.
+function soloPrecio(db: Db, desdeMs: number, ahoraMs: number): BloqueCorreo {
+  const r = listaRevision(
+    db,
+    FiltroRevision.parse({
+      pestana: 'por_revisar',
+      valoracion: 'solo_precio',
+      limite: SOLO_PRECIO_EN_RESUMEN,
+      creada_desde: new Date(desdeMs).toISOString(),
+    }),
+    ahoraMs,
+  );
+  const fila = filaDeItem(zonaEmpresa(db));
+  const filas: FilaCorreo[] = r.items.map((x) => {
+    const lotes = x.valoracion?.marcas.find((m) => m.tipo === 'solo_precio' && m.lotes)?.texto;
+    const base = fila(x);
+    return lotes ? { ...base, detalle: [base.detalle, lotes].filter(Boolean).join(' · ') } : base;
+  });
+  if (r.total > r.items.length) filas.push({ texto: `y ${r.total - r.items.length} más`, enlace: '#/oportunidades' });
+  return {
+    titulo: r.total ? `Solo precio · ${r.total === 1 ? '1 nueva' : `${r.total} nuevas`}` : 'Solo precio',
+    filas,
+    vacio: 'Ninguna nueva en la que solo puntúe el precio desde el último resumen.',
   };
 }
 
@@ -123,9 +151,9 @@ function novedades(db: Db, desdeMs: number): BloqueCorreo {
       .prepare(
         `SELECT a.adjudicatario_nif AS nif, MAX(a.adjudicatario_nombre) AS empresa, l.id, l.titulo FROM adjudicaciones a
       JOIN seguidos s ON s.tipo = 'competidor' AND s.nif = a.adjudicatario_nif JOIN licitaciones l ON l.id = a.licitacion_id
-    WHERE a.fecha_ref >= ? GROUP BY l.id, a.adjudicatario_nif ORDER BY a.fecha_ref`,
+    WHERE ${sqlConocida('a.vista_en', 'a.fecha_ref')} GROUP BY l.id, a.adjudicatario_nif ORDER BY a.fecha_ref`,
       )
-      .all(desde.slice(0, 10)) as { nif: string; empresa: string | null; id: string; titulo: string }[]
+      .all({ desde }) as { nif: string; empresa: string | null; id: string; titulo: string }[]
   )
     .filter((c) => esEmpresa(c.nif))
     .map((c) => ({
@@ -136,14 +164,14 @@ function novedades(db: Db, desdeMs: number): BloqueCorreo {
     db
       .prepare(
         `SELECT l.id, l.titulo, l.organo_nombre FROM licitaciones l JOIN seguidos s ON s.tipo = 'organismo' AND s.nif = l.organo_nif
-    WHERE l.publicada_en >= ? AND l.borrada_en IS NULL ORDER BY l.publicada_en`,
+    WHERE ${sqlConocida('l.publicada_vista_en', 'l.publicada_en')} AND l.borrada_en IS NULL ORDER BY l.publicada_en`,
       )
-      .all(desde.slice(0, 10)) as { id: string; titulo: string; organo_nombre: string }[]
+      .all({ desde }) as { id: string; titulo: string; organo_nombre: string }[]
   ).map((o) => ({ texto: `${o.organo_nombre} publicó: ${tituloCorto(o.titulo)}`, enlace: enlaceFicha(o.id) }));
   return {
-    titulo: 'Novedades de la semana',
+    titulo: 'Novedades',
     filas: [...resueltas, ...competidores, ...organismos],
-    vacio: 'Ni resoluciones ni novedades de lo que sigues esta semana.',
+    vacio: 'Ni resoluciones ni novedades de lo que sigues desde el último resumen.',
   };
 }
 
@@ -164,6 +192,7 @@ function seccionesResumen(db: Db, desdeMs: number, ahoraMs: number): SeccionResu
   return [
     { clave: 'plazos', bloque: plazos(db, ahoraMs) },
     { clave: 'nuevas', bloque: nuevas(db, desdeMs, ahoraMs) },
+    { clave: 'solo_precio', bloque: soloPrecio(db, desdeMs, ahoraMs) },
     { clave: 'novedades', bloque: novedades(db, desdeMs) },
     { clave: 'lecciones', bloque: lecciones(db) },
   ];
