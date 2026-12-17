@@ -33,6 +33,7 @@ export function deConsulta(consulta = {}) {
       excluir: lista(consulta.excluir),
       tipos: lista(consulta.tipos),
       idiomas: lista(consulta.idiomas),
+      valoracion: lista(consulta.valoracion),
     },
   };
 }

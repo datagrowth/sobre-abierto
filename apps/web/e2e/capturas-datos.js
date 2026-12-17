@@ -165,7 +165,7 @@ const encaje = (valor, tematica, solvencia) => ({
   ],
 });
 
-const oportunidad = (id, expediente, titulo, organo, importe, fecha_limite, opinion, motivo, valor) => ({
+const oportunidad = (id, expediente, titulo, organo, importe, fecha_limite, opinion, motivo, valor, valoracion) => ({
   id,
   expediente,
   titulo,
@@ -185,6 +185,7 @@ const oportunidad = (id, expediente, titulo, organo, importe, fecha_limite, opin
   error_proceso: null,
   creada_en: '2027-10-12T08:00:00.000Z',
   encaje: valor === null ? null : encaje(valor, valor + 6, valor - 8),
+  ...(valoracion && { valoracion }),
 });
 
 export const REVISION = {
@@ -203,6 +204,7 @@ export const REVISION = {
       'interesa',
       'Cuadros de mando y datos ambientales: lo que hacemos',
       74,
+      { origen: 'placsp', marcas: [{ tipo: 'solo_precio', lotes: null, texto: 'Solo precio' }] },
     ),
     oportunidad(
       'p-91001102',
@@ -986,11 +988,14 @@ export const COLA_EN_MARCHA = {
   ],
 };
 
-/** El resumen semanal de una semana normal, con la forma de la plantilla del servidor (correoPlantillas). */
+// Las nuevas de la revisión en las que solo puntúa el precio.
+const SOLO_PRECIO = REVISION.items.filter((x) => x.valoracion?.marcas.some((m) => m.tipo === 'solo_precio'));
+
+/** El resumen por correo de un día normal, con la forma de la plantilla del servidor (correoPlantillas). */
 export const PLANTILLA_RESUMEN = {
-  asunto: 'Hermes: tu semana (2027, semana 41)',
-  titulo: 'Qué hacer esta semana',
-  intro: 'Lo que cierra en los próximos días, lo nuevo que puede encajar y lo que ha pasado en la última semana.',
+  asunto: 'Hermes: tu resumen del 11/10/2027',
+  titulo: 'Qué hay de nuevo y qué cierra pronto',
+  intro: 'Lo que cierra en los próximos días, lo nuevo que puede encajar y lo que ha pasado desde el último resumen.',
   bloques: [
     {
       titulo: 'Cierran en los próximos 7 días',
@@ -1019,7 +1024,35 @@ export const PLANTILLA_RESUMEN = {
         })),
     },
     {
-      titulo: 'Novedades de la semana',
+      titulo: `Solo precio · ${SOLO_PRECIO.length === 1 ? '1 nueva' : `${SOLO_PRECIO.length} nuevas`}`,
+      filas: SOLO_PRECIO.map((x) => ({
+        texto: x.titulo_corto,
+        detalle: `encaje ${x.encaje.valor} · cierra ${x.fecha_limite.slice(8, 10)} oct`,
+        enlace: `#/licitacion/${x.id}`,
+      })),
+    },
+    {
+      titulo: 'Desiertas',
+      filas: [
+        {
+          texto: 'Vuelve a salir: Servicio de analítica de datos de movilidad',
+          detalle: 'quedó desierta el 18/06/2027 · cierra jue 21 oct, 14:00',
+          enlace: '#/licitacion/p-91001301',
+        },
+        {
+          texto: 'Cuadro de mando de indicadores ambientales',
+          detalle: 'Cabildo de Isla Ejemplo · No se presentó nadie',
+          enlace: '#/licitacion/p-91001302',
+        },
+        {
+          texto: 'Plataforma de datos abiertos · lote 2',
+          detalle: 'Ayuntamiento de Villaejemplo · Se presentaron 2 y ninguna valió',
+          enlace: '#/licitacion/p-91001303',
+        },
+      ],
+    },
+    {
+      titulo: 'Novedades',
       filas: [
         {
           texto: 'Ganada: Formación en analítica de datos con hojas de cálculo',

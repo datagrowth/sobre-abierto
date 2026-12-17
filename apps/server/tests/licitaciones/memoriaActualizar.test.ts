@@ -46,6 +46,7 @@ const { filaMemoria } = await import('../../src/dominios/licitaciones/oferta/ens
 const { desfaseMemoria } = await import('../../src/dominios/licitaciones/oferta/huellasMemoria.js');
 const { estrategiaCasoA } = await import('./fixtures/estrategiaCasoA.js');
 const { leerFixtureComprobaciones, sembrarFixture } = await import('../helpers/comprobacionesFixtures.js');
+const { horaLocalEspana } = await import('../../src/nucleo/fechas.js');
 type HechoData = import('../../src/dominios/licitaciones/oferta/estrategia.js').HechoData;
 
 iniciarNucleo();
@@ -69,8 +70,10 @@ after(() => {
 
 const CASO_E = leerFixtureComprobaciones('casoE');
 sembrarFixture(db, nucleo().db, CASO_E);
-// El plazo real de CASO_E ya pasó: se aplaza para que el pedido no choque con él.
-db.prepare('UPDATE licitaciones SET fecha_limite = ? WHERE id = ?').run('2026-12-15T08:00:00', CASO_E.id);
+// El plazo real de CASO_E ya pasó: se aplaza, contando desde hoy, para que el pedido no choque con él.
+const DIA_MS = 86_400_000;
+const plazoEn = (dias: number) => `${horaLocalEspana(Date.now() + dias * DIA_MS).slice(0, 10)}T08:00:00`;
+db.prepare('UPDATE licitaciones SET fecha_limite = ? WHERE id = ?').run(plazoEn(30), CASO_E.id);
 
 const persona = (nombre: string) => crearPersona(nucleo().db, { nombre, tipo: 'interno', rol: 'Docente' }).data!.id;
 const SALE = 'Persona Hache';
@@ -305,7 +308,6 @@ test('should_not_queue_the_redaction_by_hand_when_an_agent_asks', async () => {
 test('should_refuse_an_agent_round_without_asking_to_confirm_when_the_deadline_is_too_tight', async () => {
   // Arrange: el agente no tiene cómo confirmar un plazo justo.
   sustituir();
-  const { horaLocalEspana } = await import('../../src/nucleo/fechas.js');
   const antes = (
     db.prepare('SELECT fecha_limite FROM licitaciones WHERE id = ?').get(CASO_E.id) as { fecha_limite: string }
   ).fecha_limite;
@@ -553,7 +555,7 @@ test('should_resign_the_dossier_when_nothing_depends_on_the_change', async () =>
   const plazo = (
     db.prepare('SELECT fecha_limite FROM licitaciones WHERE id = ?').get(CASO_E.id) as { fecha_limite: string }
   ).fecha_limite;
-  db.prepare('UPDATE licitaciones SET fecha_limite = ? WHERE id = ?').run('2026-12-22T14:00:00', CASO_E.id);
+  db.prepare('UPDATE licitaciones SET fecha_limite = ? WHERE id = ?').run(plazoEn(37), CASO_E.id);
   const antes = desfaseMemoria(db, nucleo().db, base).data!;
 
   // Act

@@ -8,12 +8,12 @@ prepara y qué se descarta, con los filtros, el encaje y la opinión de Hermes a
 **Oportunidades**: lo que puede encajar y aún no está en el Pipeline, para decidir
 **Aplicar** (pasa al Pipeline, en preparación) o **Descartar** con su motivo tipificado, desde
 la propia fila. Por fecha de cierre, la más cercana primero. Pestañas **Por revisar**, **Sin
-cribar**, **Errores** y **Descartadas**. Lo que descartó Hermes (la criba o una ficha «No go»)
+cribar**, **Errores**, **Descartadas** y **Desiertas** (más abajo). Lo que descartó Hermes (la criba o una ficha «No go»)
 va a Descartadas **apagado**, con su motivo, junto a lo que descartó una persona, y se puede
 aplicar igual. Pasadas las 50 primeras, **Ver más**. En un procedimiento en dos fases, el cierre
 que se ve (y por el que se ordena) es el de la solicitud de participación mientras siga abierta.
-A la izquierda, los filtros del prefiltro a la vista: opinión de Hermes (con sus cuentas),
-comunidades autónomas (casillas; ninguna marcada, todas), importe por lote, prefijos CPV, palabras clave, palabras que descartan, tipo
+A la izquierda, los filtros del prefiltro a la vista: opinión de Hermes (con sus cuentas), qué puntúa (más abajo,
+«Qué puntúa»), comunidades autónomas (casillas; ninguna marcada, todas), importe por lote, prefijos CPV, palabras clave, palabras que descartan, tipo
 de contrato y lenguas a descartar. Mientras nadie guarde los filtros del radar, que son de ejemplo,
 un aviso pide «Ajusta tus CPV» y lleva a Fuentes y filtros (`de_ejemplo` en
 `GET /api/licitaciones/filtros`). Empiezan como en Ajustes › Fuentes y filtros y se afinan en la
@@ -29,6 +29,67 @@ nombre y cada cuánto avisar (cada día o cada semana) de las nuevas que entren 
 cumplan; cada persona ve las suyas en **Ajustes › Avisos** (con cuántas nuevas trajo esta semana,
 pausar, borrar y «Ver en Oportunidades», que abre la lista con esa búsqueda). Una fila abre la ficha
 en su página.
+
+## Qué puntúa
+
+Cada fila puede llevar una etiqueta con lo que puntúa el contrato: **Solo precio** (todo puntúa con fórmulas y todo es
+el precio) o **Sin memoria técnica** (todo puntúa con fórmulas y algo no es el precio). No sale ninguna si algo
+depende de un juicio de valor o si no se conocen los criterios: ante la duda, sin etiqueta. La etiqueta no dice que el
+pliego no pida una memoria, solo que no la puntúa: lo recuerda la nota del filtro. Al pasar el ratón por la etiqueta se
+ve de dónde sale.
+
+La etiqueta sale de la ficha de Hermes si la hay y, si no, de los criterios de la PLACSP, siempre que los puntos que
+publique lleguen a 99 (por los redondeos) o usen otra escala, como sobre 10; si no publica ninguno, basta con que todos
+los criterios sean de fórmula. Si la PLACSP da criterios propios a algún lote, manda la PLACSP; si no los da, pero
+publica algún juicio de valor, no hay etiqueta aunque la ficha diga otra cosa. Las plataformas autonómicas no publican
+los criterios: allí la etiqueta sale cuando Hermes lee el pliego.
+
+En una licitación con lotes cuentan los lotes en juego (los de interés o, sin ellos, los del prefiltro; si no hay
+ninguno, todos) y la etiqueta nombra los lotes solo cuando no vale para todo el contrato («Solo precio · lote 2»). Si
+hay que presentarse a todos los lotes, la etiqueta sale solo si la cumplen todos.
+
+En los filtros, **Solo precio** deja las de solo precio, y **Sin memoria técnica (incluye solo precio)** deja también
+las que puntúan otras fórmulas. El filtro se guarda con la búsqueda guardada, que además solo avisa de lo que la cumple:
+para una búsqueda con este filtro, una licitación es nueva desde que se conoce su etiqueta, aunque hubiera entrado
+antes, y no otra vez cuando la ficha se regenera. El CSV de Oportunidades lleva la columna **Qué puntúa**.
+
+En la criba, Hermes recibe los criterios del contrato y los de los lotes que encajan en el prefiltro (todos si no encaja
+ninguno), hasta 10 en total y cada uno con su lote. La ficha también los enseña con su lote («Lote 2: Precio»).
+
+## Desiertas
+
+La pestaña **Desiertas** enseña los contratos que no se adjudicaron, para ver qué compra cada órgano y no consigue y
+estar atento a si lo vuelve a publicar.
+
+- **Qué entra.** Cada lote (o el contrato entero, si no tiene lotes) con un resultado desierto en la PLACSP, provisional
+  o definitivo, de los últimos 12 meses por la fecha del resultado, y ninguno adjudicado. Tampoco sale lo retirado de la
+  PLACSP. La fila dice qué pasó («No se presentó nadie», «Se presentó 1 y
+  no valió», «Se presentaron 3 y ninguna valió», «Sin dato de ofertas»), con el importe del lote y el órgano.
+- **Filtros.** Valen los de Oportunidades que tienen sentido en algo ya resuelto: la búsqueda, la comunidad autónoma,
+  el importe por lote, los CPV, las palabras clave y las que descartan, el tipo de contrato y las lenguas. No valen la
+  opinión de Hermes, «Qué puntúa» ni la búsqueda en los pliegos. Sin CPV ni palabras clave, entra cualquier tema.
+  La lista enseña como mucho 1.000 filas: si hay más, afina los filtros para ver el resto.
+- **Cómo contactar con el órgano.** Debajo del órgano salen su teléfono y su correo, como enlaces para llamar y
+  escribir, para preguntarle si volverá a publicar el contrato. Salen del perfil del órgano en la PLACSP, que no los
+  publica siempre: las plataformas autonómicas no los traen, y entonces la fila enseña **Ver contacto en la plataforma**,
+  que abre la ficha en la plataforma que publica, donde puede constar. Lo que ya estaba guardado los tendrá cuando
+  llegue otra versión de la licitación o al recargar el histórico. No van en el resumen por correo ni llegan a Hermes.
+- **Avisarme si vuelve a salir.** Es un botón por fila, para `editor` y `admin`. Desde entonces, y como mucho una vez
+  por hora, la plataforma busca entre lo que el mismo órgano ha publicado después (anuncios previos y licitaciones en
+  plazo) algo que se parezca por objeto, con la misma regla que los antecedentes de la ficha. Lo que encuentra entra en
+  **Por revisar** con la etiqueta **quedó desierta antes**, y ningún descarte automático lo mueve. Sale aunque no pase
+  los filtros del tema (CPV y palabras), el importe, el tipo de contrato ni las lenguas; la comunidad, la búsqueda, «Qué
+  puntúa» y la opinión que elijas en la lista sí se le aplican. Una búsqueda guardada solo avisa de ello si la cumple
+  entera. Si una desierta se sigue, su fila enseña **Ver la nueva** en cuanto sale algo. Hace falta que la PLACSP
+  identifique al órgano.
+- **La coincidencia puede no ser la buena.** Que se parezca no es que sea la misma licitación, así que, aunque ya haya
+  salido algo, se sigue buscando por si aparece otra más parecida. Se deja de buscar si la desierta acaba adjudicada o
+  si pasa de los 12 meses; si vuelve a ser desierta, se retoma.
+- **Solo se detecta lo que se vuelve a publicar.** Si el órgano contrata lo mismo por otra vía (un contrato menor, una
+  adjudicación directa que no pasa por la PLACSP), no hay nada que ver.
+
+Las desiertas del sector que se acaban de conocer y las que vuelven a salir también llegan en el
+[resumen por correo](plazos-y-avisos.md).
 
 ## Oportunidades por estado
 

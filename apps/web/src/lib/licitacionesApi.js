@@ -101,6 +101,10 @@ export const licitacionesApi = {
   oferta: (id) => request(`${BASE}/licitaciones/${encodeURIComponent(id)}/oferta`),
   // Oportunidades: una pestaña afinada con los filtros (la consulta la arma consultaRevision).
   revision: (consulta) => request(`${BASE}/revision?${consulta}`),
+  // Oportunidades › Desiertas (la consulta la arma consultaDesiertas) y «Avisarme si vuelve a salir» (seguir = false lo quita).
+  desiertas: (consulta) => request(`${BASE}/desiertas?${consulta}`),
+  avisarDesierta: (desierta, seguir = true) =>
+    request(`${BASE}/desiertas/avisar`, json(seguir ? 'POST' : 'DELETE', desierta)),
   // El tablero: cinco columnas con sus tarjetas y el aviso de lo que está por revisar.
   pipeline: () => request(`${BASE}/pipeline`),
   // Las direcciones de descarga del CSV de cada listado: el servidor lo arma entero.

@@ -98,9 +98,9 @@ const BASE = {
     body: {
       config: {
         destinatarios: [1],
-        dia: 1,
+        dias: [1],
         hora: 8,
-        secciones: { plazos: true, nuevas: true, novedades: true, lecciones: true },
+        secciones: { plazos: true, nuevas: true, solo_precio: true, desiertas: true, novedades: true, lecciones: true },
       },
       smtp: false,
       url_web: false,
@@ -144,6 +144,8 @@ const BASE = {
     status: 200,
     body: { agentes: 2, ultima_llamada: '2026-10-23T07:57:00.000Z', llamadas_24h: 41 },
   },
+  // Oportunidades › Desiertas: ninguna, salvo que el spec sirva las suyas.
+  'GET /api/licitaciones/desiertas': { status: 200, body: { total: 0, items: [] } },
   'GET /api/licitaciones/busquedas': {
     status: 200,
     body: {

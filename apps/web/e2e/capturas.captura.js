@@ -283,7 +283,7 @@ test('ajustes', async ({ page }) => {
 });
 
 // El email tal como lo monta el servidor (montarCorreo), con la marca de la empresa ficticia.
-const resumenSemanal = () =>
+const resumenPorCorreo = () =>
   montarCorreo(PLANTILLA_RESUMEN, 'https://sobre-abierto.ejemplo.es', { nombre: 'Analítica Ejemplo', tema: {} }).html;
 
 test('resumen-semanal', async ({ page, context }) => {
@@ -291,13 +291,13 @@ test('resumen-semanal', async ({ page, context }) => {
   await entrarComo(page, persona(USUARIOS[0]));
   // La vista previa se abre en otra pestaña: se sirve en el contexto, no en la página.
   await context.route('**/api/plataforma/avisos/resumen/previa', (route) =>
-    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: resumenSemanal() }),
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: resumenPorCorreo() }),
   );
   await page.goto('/#/ajustes/avisos');
   const [previa] = await Promise.all([context.waitForEvent('page'), page.getByTestId('resumen-previa').click()]);
   await previa.setViewportSize({ width: 760, height: 1600 });
   await previa.waitForLoadState('load');
-  await expect(previa.getByText('Qué hacer esta semana')).toBeVisible();
+  await expect(previa.getByText('Qué hay de nuevo y qué cierra pronto')).toBeVisible();
   // La tarjeta del email, con un poco del fondo alrededor.
   await guardar(previa, ['docs/resumen-semanal'], { clip: await caja(previa.locator('table').nth(1), 20) });
 });

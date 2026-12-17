@@ -107,6 +107,10 @@ flowchart TD
   coherencia) dicen qué impide presentar, qué es riesgo y qué se puede ignorar. No usan IA.
 - **El resultado sale de la PLACSP.** Es un hecho publicado: el código lo compara con el NIF del perfil. Lo que una
   persona pone a mano manda, y una UTE no se decide sola.
+- **Lo que vuelve a salir de una desierta se busca por código.** Cada desierta que alguien sigue (`desiertas_seguidas`)
+  se busca como mucho una vez por hora entre lo que su órgano tiene abierto, con la regla de parecido de los
+  antecedentes. Cada vuelta tiene un tope de tiempo, porque SQLite es síncrono, y la siguiente sigue por la que lleva
+  más sin buscarse. Lo encontrado queda marcado en `oportunidades.desierta_de`, que impide los descartes automáticos.
 
 La memoria técnica tiene su propio documento: [Memoria técnica](memoria-tecnica.md). En resumen, toda memoria
 nueva recorre las mismas fases (dossier, estrategia, ficha de solución, redacción entera, crítica ciega, corrección

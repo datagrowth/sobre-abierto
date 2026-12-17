@@ -226,3 +226,123 @@ test('should_reject_a_malformed_query', () => {
   assert.equal(FiltroRevision.safeParse({ importe_min: '-5' }).success, false);
   assert.deepEqual(FiltroRevision.parse({ opinion: 'interesa, revisar' }).opinion, ['interesa', 'revisar']);
 });
+
+type CriterioPublicado = [tipo: string, subtipo: string, peso: number];
+/** Pone los criterios que publica la PLACSP en una licitación ya guardada. */
+function criterios(db: Db, id: string, lista: CriterioPublicado[]): void {
+  const json = JSON.stringify(
+    lista.map(([tipo, subtipo, peso]) => ({ tipo, subtipo, descripcion: `Criterio ${tipo}-${subtipo}`, peso })),
+  );
+  db.prepare("UPDATE licitaciones SET datos = json_set(datos, '$.criterios', json(?)) WHERE id = ?").run(json, id);
+}
+
+/** Una ficha aprobada con un solo criterio y, si se da, la regla de presentación a lotes. */
+function fichaAprobada(db: Db, id: string, creada: string, tipo: string, regla?: string, revisada = creada): void {
+  const datos = {
+    criterios: [{ descripcion: 'Precio', tipo, peso: 100 }],
+    ...(regla ? { presentacion_lotes: { regla } } : {}),
+  };
+  db.prepare(
+    `INSERT INTO fichas (licitacion_id, estado, datos, agente, creada_en, actualizada_en, revisada_en)
+     VALUES (?, 'aprobada', ?, 'hermes', ?, ?, ?)`,
+  ).run(id, JSON.stringify(datos), creada, creada, revisada);
+}
+
+const textos = (x: { valoracion: { marcas: { texto: string }[] } | null } | undefined) =>
+  x?.valoracion?.marcas.map((m) => m.texto) ?? null;
+
+test('should_label_and_filter_what_scores_only_the_price', () => {
+  const caso = (titulo: string, dia: number) => ({
+    titulo,
+    publicada: '2026-10-01',
+    limite: `2026-11-${dia}T14:00:00`,
+    estado: 'nueva',
+  });
+  const { db, ids } = conOportunidades([caso('Analítica A', 10), caso('Analítica B', 11), caso('Analítica C', 12)]);
+  criterios(db, ids[0]!, [['OBJ', '1', 100]]);
+  criterios(db, ids[1]!, [
+    ['OBJ', '1', 80],
+    ['OBJ', '2', 20],
+  ]);
+  criterios(db, ids[2]!, [
+    ['OBJ', '1', 60],
+    ['SUBJ', '99', 40],
+  ]);
+  const lista = (q: Record<string, string> = {}) => listaRevision(db, filtro(q), AHORA);
+  assert.deepEqual(
+    lista().items.map((x) => x.valoracion?.marcas.map((m) => m.texto) ?? null),
+    [['Solo precio'], ['Sin memoria técnica'], null],
+  );
+  db.prepare("UPDATE oportunidades SET renovacion_de = 'p-x' WHERE licitacion_id = ?").run(ids[2]);
+  const solo = lista({ valoracion: 'solo_precio' });
+  assert.deepEqual(
+    [solo.items.map((x) => x.id), solo.total, solo.cuentas.por_revisar],
+    [[ids[0]], 1, 1],
+    'las cuentas van con el filtro, y una renovación que lleva memoria tampoco sale',
+  );
+  assert.deepEqual(
+    lista({ valoracion: 'sin_memoria' }).items.map((x) => x.id),
+    [ids[0], ids[1]],
+  );
+  assert.equal(FiltroRevision.safeParse({ valoracion: 'barato' }).success, false);
+});
+
+test('should_label_by_the_lots_in_play_and_the_rule_the_ficha_confirms', () => {
+  // Arrange: el lote 1 es solo precio y el 2 lleva memoria; la PLACSP no publica a cuántos hay que ir.
+  const { db, ids } = conOportunidades([
+    {
+      titulo: 'Analítica por lotes',
+      publicada: '2026-10-01',
+      estado: 'nueva',
+      lotes: [
+        { id: '1', nombre: 'Uno', importe: 10_000 },
+        { id: '2', nombre: 'Dos', importe: 10_000 },
+        { id: '3', nombre: 'Tres', importe: 10_000 },
+      ],
+    },
+  ]);
+  const id = ids[0]!;
+  const deLote = (lote: string, tipo: string) => ({ tipo, subtipo: '1', descripcion: 'Precio', peso: 100, lote });
+  db.prepare("UPDATE licitaciones SET presentacion_lotes = NULL, datos = json_set(datos, '$.criterios', json(?))").run(
+    JSON.stringify([deLote('1', 'OBJ'), deLote('2', 'SUBJ'), deLote('3', 'OBJ')]),
+  );
+  const item = () => listaRevision(db, filtro(), AHORA).items[0];
+
+  // Act y assert
+  assert.deepEqual(textos(item()), ['Solo precio · lotes 1 y 3']);
+  db.prepare('UPDATE oportunidades SET lotes_prefiltro = \'["3"]\'').run();
+  assert.deepEqual(textos(item()), ['Solo precio · lote 3'], 'los del prefiltro');
+  db.prepare('UPDATE oportunidades SET lotes_interes = \'[{"id":"1","motivo":"x"}]\'').run();
+  assert.deepEqual(textos(item()), ['Solo precio · lote 1'], 'los de interés mandan');
+  fichaAprobada(db, id, '2026-10-05T08:00:00.000Z', 'formula', 'todos_los_lotes');
+  assert.equal(textos(item()), null, 'hay que ir a todos, y el 2 lleva memoria');
+});
+
+test('should_take_the_last_ficha_by_id_as_the_current_one', () => {
+  const { db, ids } = conOportunidades([{ titulo: 'Analítica', publicada: '2026-10-01', estado: 'nueva' }]);
+  // La primera se revisó después que la segunda: aun así, la vigente es la última que entró.
+  fichaAprobada(db, ids[0]!, '2026-10-05T08:00:00.000Z', 'formula', undefined, '2026-10-09T08:00:00.000Z');
+  fichaAprobada(db, ids[0]!, '2026-10-06T08:00:00.000Z', 'juicio_valor');
+  assert.equal(listaRevision(db, filtro(), AHORA).items[0]!.valoracion, null);
+  assert.equal(listaRevision(db, filtro({ valoracion: 'solo_precio' }), AHORA).total, 0);
+});
+
+test('should_open_a_database_from_before_the_label_dates_and_count_from_the_entry', () => {
+  // Arrange: una base sin las dos columnas, con una licitación que ya era solo precio.
+  const { db, ids } = conOportunidades([{ titulo: 'Analítica', publicada: '2026-10-01', estado: 'nueva' }]);
+  criterios(db, ids[0]!, [['OBJ', '1', 100]]);
+  for (const columna of ['solo_precio_en', 'sin_memoria_en'])
+    db.exec(`ALTER TABLE oportunidades DROP COLUMN ${columna}`);
+  const dir = path.dirname(db.name);
+  db.close();
+
+  // Act
+  const abierta = abrirLicitaciones(dir);
+  abiertas.push(abierta);
+  const desde = (creada_desde: string) =>
+    listaRevision(abierta, filtro({ valoracion: 'solo_precio', creada_desde }), AHORA).items.map((x) => x.id);
+
+  // Assert: entró el 1 de octubre a las 10:00.
+  assert.deepEqual(desde('2026-10-01T09:00:00Z'), ids);
+  assert.deepEqual(desde('2026-10-02T00:00:00Z'), []);
+});

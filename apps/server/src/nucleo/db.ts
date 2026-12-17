@@ -86,12 +86,12 @@ CREATE TABLE IF NOT EXISTS usuarios (
   rol TEXT NOT NULL CHECK (rol IN ('admin','editor','lector')), hash TEXT NOT NULL,
   debe_cambiarla INTEGER NOT NULL DEFAULT 1, activo INTEGER NOT NULL DEFAULT 1, avisos TEXT NOT NULL DEFAULT '{}',
   contrasena_en TEXT NOT NULL, ultimo_acceso TEXT, creado_en TEXT NOT NULL, actualizado_en TEXT NOT NULL);
--- El resumen semanal por email (nucleo/avisos.ts): a quién llega (ids de usuarios), qué día (1 lunes … 7
--- domingo) y a qué hora (en la zona de la empresa), y qué lleva. Una sola fila; sin ella, lo de por defecto.
+-- El resumen por email (nucleo/avisos.ts): a quién llega (ids de usuarios), qué días (dias, JSON: 1 lunes … 7
+-- domingo; dia es el primero) y a qué hora (en la zona de la empresa), y qué lleva. Una sola fila; sin ella, lo de por defecto.
 CREATE TABLE IF NOT EXISTS avisos_config (
   id INTEGER PRIMARY KEY CHECK (id = 1), destinatarios TEXT NOT NULL, dia INTEGER NOT NULL, hora INTEGER NOT NULL,
   secciones TEXT NOT NULL, actualizado_en TEXT NOT NULL);
--- Cada aviso enviado (o que no se pudo enviar), una vez: la clave dice cuál («resumen:2026-W44»…).
+-- Cada aviso enviado (o que no se pudo enviar), una vez: la clave dice cuál («resumen:2026-11-09»…).
 CREATE TABLE IF NOT EXISTS avisos_enviados (clave TEXT PRIMARY KEY, tipo TEXT NOT NULL, destinatarios INTEGER NOT NULL, estado TEXT NOT NULL, en TEXT NOT NULL);
 -- El enlace del calendario ICS de cada persona (nucleo/calendario.ts): solo el hash del token.
 CREATE TABLE IF NOT EXISTS calendario_tokens (
@@ -142,6 +142,9 @@ const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
     es_ute: 'INTEGER NOT NULL DEFAULT 0',
     nif_estado: 'TEXT',
   },
+  // avisos_config.dias: los días del resumen (JSON, de 1 lunes a 7 domingo); `dia` queda con el primero.
+  // secciones_nuevas: las secciones (JSON) que no conoce la versión 0.1.4, que no admite otras en `secciones`.
+  avisos_config: { dias: 'TEXT', secciones_nuevas: 'TEXT' },
 };
 
 // Al crear a_mano (DEFAULT 0), lo que una persona pidió antes quedaría como automático: perdería
@@ -169,6 +172,7 @@ const MARCAR_A_MANO = `UPDATE trabajos_ia SET a_mano = 1 WHERE clave NOT GLOB '*
 const AL_CREAR: Record<string, string | ((db: Db) => void)> = {
   'trabajos_ia.a_mano': MARCAR_A_MANO,
   'organizaciones.nif_estado': rellenarIdentidad,
+  'avisos_config.dias': 'UPDATE avisos_config SET dias = json_array(dia)',
 };
 
 // `tabla` y `columnas` son nombres fijos del código, nunca entrada.

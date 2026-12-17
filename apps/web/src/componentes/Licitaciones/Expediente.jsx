@@ -21,7 +21,7 @@ import {
   sinMaximoCero,
   textoMaximoLote,
 } from '../../lib/licitacionesFormato';
-import { filtrarPorLotes, idsInteres, resumenExcluyentes } from '../../lib/expedienteFormato';
+import { filtrarPorLotes, idsInteres, resumenExcluyentes, textoCriterio } from '../../lib/expedienteFormato';
 import useComprobaciones from '../../hooks/useComprobaciones';
 import useComentarios from '../../hooks/useComentarios';
 import { euros, plazo, plural, urlEnlazable, IDIOMAS, textoIdiomaTitulo, textoPlazo } from '../../lib/formato';
@@ -88,7 +88,7 @@ function Criterio({ c, deFicha }) {
     <li style={{ fontSize: 12.5, color: TINTA }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
         <span>
-          {sinMaximoCero(c.descripcion)}
+          {sinMaximoCero(textoCriterio(c))}
           {deFicha ? (c.tipo === 'formula' ? ' · fórmula' : ' · juicio de valor') : ''}
         </span>
         <span className="tabular-nums" style={{ color: TINTA_2 }}>

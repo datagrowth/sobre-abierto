@@ -1,4 +1,4 @@
-// Ajustes › Avisos. El resumen semanal (lo elige un admin), los avisos por email de
+// Ajustes › Avisos. El resumen por correo (lo elige un admin), los avisos por email de
 // quien entra (cada uno los suyos) y sus búsquedas guardadas: cada cuánto avisan, cuántas nuevas traen esta semana, pausarlas, borrarlas y
 // abrirlas en Oportunidades.
 import { useCallback, useEffect, useState } from 'react';
@@ -8,7 +8,7 @@ import { dejarPersistente } from '../../hooks/usePersistente';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import { misAvisosApi } from '../../lib/accesoApi';
 import useUsuario from '../../hooks/useUsuario';
-import ResumenSemanal from './ResumenSemanal';
+import ResumenCorreo from './ResumenCorreo';
 import { deConsulta, FRECUENCIAS, textoBusqueda } from '../../lib/busquedasFormato';
 import { Aviso, Boton, Esqueleto, Selector, Tarjeta, Vacio } from '../ui';
 
@@ -167,7 +167,7 @@ export default function AvisosVista() {
   const yo = useUsuario();
   return (
     <div className="grid gap-4" style={{ maxWidth: 1040 }} data-testid="ajustes-avisos">
-      <ResumenSemanal />
+      <ResumenCorreo />
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))' }}>
         {yo && !yo.emergencia ? (
           <TusAvisos />

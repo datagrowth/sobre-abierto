@@ -111,7 +111,7 @@ export function calibrarEncaje(db: Db, ahoraMs = Date.now(), minimo = MIN_POR_CL
 const VIGENCIA_MS = 6 * 3_600_000;
 const vigentes = new WeakMap<Db, { hasta: number; c: Calibracion }>();
 
-/** La calibración de las últimas horas (la de la lista, el resumen semanal y GET /encaje/calibracion). */
+/** La calibración de las últimas horas (la de la lista, el resumen por correo y GET /encaje/calibracion). */
 export function calibracionVigente(db: Db, ahoraMs = Date.now()): Calibracion {
   const v = vigentes.get(db);
   if (v && v.hasta > ahoraMs) return v.c;
@@ -120,5 +120,5 @@ export function calibracionVigente(db: Db, ahoraMs = Date.now()): Calibracion {
   return c;
 }
 
-/** La puerta: el encaje solo ordena (Oportunidades y el resumen semanal) si la calibración lo dice. */
+/** La puerta: el encaje solo ordena (Oportunidades y el resumen por correo) si la calibración lo dice. */
 export const encajeOrdena = (db: Db, ahoraMs = Date.now()): boolean => calibracionVigente(db, ahoraMs).ordena;

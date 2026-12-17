@@ -11,6 +11,8 @@ export const PESTANAS_OPORTUNIDADES = [
   { key: 'sin_cribar', label: 'Sin cribar' },
   { key: 'errores', label: 'Errores' },
   { key: 'descartadas', label: 'Descartadas' },
+  // Sin número: sus cuentas no salen de /revision sino de /desiertas.
+  { key: 'desiertas', label: 'Desiertas' },
 ];
 export const PESTANA_INICIAL = 'por_revisar';
 
@@ -23,6 +25,11 @@ export const TIPOS_CONTRATO = [
   { key: '2', label: 'Servicios' },
   { key: '1', label: 'Suministros' },
   { key: '3', label: 'Obras' },
+];
+// Lo que puntúa el contrato (valoracion.ts): «Sin memoria técnica» incluye también las de solo precio.
+export const VALORACIONES = [
+  { key: 'solo_precio', label: 'Solo precio' },
+  { key: 'sin_memoria', label: 'Sin memoria técnica (incluye solo precio)' },
 ];
 export const IDIOMAS = [
   { key: 'ca', label: 'Catalán' },
@@ -42,6 +49,7 @@ export function filtrosIniciales(prefiltro) {
     excluir: prefiltro?.excluir_palabras ?? [],
     tipos: prefiltro?.tipos_contrato ?? [],
     idiomas: prefiltro?.excluir_idiomas ?? [],
+    valoracion: [],
   };
 }
 
@@ -80,7 +88,61 @@ export function consultaRevision({
   if (f.importe_min !== null) q.set('importe_min', String(f.importe_min));
   if (f.importe_max !== null) q.set('importe_max', String(f.importe_max));
   for (const k of ['cpv', 'palabras', 'excluir', 'tipos', 'idiomas']) if (f[k].length) q.set(k, f[k].join(','));
+  // Los filtros guardados en una sesión anterior no la traen.
+  if (f.valoracion?.length) q.set('valoracion', f.valoracion.join(','));
   return q.toString();
+}
+
+/**
+ * La consulta de GET /desiertas: los filtros de Oportunidades que valen para algo ya resuelto. No llevan ni la
+ * pestaña, ni la opinión de Hermes, ni qué puntúa, ni la búsqueda en los pliegos.
+ */
+export function consultaDesiertas({ texto = '', filtros, pagina = 1, limite = 50 }) {
+  const q = new URLSearchParams({ pagina: String(pagina), limite: String(limite) });
+  if (texto.trim()) q.set('texto', texto.trim());
+  const f = filtros ?? filtrosIniciales(null);
+  if (f.comunidades?.length) q.set('comunidad', f.comunidades.join(','));
+  if (f.importe_min !== null) q.set('importe_min', String(f.importe_min));
+  if (f.importe_max !== null) q.set('importe_max', String(f.importe_max));
+  for (const k of ['cpv', 'palabras', 'excluir', 'tipos', 'idiomas']) if (f[k].length) q.set(k, f[k].join(','));
+  return q.toString();
+}
+
+/** «Título», o «Título», lote 2» si la desierta es de un lote: de qué contrato habla el botón de avisar. */
+export function contratoDesierta(d) {
+  return `«${d.titulo_corto}»${d.lote ? `, lote ${d.lote}` : ''}`;
+}
+
+// Las cifras de un teléfono sin el prefijo de España.
+const cifrasNacionales = (t) => t.replace(/^(\+|00)34/, '').replace(/\D/g, '').length;
+
+/**
+ * El enlace tel: de un teléfono tal como lo publica el órgano («000 000 000 / 000 000 001», «(+34) 000-000-000»): solo
+ * el primer número, para no marcar dos juntos. Un guion separa dos números si lo de delante ya tiene 9 cifras; si no,
+ * es de dentro del número. null si no hay ninguno.
+ */
+export function enlaceTelefono(telefono) {
+  const primero = /\+?\d[\d\s().-]*/.exec(typeof telefono === 'string' ? telefono : '')?.[0] ?? '';
+  const numero = primero.split('-').reduce((n, trozo) => (cifrasNacionales(n) >= 9 ? n : n + trozo));
+  const marcado = numero.replace(/[^\d+]/g, '');
+  return marcado ? `tel:${marcado}` : null;
+}
+
+/** El enlace mailto: de un correo, sin asunto. Un correo con parámetros o varios destinatarios no se enlaza. */
+export function enlaceCorreo(email) {
+  return typeof email === 'string' && /^[^\s@?&<>,;]+@[^\s@?&<>,;]+$/.test(email) ? `mailto:${email}` : null;
+}
+
+// Se ve en la nota del filtro, porque el título de la etiqueta no sale en táctil ni con teclado.
+export const PUEDE_PEDIR_MEMORIA = 'El pliego puede pedir una memoria aunque no la puntúe.';
+
+/** De dónde sale la etiqueta de «Qué puntúa», para su título; avisa de que la etiqueta no dice si hay memoria. */
+export function tituloValoracion(valoracion) {
+  const origen =
+    valoracion?.origen === 'ficha'
+      ? 'Según la ficha de Hermes, que ha leído el pliego.'
+      : 'Según los criterios publicados en la PLACSP.';
+  return `${origen} ${PUEDE_PEDIR_MEMORIA}`;
 }
 
 /** Añade un valor a una lista de etiquetas (sin repetirlo ni dejar vacíos). */
@@ -99,6 +161,25 @@ export function textoPieOportunidades(vistas, total) {
   return vistas === total
     ? plural(total, 'oportunidad', 'oportunidades')
     : `${vistas} de ${plural(total, 'oportunidad', 'oportunidades')}`;
+}
+
+const DESIERTAS_POR_PAGINA = 50;
+/** Las filas que da como mucho GET /desiertas en una petición (desiertas/lista.ts). */
+export const MAX_DESIERTAS = 1000;
+
+/** «12 de 40 desiertas» al pie de la lista de desiertas; si ya no se pueden pedir más, cómo ver el resto. */
+export function textoPieDesiertas(vistas, total) {
+  if (vistas === total) return plural(total, 'desierta');
+  const cuenta = `${vistas} de ${plural(total, 'desierta')}`;
+  return vistas >= MAX_DESIERTAS ? `${cuenta}. Afina los filtros para ver el resto.` : cuenta;
+}
+
+/** La consulta de GET /desiertas con todas las filas de las `n` primeras páginas en una sola petición. */
+export function conFilasVistas(consulta, n) {
+  const q = new URLSearchParams(consulta);
+  q.set('pagina', '1');
+  q.set('limite', String(Math.min(n * DESIERTAS_POR_PAGINA, MAX_DESIERTAS)));
+  return q.toString();
 }
 
 /** La misma consulta pidiendo otra página. */

@@ -124,6 +124,7 @@ import {
 import { vueltaIndices } from './indices/index.js';
 import { vueltaAcierto } from './indices/acierto.js';
 import { vueltaRenovaciones } from './indices/renovaciones.js';
+import { vueltaDesiertas } from './desiertas/seguimiento.js';
 import {
   actaMercadoLeida,
   instruccionesActaMercado,
@@ -500,6 +501,12 @@ async function vuelta(): Promise<void> {
   } catch (err) {
     log.error('renovaciones sin buscar', { error: errorMessage(err) });
   }
+  // Lo que vuelve a salir de las desiertas que alguien sigue.
+  try {
+    vueltaDesiertas(dbLicitaciones());
+  } catch (err) {
+    log.error('desiertas sin buscar', { error: errorMessage(err) });
+  }
   await vueltaOferta(db, dbLicitaciones());
 }
 
@@ -756,7 +763,7 @@ export function iniciarLicitaciones(): void {
   registrarAsignaciones('licitaciones', () => asignacionesLicitaciones(dbLicitaciones()));
   registrarVigenciaIncorporar('licitaciones', (id) => ofertaSigue(dbLicitaciones(), id));
   registrarCarpetaConFicha(config.licitaciones.carpetaRadar, 'Licitaciones');
-  // Su parte de los avisos por email: el resumen semanal, el plazo a 48 h, resoluciones y búsquedas guardadas.
+  // Su parte de los avisos por email: el resumen por correo, el plazo a 48 h, resoluciones y búsquedas guardadas.
   registrarAvisosLicitaciones(() => ({ db: dbLicitaciones(), dbNucleo: nucleo().db }));
   // La API de lectura para BI: pipeline, presentadas, índices por segmento y lecciones.
   registrarLectura('pipeline', 'Las ofertas en curso, con su columna del Pipeline y su cierre', () =>

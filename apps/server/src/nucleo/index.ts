@@ -22,7 +22,7 @@ import { usoAgentes } from './agentes/autenticacionAgentes.js';
 import { estadoIndexador } from '../biblioteca/motor/documentos/servicioIndice.js';
 import { estadoConversor, type ResumenConversor } from './documentos/libreoffice.js';
 import { errorMessage } from './result.js';
-import { configResumen, registrarAvisoPeriodico, vueltaAvisos } from './avisos.js';
+import { configResumen, registrarAvisoPeriodico, textoDias, vueltaAvisos } from './avisos.js';
 import { avisarCaducidades } from './avisosEmpresa.js';
 import { avisarMenciones } from './comentarios.js';
 import { hayCorreo } from './correo.js';
@@ -88,13 +88,12 @@ function colaIa(): Automatismo {
 function avisosEmail(): Automatismo {
   const ultima = ultimaVuelta(VUELTA_AVISOS);
   const cfg = configResumen(nucleo().db);
-  const dia = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][cfg.dia - 1];
   return {
     id: VUELTA_AVISOS,
     dominio: 'plataforma',
     nombre: 'Avisos por email',
     accion: null,
-    que_hace: `El resumen semanal (los ${dia} desde las ${cfg.hora}:00, ${HORA_DE[zonaEmpresa(nucleo().db)]}, a ${cfg.destinatarios.length} personas) y los avisos de cada persona: plazo a 48 h, resoluciones, búsquedas guardadas y caducidades.`,
+    que_hace: `El resumen (${textoDias(cfg.dias)} desde las ${cfg.hora}:00, ${HORA_DE[zonaEmpresa(nucleo().db)]}, a ${cfg.destinatarios.length} personas) y los avisos de cada persona: plazo a 48 h, resoluciones, búsquedas guardadas y caducidades.`,
     cada: `${AVISOS_MS / 1000} s`,
     ultima,
     proxima: siguiente(ultima, AVISOS_MS),

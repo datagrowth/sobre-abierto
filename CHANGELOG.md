@@ -4,6 +4,98 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [versionado semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Añadido
+
+- **Etiquetas «Solo precio» y «Sin memoria técnica» en Oportunidades**: cada fila dice qué puntúa el contrato.
+  «Solo precio» es que todo puntúa con fórmulas y todo es el precio; «Sin memoria técnica», que todo puntúa con
+  fórmulas y algo no es el precio. No sale ninguna si algo depende de un juicio de valor o si no se conocen los
+  criterios. Sale de la ficha de Hermes si la hay y, si no, de la PLACSP, siempre que los puntos que publique lleguen a
+  99 (por los redondeos) o usen otra escala, como sobre 10; si no publica ninguno, basta con que todos los
+  criterios sean de fórmula. Si la PLACSP da criterios propios a algún lote, manda la PLACSP; si no los da, pero publica
+  algún juicio de valor, no hay etiqueta aunque la ficha diga otra cosa. Con lotes, cuentan los que están en juego, y si
+  hay que presentarse a todos, solo sale si los cumplen todos. Las plataformas autonómicas no publican los criterios:
+  allí sale cuando Hermes lee el pliego.
+- **Filtro «Qué puntúa»** en la lista de Oportunidades (**Solo precio** y **Sin memoria técnica**, que incluye las de
+  solo precio). Se guarda con las búsquedas guardadas, y para una con este filtro una licitación es nueva desde que se
+  conoce su etiqueta, aunque hubiera entrado antes.
+- El CSV de Oportunidades lleva la columna **Qué puntúa**.
+- **El resumen por correo sale los días que elijas**: uno, varios o todos (Ajustes › Avisos, «Qué días sale»). Siempre
+  queda al menos uno marcado, y sale una sola vez al día. Cuenta lo ocurrido desde el último resumen que le llegó al
+  menos a una persona, en lugar de contar siempre los 7 últimos días; si de ese hace 8 días o más, cuenta los 7 últimos.
+- **Sección «Solo precio» en el resumen**: las nuevas en las que solo puntúa el precio, hasta 10 y un «y N más» que abre
+  Oportunidades. Si solo lo cumplen algunos lotes, la fila los nombra. Se activa o se quita en Ajustes › Avisos, como el
+  resto; el resumen ya configurado la lleva activada.
+- **Pestaña «Desiertas» en Oportunidades**: los contratos (por lote) que quedaron desiertos en los últimos 12 meses,
+  con los filtros de Oportunidades que valen para algo ya resuelto (búsqueda, comunidad, importe por lote, CPV,
+  palabras, tipo de contrato y lenguas) y qué pasó en cada uno («No se presentó nadie», «Se presentaron 3 y ninguna
+  valió»). Lo adjudicado después o retirado de la PLACSP no sale. Cada fila enseña el teléfono y el correo del órgano
+  (enlaces para llamar y escribir) para preguntarle si volverá a publicarlo; las plataformas autonómicas no los traen
+  y allí sale un enlace a su ficha en la plataforma. No van en el resumen ni llegan a Hermes.
+- **«Avisarme si vuelve a salir» en las desiertas** (para `editor` y `admin`): como mucho una vez por hora se busca si el
+  órgano ha publicado después algo parecido, con la regla de los antecedentes. Lo que aparece entra en Por revisar con
+  la etiqueta **quedó desierta antes**, y ningún descarte automático lo mueve. Sale aunque no pase los filtros del tema,
+  el importe, el tipo de contrato ni las lenguas; la comunidad, la búsqueda, «Qué puntúa» y la opinión sí se le aplican.
+  Como lo parecido puede no ser lo mismo, se sigue buscando aunque ya haya salido algo, hasta que la desierta se
+  adjudique o pasen los 12 meses. Solo detecta lo que se vuelve a publicar en la PLACSP.
+- **Sección «Desiertas» en el resumen**: primero lo que vuelve a salir (con la fecha en que quedó desierta y su cierre) y
+  después las desiertas de tu sector que la plataforma ha conocido desde el último resumen, hasta 10 filas y un «y N más»
+  que abre la pestaña. Se activa o se quita en Ajustes › Avisos («Desiertas: las de tu sector y las que vuelven a
+  salir»); el resumen ya configurado la lleva activada.
+
+### Corregido
+
+- **Las licitaciones que Hermes criba después del correo no se avisaban nunca**: la novedad contaba desde que la
+  plataforma la encontraba, así que un correo que salía entre ese momento y la criba las dejaba fuera, tanto en las
+  búsquedas guardadas como en el resumen. Ahora cuentan desde la criba, cuando pasan a Por revisar.
+- **En la criba, Hermes no veía los criterios de cada lote**: solo llegaban los del contrato y los de los lotes se
+  perdían. Ahora recibe también los de los lotes que encajan en el prefiltro (todos si no encaja ninguno), hasta 10
+  criterios en total y cada uno con su lote.
+- **Lo que se publicaba tarde no salía en «Novedades» del resumen**: los competidores que seguimos que ganan algo y
+  los órganos que seguimos que publican contaban desde la fecha del órgano, y si la PLACSP lo daba de alta días
+  después, el resumen ya había pasado. Ahora cuentan desde que la plataforma lo conoce, salvo lo publicado oficialmente
+  más de 60 días antes del resumen anterior, que no sale. Una novedad ya avisada no se repite si llega otra versión o se
+  recarga el histórico.
+- **Las búsquedas guardadas avisaban de renovaciones de otro tema**: una licitación con la etiqueta «renovación que
+  seguías» entraba en las de todo el mundo, aunque no cumpliera la búsqueda. Ahora solo cuenta si la cumple, igual que
+  lo que vuelve a salir de una desierta. En Por revisar se sigue viendo siempre.
+- **Un fallo al preparar una sección del resumen dejaba el correo sin las demás**: ahora esa sección dice que no se ha
+  podido preparar esta vez y el resto sale igual.
+- **Los filtros con muchas palabras hacían lenta la lista de Oportunidades**: las palabras se preparan una sola vez, y no
+  por cada licitación.
+
+### Cambiado
+
+- Dependencias al día, con avisos de seguridad corregidos: `vite` 8.3.7, `ws` 8.23.3, `engine.io` 6.6.13,
+  `engine.io-client` 6.6.9, `socket.io-adapter` 2.5.9, `fast-xml-parser` 5.12.1 y `semver` 7.8.6 (más `rolldown`
+  1.2.18, `fast-xml-builder` 1.3.2 y `@oxc-project/types` 0.156.0, que exigen los anteriores). Con ellos vuelve a
+  pasar la comprobación `npm audit` del CI.
+- El CSV de Oportunidades se descarga mucho más rápido en listas largas.
+- La ficha enseña cada criterio de la PLACSP con su lote («Lote 2: Precio») cuando lo tiene.
+- El resumen por correo estrena asunto («Hermes: tu resumen del dd/mm/aaaa»), título («Qué hay de nuevo y qué cierra
+  pronto») y su sección de novedades se llama «Novedades». En Ajustes › Avisos pasa a llamarse «Resumen por email».
+- Las búsquedas guardadas con aviso semanal salen el primer día marcado del resumen.
+- Las renovaciones que sigues en Mercado › Vencimientos dejan Por revisar cuando cierran: antes se quedaban aunque ya no
+  se pudiera presentar oferta.
+
+### Para actualizar
+
+- Basta cambiar la versión y desplegar: no cambian las skills ni las herramientas del MCP (no hace falta
+  reiniciar Hermes). Lo que ya estaba guardado se completa con su siguiente versión en la PLACSP o al recargar el
+  histórico. Hasta entonces, una licitación antigua con lotes solo lleva etiqueta si la da la ficha de Hermes, porque
+  no se guardaban los criterios de cada lote; una sin lotes la lleva si los criterios guardados bastan para saberla.
+- Para que el contacto del órgano salga en las desiertas ya guardadas, recarga el histórico: lo guardado antes no lo
+  trae y solo lo completa la siguiente versión de cada licitación en la PLACSP.
+- El primer arranque puede tardar unos segundos más: crea los índices que usa la lista de desiertas.
+- Si vuelves a la versión anterior, pausa antes las búsquedas guardadas con el filtro «Qué puntúa»: esa versión no lo
+  conoce, lo ignora y avisaría de más.
+- Se conserva el día elegido del resumen: pasa a ser el único día marcado, y se pueden añadir más en Ajustes › Avisos.
+  El día en que se actualiza no sale otro resumen si ya había salido uno.
+- Si vuelves a la versión anterior, el resumen conserva los destinatarios, la hora y las demás secciones, pero sale solo
+  el primer día marcado y sin las secciones «Solo precio» y «Desiertas». Al actualizar de nuevo se recuperan esas
+  secciones y, si no cambiaste el día, también los demás días.
+
 ## [0.1.4] - 2026-11-25
 
 ### Corregido

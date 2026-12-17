@@ -10,6 +10,7 @@ const CASO_E = 'p-91000080';
 const PANTALLAS = [
   ['pipeline', '/#/pipeline'],
   ['oportunidades', '/#/oportunidades'],
+  ['oportunidades-desiertas', '/#/oportunidades/desiertas'],
   ['ficha-resumen', `/#/licitacion/${CASO_E}/resumen`],
   ['ficha-requisitos', `/#/licitacion/${CASO_E}/requisitos`],
   ['oferta', `/#/licitacion/${CASO_E}/oferta`],
@@ -50,6 +51,54 @@ for (const [nombre, ruta] of PANTALLAS) {
     expect(graves).toEqual([]);
   });
 }
+
+// Las desiertas con filas: un aviso pedido, uno sin pedir y otro con la licitación nueva ya encontrada.
+test('should_have_no_serious_accessibility_violations_in_oportunidades-desiertas-with-rows', async ({ page }) => {
+  // Arrange
+  await servirFixture(page, 'casoE');
+  const base = {
+    titulo: 'Servicio de formación para personal municipal',
+    titulo_corto: 'Formación municipal',
+    nombre_lote: 'Formación en IA',
+    organo: 'Ayuntamiento de Ejemplo',
+    fecha: '2026-09-14',
+    importe: 52000,
+    ofertas: 2,
+    que_paso: 'Se presentaron 2 y ninguna valió',
+    encontrada_id: null,
+  };
+  const items = [
+    { ...base, id: 'p-7|2', licitacion_id: 'p-7', lote: '2', avisar: false },
+    { ...base, id: 'p-8|', licitacion_id: 'p-8', lote: '', nombre_lote: null, avisar: true },
+    { ...base, id: 'p-9|', licitacion_id: 'p-9', lote: '', nombre_lote: null, avisar: true, encontrada_id: 'p-99' },
+    // El contacto del órgano, o el enlace a la plataforma cuando no lo trae (datos inventados).
+    {
+      ...base,
+      id: 'p-10|',
+      licitacion_id: 'p-10',
+      lote: '',
+      contacto: { telefono: '000 000 000', email: 'contratacion@example.com' },
+    },
+    { ...base, id: 'p-11|', licitacion_id: 'p-11', lote: '', contacto: null, url: 'https://example.com/ficha/p-11' },
+  ];
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/desiertas',
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ total: items.length, items }),
+      }),
+  );
+  await page.goto('/#/oportunidades/desiertas');
+  await expect(page.getByTestId('tabla-desiertas')).toBeVisible();
+
+  // Act
+  const graves = await violacionesGraves(page);
+
+  // Assert
+  expect(graves).toEqual([]);
+});
 
 // La Biblioteca con el motor de la bóveda simulado (e2e/biblioteca-datos.js): sus cuatro vistas.
 for (const [nombre, vista] of [

@@ -2,16 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   anadirEtiqueta,
+  conFilasVistas,
   conPagina,
   etiquetaCpv,
   textoEnPliego,
+  consultaDesiertas,
   consultaRevision,
+  contratoDesierta,
+  MAX_DESIERTAS,
+  enlaceCorreo,
+  enlaceTelefono,
   plazoQueManda,
+  PESTANAS_OPORTUNIDADES,
   unirPaginas,
   filtrosIniciales,
   leerImporte,
   textoOpinion,
+  textoPieDesiertas,
   textoPieOportunidades,
+  tituloValoracion,
 } from './oportunidadesFormato.js';
 
 const PREFILTRO = {
@@ -40,6 +49,7 @@ test('should_start_the_visible_filters_from_the_prefilter', () => {
     excluir: ['obra'],
     tipos: ['2'],
     idiomas: ['eu'],
+    valoracion: [],
   });
   assert.deepEqual(filtrosIniciales(null).cpv, [], 'sin prefiltro, sin filtros');
 });
@@ -94,6 +104,13 @@ test('should_ask_for_another_page_of_the_same_query', () => {
   );
 });
 
+test('should_ask_for_all_the_rows_seen_in_one_request_up_to_the_most_the_server_gives', () => {
+  const consulta = 'pagina=1&limite=50&texto=ia';
+  assert.equal(conFilasVistas(consulta, 1), 'pagina=1&limite=50&texto=ia');
+  assert.equal(conFilasVistas(consulta, 3), 'pagina=1&limite=150&texto=ia');
+  assert.equal(new URLSearchParams(conFilasVistas(consulta, 21)).get('limite'), String(MAX_DESIERTAS));
+});
+
 test('should_join_pages_without_repeating_rows', () => {
   const p1 = { total: 3, cuentas: { a: 3 }, items: [{ id: 'p-1' }, { id: 'p-2' }] };
   const p2 = { total: 3, cuentas: { a: 3 }, items: [{ id: 'p-2' }, { id: 'p-3' }] };
@@ -142,4 +159,140 @@ test('should_say_where_the_text_appears_in_the_pliegos', () => {
     'En el PPT, pág. 2: «…uso de inteligencia artificial…»',
   );
   assert.equal(textoEnPliego({ clase: 'raro', pagina: null, texto: 'x' }), 'En un pliego: «x»');
+});
+
+test('should_send_what_scores_only_if_some_is_ticked_and_survive_old_session_filters', () => {
+  // Arrange
+  const manda = (filtros) => new URLSearchParams(consultaRevision({ filtros })).get('valoracion');
+  const deAntes = filtrosIniciales(null);
+  delete deAntes.valoracion;
+
+  // Assert
+  assert.equal(manda({ ...filtrosIniciales(null), valoracion: ['solo_precio'] }), 'solo_precio');
+  assert.equal(
+    manda({ ...filtrosIniciales(null), valoracion: ['solo_precio', 'sin_memoria'] }),
+    'solo_precio,sin_memoria',
+  );
+  assert.equal(manda(filtrosIniciales(null)), null, 'sin marcar, no filtra');
+  assert.equal(manda(deAntes), null, 'los filtros de una sesión anterior no la traen');
+});
+
+test('should_say_where_the_label_comes_from_and_that_a_memory_may_still_be_asked', () => {
+  const PUEDE = ' El pliego puede pedir una memoria aunque no la puntúe.';
+  assert.equal(tituloValoracion({ origen: 'placsp' }), `Según los criterios publicados en la PLACSP.${PUEDE}`);
+  assert.equal(tituloValoracion({ origen: 'ficha' }), `Según la ficha de Hermes, que ha leído el pliego.${PUEDE}`);
+});
+
+test('should_send_only_the_filters_that_make_sense_for_the_deserted_ones', () => {
+  // Arrange: con una opinión y «solo precio» marcadas, que en Desiertas no significan nada.
+  const filtros = {
+    ...filtrosIniciales(PREFILTRO),
+    opinion: ['interesa'],
+    valoracion: ['solo_precio'],
+    importe_max: 90000,
+    comunidades: ['ES70', 'ES30'],
+  };
+
+  // Act
+  const q = new URLSearchParams(consultaDesiertas({ texto: ' cabildo ', filtros, pagina: 2 }));
+  const sinNada = new URLSearchParams(consultaDesiertas({ filtros: filtrosIniciales(null) }));
+
+  // Assert
+  assert.deepEqual([...q.keys()].sort(), [
+    'comunidad',
+    'cpv',
+    'excluir',
+    'idiomas',
+    'importe_max',
+    'importe_min',
+    'limite',
+    'pagina',
+    'palabras',
+    'texto',
+    'tipos',
+  ]);
+  assert.equal(q.get('texto'), 'cabildo');
+  assert.equal(q.get('pagina'), '2');
+  assert.equal(q.get('limite'), '50');
+  assert.equal(q.get('cpv'), '72,80');
+  assert.equal(q.get('comunidad'), 'ES70,ES30');
+  assert.deepEqual([...sinNada.keys()], ['pagina', 'limite']);
+});
+
+test('should_send_the_same_filters_as_the_list_of_pending_ones', () => {
+  // Arrange
+  const filtros = { ...filtrosIniciales(PREFILTRO), comunidades: ['ES70'] };
+
+  // Act
+  const desiertas = new URLSearchParams(consultaDesiertas({ texto: 'ia', filtros }));
+  const revision = new URLSearchParams(
+    consultaRevision({ texto: 'ia', filtros: { ...filtros, opinion: ['interesa', 'revisar', 'descartar'] } }),
+  );
+
+  // Assert
+  for (const [k, v] of desiertas) assert.equal(revision.get(k), v, k);
+});
+
+test('should_have_the_deserted_tab_last_and_open_from_its_own_key', () => {
+  assert.deepEqual(PESTANAS_OPORTUNIDADES.at(-1), { key: 'desiertas', label: 'Desiertas' });
+});
+
+test('should_name_the_contract_and_lot_of_a_deserted_one', () => {
+  assert.equal(contratoDesierta({ titulo_corto: 'Formación FFI', lote: '' }), '«Formación FFI»');
+  assert.equal(contratoDesierta({ titulo_corto: 'Formación FFI', lote: '2' }), '«Formación FFI», lote 2');
+});
+
+test('should_build_the_phone_link_from_the_first_number_only', () => {
+  assert.equal(enlaceTelefono('000 000 000'), 'tel:000000000');
+  assert.equal(enlaceTelefono('(+34) 000-000-000'), 'tel:+34000000000');
+  assert.equal(enlaceTelefono('000 000 000 / 000 000 001'), 'tel:000000000', 'dos números no se juntan en uno');
+  assert.equal(enlaceTelefono('000 000 000 ext. 5'), 'tel:000000000');
+  for (const dos of ['000 000 000 - 000 000 001', '000 000 000-000 000 001', '000-000-000 - 000-000-001'])
+    assert.equal(enlaceTelefono(dos), 'tel:000000000', dos);
+  assert.equal(enlaceTelefono('(+34) 000 000 000 - 000 000 001'), 'tel:+34000000000');
+  assert.equal(enlaceTelefono('000-000-000'), 'tel:000000000', 'los guiones de un mismo número no lo cortan');
+  assert.equal(enlaceTelefono('+34 00-000-00-01'), 'tel:+34000000001');
+  assert.equal(enlaceTelefono('sin teléfono'), null);
+  assert.equal(enlaceTelefono(null), null);
+});
+
+test('should_build_the_mail_link_without_subject_or_extra_recipients', () => {
+  assert.equal(enlaceCorreo('contratacion@example.com'), 'mailto:contratacion@example.com');
+  assert.equal(enlaceCorreo('a@example.com?bcc=b@example.com'), null);
+  assert.equal(enlaceCorreo('a@example.com,b@example.com'), null);
+  assert.equal(enlaceCorreo('no es un correo'), null);
+  assert.equal(enlaceCorreo(null), null);
+});
+
+test('should_count_the_deserted_ones_in_the_footer', () => {
+  assert.equal(textoPieDesiertas(4, 4), '4 desiertas');
+  assert.equal(textoPieDesiertas(1, 1), '1 desierta');
+  assert.equal(textoPieDesiertas(50, 120), '50 de 120 desiertas');
+  assert.equal(textoPieDesiertas(1000, 1000), '1000 desiertas');
+  assert.equal(
+    textoPieDesiertas(1000, 1234),
+    '1000 de 1234 desiertas. Afina los filtros para ver el resto.',
+    'ya no se pueden pedir más',
+  );
+});
+
+test('should_send_only_the_nine_keys_of_the_brief_with_an_opinion_and_only_price_ticked', () => {
+  // Arrange
+  const filtros = { ...filtrosIniciales(PREFILTRO), opinion: ['interesa'], valoracion: ['solo_precio'] };
+
+  // Act
+  const q = new URLSearchParams(consultaDesiertas({ texto: 'cabildo', filtros }));
+
+  // Assert
+  assert.deepEqual([...q.keys()].sort(), [
+    'cpv',
+    'excluir',
+    'idiomas',
+    'importe_min',
+    'limite',
+    'pagina',
+    'palabras',
+    'texto',
+    'tipos',
+  ]);
 });

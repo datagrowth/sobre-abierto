@@ -83,7 +83,7 @@ convencen, completa el perfil y la nota antes de juzgar los resultados.
 - **Google Drive.** Sin Drive, la Biblioteca y las carpetas de cada licitación están en el disco del servidor y todo
   funciona igual. Con Drive se sincronizan con tu cuenta y hay copia diaria. Los pasos, en
   [Google Drive](../operar/drive.md).
-- **Correo.** Los avisos de plazos, resoluciones y el resumen semanal necesitan un SMTP
+- **Correo.** Los avisos de plazos, resoluciones y el resumen por correo necesitan un SMTP
   ([Correo, calendario y API de lectura](../operar/correo-calendario-api.md)).
 - **Personas.** Da de alta a tu equipo en **Ajustes › Usuarios y permisos**
   ([Usuarios y recuperación de acceso](../operar/usuarios-y-acceso.md)) y, en **Equipo**, a quienes vayas a proponer

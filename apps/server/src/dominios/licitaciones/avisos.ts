@@ -1,11 +1,12 @@
-// Avisos por email de Licitaciones: resumen semanal, plazo a 48 h, resolución de una presentada y búsquedas guardadas.
+// Avisos por email de Licitaciones: el resumen, el plazo a 48 h, la resolución de una presentada y las búsquedas
+// guardadas.
 import type { Db as DbNucleo } from '../../nucleo/db.js';
 import {
   anotarAviso,
   configResumen,
   enviarAviso,
   registrarAvisoPeriodico,
-  registrarResumenSemanal,
+  registrarResumen,
   yaEnviado,
   type SeccionResumen,
 } from '../../nucleo/avisos.js';
@@ -19,22 +20,26 @@ import { enHoraLocal, horaLocalEspana, instanteDeHoraEspana, type ZonaHoraria } 
 import { logger } from '../../nucleo/log.js';
 import { errorMessage } from '../../nucleo/result.js';
 import { busquedasDe, marcarAvisadas, nuevasDeBusqueda, type BusquedaGuardada } from './busquedasGuardadas.js';
+import { desiertasQuePasan } from './desiertas/lista.js';
 import { comprobacionesDe } from './oferta/comprobaciones.js';
 import type { Bloqueo } from './oferta/comprobacionesTipos.js';
 import { pendientesAprendizaje } from './oferta/aprendizajeVista.js';
 import { licitacionesEnPreparacion, textoPlazo } from './oferta/plazo.js';
+import { abiertaOSinPlazo, leerFiltros } from './prefiltro.js';
 import { FiltroRevision, listaRevision, type ItemRevision } from './revision.js';
-import type { Db } from './store.js';
+import { sqlConocida, type Db } from './store.js';
 import { tituloCorto } from './tituloCorto.js';
 import { responsablesDe } from './responsable.js';
 
 const log = logger('licitaciones');
 const DIA_MS = 86_400_000;
-// El resumen semanal lleva lo que cierra, las nuevas con mejor encaje, novedades y lecciones; el plazo a 48 h,
-// lo que impide presentar o el precio sin decidir. Ningún aviso lleva importes, costes ni datos de CV; de las
-// empresas, solo las que sigue la empresa y que no son personas.
+// El resumen lleva lo que cierra, las nuevas con mejor encaje, novedades y lecciones; el plazo a 48 h, lo que
+// impide presentar o el precio sin decidir. Ningún aviso lleva importes, costes ni datos de CV; de las empresas,
+// solo las que sigue la empresa y que no son personas.
 const HORAS_URGENTE = 48;
 const NUEVAS_EN_RESUMEN = 5;
+const SOLO_PRECIO_EN_RESUMEN = 10;
+const DESIERTAS_EN_RESUMEN = 10;
 const POR_BUSQUEDA = 10;
 
 const enlaceFicha = (id: string) => `#/licitacion/${id}`;
@@ -56,7 +61,7 @@ const filaDeItem =
       .join(' · '),
   });
 
-// ─── Resumen semanal ─────────────────────────────────────────────────────────
+// ─── Resumen ─────────────────────────────────────────────────────────────────
 
 function plazos(db: Db, ahoraMs: number): BloqueCorreo {
   const hasta = horaLocalEspana(ahoraMs + 7 * DIA_MS);
@@ -70,7 +75,7 @@ function plazos(db: Db, ahoraMs: number): BloqueCorreo {
   return {
     titulo: 'Cierran en los próximos 7 días',
     filas,
-    vacio: 'Ninguna oferta en preparación cierra esta semana.',
+    vacio: 'Ninguna oferta en preparación cierra en los próximos 7 días.',
   };
 }
 
@@ -92,7 +97,105 @@ function nuevas(db: Db, desdeMs: number, ahoraMs: number): BloqueCorreo {
   return {
     titulo,
     filas: r.items.map(filaDeItem(zonaEmpresa(db))),
-    vacio: 'Esta semana no ha entrado nada nuevo por revisar.',
+    vacio: 'No ha entrado nada nuevo por revisar desde el último resumen.',
+  };
+}
+
+// Las nuevas en las que solo puntúa el precio: las de la lista, desde que se supo que lo cumplen (que puede ser después
+// de entrar: una ficha o una versión de la PLACSP). El detalle nombra los lotes si solo lo cumplen algunos.
+function soloPrecio(db: Db, desdeMs: number, ahoraMs: number): BloqueCorreo {
+  const r = listaRevision(
+    db,
+    FiltroRevision.parse({
+      pestana: 'por_revisar',
+      valoracion: 'solo_precio',
+      limite: SOLO_PRECIO_EN_RESUMEN,
+      creada_desde: new Date(desdeMs).toISOString(),
+    }),
+    ahoraMs,
+  );
+  const fila = filaDeItem(zonaEmpresa(db));
+  const filas: FilaCorreo[] = r.items.map((x) => {
+    const lotes = x.valoracion?.marcas.find((m) => m.tipo === 'solo_precio' && m.lotes)?.texto;
+    const base = fila(x);
+    return lotes ? { ...base, detalle: [base.detalle, lotes].filter(Boolean).join(' · ') } : base;
+  });
+  if (r.total > r.items.length) filas.push({ texto: `y ${r.total - r.items.length} más`, enlace: '#/oportunidades' });
+  return {
+    titulo: r.total ? `Solo precio · ${r.total === 1 ? '1 nueva' : `${r.total} nuevas`}` : 'Solo precio',
+    filas,
+    vacio: 'Ninguna nueva en la que solo puntúe el precio desde el último resumen.',
+  };
+}
+
+const fechaCorta = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
+
+type Vuelve = { desierta: string[]; fila: FilaCorreo };
+
+// Lo que alguien seguía y ha vuelto a salir desde el último resumen (`encontrada_en`: cuándo se encontró esa licitación,
+// que no cambia con sus versiones ni con una recarga del histórico), si la nueva sigue abierta. Una fila por licitación
+// nueva aunque la encuentren dos desiertas (dos lotes), con la fecha de la desierta más reciente. Sin plazo publicado
+// vale, como en «Avisarme».
+function vuelvenASalir(db: Db, desdeMs: number, ahoraMs: number): Vuelve[] {
+  const hoy = horaLocalEspana(ahoraMs);
+  const filas = db
+    .prepare(
+      `SELECT s.licitacion_id, s.lote, s.desierta_en, s.encontrada_id AS id, l.titulo, l.estado, l.fecha_limite, l.borrada_en
+    FROM desiertas_seguidas s JOIN licitaciones l ON l.id = s.encontrada_id
+    WHERE s.encontrada_en >= ? ORDER BY s.encontrada_en DESC, s.licitacion_id, s.lote`,
+    )
+    .all(new Date(desdeMs).toISOString()) as {
+    licitacion_id: string;
+    lote: string;
+    desierta_en: string;
+    id: string;
+    titulo: string;
+    estado: string;
+    fecha_limite: string | null;
+    borrada_en: string | null;
+  }[];
+  const porNueva = new Map<string, Vuelve & { desierta_en: string }>();
+  for (const f of filas.filter((x) => abiertaOSinPlazo(x, hoy))) {
+    const antes = porNueva.get(f.id);
+    const desierta_en = antes && antes.desierta_en > f.desierta_en ? antes.desierta_en : f.desierta_en;
+    porNueva.set(f.id, {
+      desierta: [...(antes?.desierta ?? []), `${f.licitacion_id}|${f.lote}`],
+      desierta_en,
+      fila: {
+        texto: `Vuelve a salir: ${tituloCorto(f.titulo)}`,
+        detalle: [
+          `quedó desierta el ${fechaCorta(desierta_en)}`,
+          f.fecha_limite ? cierre(f.fecha_limite, zonaEmpresa(db)) : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        enlace: enlaceFicha(f.id),
+      },
+    });
+  }
+  return [...porNueva.values()];
+}
+
+// Primero lo que vuelve a salir y después las desiertas nuevas del sector (las que pasan los filtros de la empresa y se
+// han conocido desde el último resumen), sin repetir las que ya salen arriba.
+function desiertas(db: Db, desdeMs: number, ahoraMs: number): BloqueCorreo {
+  const vuelven = vuelvenASalir(db, desdeMs, ahoraMs);
+  const yaSalen = new Set(vuelven.flatMap((v) => v.desierta));
+  const delSector = desiertasQuePasan(db, leerFiltros(db), { ahoraMs, conocidaDesde: new Date(desdeMs).toISOString() })
+    .filter((x) => !yaSalen.has(x.id))
+    .map((x): FilaCorreo => ({
+      texto: x.lote ? `${x.titulo_corto} · lote ${x.lote}` : x.titulo_corto,
+      detalle: `${x.organo} · ${x.que_paso}`,
+      enlace: enlaceFicha(x.licitacion_id),
+    }));
+  const filas = [...vuelven.map((v) => v.fila), ...delSector];
+  const mostradas = filas.slice(0, DESIERTAS_EN_RESUMEN);
+  if (filas.length > mostradas.length)
+    mostradas.push({ texto: `y ${filas.length - mostradas.length} más`, enlace: '#/oportunidades/desiertas' });
+  return {
+    titulo: 'Desiertas',
+    filas: mostradas,
+    vacio: 'Ninguna desierta nueva de tu sector desde el último resumen.',
   };
 }
 
@@ -122,9 +225,9 @@ function novedades(db: Db, desdeMs: number): BloqueCorreo {
       .prepare(
         `SELECT a.adjudicatario_nif AS nif, MAX(a.adjudicatario_nombre) AS empresa, l.id, l.titulo FROM adjudicaciones a
       JOIN seguidos s ON s.tipo = 'competidor' AND s.nif = a.adjudicatario_nif JOIN licitaciones l ON l.id = a.licitacion_id
-    WHERE a.fecha_ref >= ? GROUP BY l.id, a.adjudicatario_nif ORDER BY a.fecha_ref`,
+    WHERE ${sqlConocida('a.vista_en', 'a.fecha_ref')} GROUP BY l.id, a.adjudicatario_nif ORDER BY a.fecha_ref`,
       )
-      .all(desde.slice(0, 10)) as { nif: string; empresa: string | null; id: string; titulo: string }[]
+      .all({ desde }) as { nif: string; empresa: string | null; id: string; titulo: string }[]
   )
     .filter((c) => esEmpresa(c.nif))
     .map((c) => ({
@@ -135,14 +238,14 @@ function novedades(db: Db, desdeMs: number): BloqueCorreo {
     db
       .prepare(
         `SELECT l.id, l.titulo, l.organo_nombre FROM licitaciones l JOIN seguidos s ON s.tipo = 'organismo' AND s.nif = l.organo_nif
-    WHERE l.publicada_en >= ? AND l.borrada_en IS NULL ORDER BY l.publicada_en`,
+    WHERE ${sqlConocida('l.publicada_vista_en', 'l.publicada_en')} AND l.borrada_en IS NULL ORDER BY l.publicada_en`,
       )
-      .all(desde.slice(0, 10)) as { id: string; titulo: string; organo_nombre: string }[]
+      .all({ desde }) as { id: string; titulo: string; organo_nombre: string }[]
   ).map((o) => ({ texto: `${o.organo_nombre} publicó: ${tituloCorto(o.titulo)}`, enlace: enlaceFicha(o.id) }));
   return {
-    titulo: 'Novedades de la semana',
+    titulo: 'Novedades',
     filas: [...resueltas, ...competidores, ...organismos],
-    vacio: 'Ni resoluciones ni novedades de lo que sigues esta semana.',
+    vacio: 'Ni resoluciones ni novedades de lo que sigues desde el último resumen.',
   };
 }
 
@@ -159,12 +262,28 @@ function lecciones(db: Db): BloqueCorreo {
   return { titulo: 'Lecciones por revisar', filas, vacio: 'Ninguna lección espera revisión.' };
 }
 
+// El error sin su mensaje, que puede citar lo que se estaba leyendo (el de JSON.parse lleva un trozo).
+const claseDeError = (err: unknown): string =>
+  err instanceof Error ? ((err as NodeJS.ErrnoException).code ?? err.name) : 'desconocido';
+
+// Cada sección va aparte: si una falla, el correo lo dice en su sitio y las demás salen igual.
+function seccion(clave: SeccionResumen['clave'], titulo: string, preparar: () => BloqueCorreo): SeccionResumen {
+  try {
+    return { clave, bloque: preparar() };
+  } catch (err) {
+    log.error('resumen sin una sección', { seccion: clave, error: claseDeError(err) });
+    return { clave, bloque: { titulo, filas: [], vacio: 'Esta sección no se ha podido preparar esta vez.' } };
+  }
+}
+
 function seccionesResumen(db: Db, desdeMs: number, ahoraMs: number): SeccionResumen[] {
   return [
-    { clave: 'plazos', bloque: plazos(db, ahoraMs) },
-    { clave: 'nuevas', bloque: nuevas(db, desdeMs, ahoraMs) },
-    { clave: 'novedades', bloque: novedades(db, desdeMs) },
-    { clave: 'lecciones', bloque: lecciones(db) },
+    seccion('plazos', 'Cierran en los próximos 7 días', () => plazos(db, ahoraMs)),
+    seccion('nuevas', 'Nuevas por revisar', () => nuevas(db, desdeMs, ahoraMs)),
+    seccion('solo_precio', 'Solo precio', () => soloPrecio(db, desdeMs, ahoraMs)),
+    seccion('desiertas', 'Desiertas', () => desiertas(db, desdeMs, ahoraMs)),
+    seccion('novedades', 'Novedades', () => novedades(db, desdeMs)),
+    seccion('lecciones', 'Lecciones por revisar', () => lecciones(db)),
   ];
 }
 
@@ -271,7 +390,7 @@ export async function avisarResolucion(
 
 // ─── Búsquedas guardadas ─────────────────────────────────────────────────────
 
-// Las búsquedas de una persona que tocan ahora: las diarias cada día y las semanales el día del
+// Las búsquedas de una persona que tocan ahora: las diarias cada día y las semanales el primer día marcado del
 // resumen, desde su hora. La clave es por persona y día (o semana).
 function deTurno(dbNucleo: DbNucleo, ahoraMs: number): { frecuencia: 'diaria' | 'semanal'; clave: string }[] {
   const cfg = configResumen(dbNucleo);
@@ -279,7 +398,7 @@ function deTurno(dbNucleo: DbNucleo, ahoraMs: number): { frecuencia: 'diaria' | 
   if (c.hora < cfg.hora) return [];
   return [
     { frecuencia: 'diaria', clave: c.fecha },
-    ...(c.dia === cfg.dia ? [{ frecuencia: 'semanal' as const, clave: c.semana }] : []),
+    ...(c.dia === cfg.dias[0] ? [{ frecuencia: 'semanal' as const, clave: c.semana }] : []),
   ];
 }
 
@@ -313,7 +432,7 @@ async function avisarBusquedasDe(
     plantilla: {
       asunto: `Hermes: ${total === 1 ? '1 nueva' : `${total} nuevas`} en tus búsquedas`,
       titulo: 'Nuevas en tus búsquedas guardadas',
-      intro: 'Han entrado en Oportunidades y cumplen lo que buscas.',
+      intro: 'Cumplen lo que buscas y son nuevas para esta búsqueda.',
       bloques: con.map((x) => ({
         titulo: `${x.b.nombre} · ${x.n.total === 1 ? '1 nueva' : `${x.n.total} nuevas`}`,
         filas: x.n.items.slice(0, POR_BUSQUEDA).map(filaDeItem(zonaEmpresa(dbNucleo))),
@@ -415,7 +534,7 @@ export function registrarAvisosLicitaciones(bases: () => { db: Db; dbNucleo: DbN
     const b = bases();
     return eventosCalendario(b.db, b.dbNucleo, usuarioId);
   });
-  registrarResumenSemanal('licitaciones', (desdeMs, ahoraMs) => seccionesResumen(bases().db, desdeMs, ahoraMs));
+  registrarResumen('licitaciones', (desdeMs, ahoraMs) => seccionesResumen(bases().db, desdeMs, ahoraMs));
   registrarAvisoPeriodico('licitaciones.plazos', (ms) => {
     const b = bases();
     return avisarPlazos(b.db, b.dbNucleo, ms);

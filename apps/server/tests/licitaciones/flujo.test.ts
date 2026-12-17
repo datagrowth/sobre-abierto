@@ -317,6 +317,37 @@ test('should_download_documents_without_overwriting_files_it_did_not_create', as
   assert.equal(n, 2);
 });
 
+test('should_leave_the_contact_of_the_body_out_of_the_datos_json_of_the_folder', async () => {
+  // Arrange: el órgano publica teléfono y correo, y la carpeta aún no tiene datos.json.
+  db.prepare(
+    `UPDATE licitaciones SET datos = json_set(datos, '$.organo.contacto',
+      json('{"telefono":"000 000 000","email":"contratacion@example.com"}')) WHERE id = 'p-20379303'`,
+  ).run();
+  const { organo } = JSON.parse(obtenerLicitacion(db, 'p-20379303')!.datos) as { organo: Record<string, unknown> };
+  const pliegos = detalle(db, 'p-20379303').data!.pliegos as { ruta: string }[];
+  const datos = path.join(conocimiento, path.dirname(pliegos[0]!.ruta), 'datos.json');
+  fs.rmSync(datos);
+  db.prepare("UPDATE pliegos SET estado = 'pendiente' WHERE licitacion_id = 'p-20379303'").run();
+  const fetchReal = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(Buffer.from('%PDF-1.4 pliego'), {
+      status: 200,
+      headers: { 'content-type': 'application/pdf' },
+    })) as typeof fetch;
+  // Act
+  try {
+    assert.equal(await descargarPendientes(db, conocimiento, 10), 2);
+  } finally {
+    globalThis.fetch = fetchReal;
+  }
+  // Assert: la carpeta está en Drive y la lee Hermes; lo demás del órgano sí va.
+  const escrito = fs.readFileSync(datos, 'utf8');
+  assert.doesNotMatch(escrito, /example\.com|000 000 000|contacto/);
+  const { contacto, ...resto } = organo;
+  assert.ok(contacto, 'en la base sí está');
+  assert.deepEqual((JSON.parse(escrito) as { organo: unknown }).organo, resto);
+});
+
 test('should_not_overwrite_a_datos_json_already_in_the_folder', async () => {
   const pliegos = detalle(db, 'p-20379303').data!.pliegos as { ruta: string }[];
   const datos = path.join(conocimiento, path.dirname(pliegos[0]!.ruta), 'datos.json');

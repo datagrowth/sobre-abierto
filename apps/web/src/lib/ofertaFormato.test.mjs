@@ -224,7 +224,9 @@ test('should_state_the_outline_step_from_queue_sheet_and_tender_files', () => {
   assert.equal(estadoGuion({ ...OFERTA, guion_desfasado: true }).clave, 'desfasado');
 });
 
-test('should_summarize_the_outline_in_one_line', () => {
+test('should_summarize_the_outline_in_one_line', (t) => {
+  // El año solo se muestra si no es el actual: el reloj se fija en el año del plazo del guion.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-01T10:00:00Z') });
   assert.equal(
     resumenGuion(GUION),
     '2 archivos electrónicos · memoria de 4 apartados (25 puntos, máx. 25 págs.) · 2 criterios automáticos · hasta mar 13 oct',
