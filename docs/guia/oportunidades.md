@@ -39,9 +39,10 @@ pliego no pida una memoria, solo que no la puntúa: lo recuerda la nota del filt
 ve de dónde sale.
 
 La etiqueta sale de la ficha de Hermes si la hay y, si no, de los criterios de la PLACSP, siempre que los puntos que
-publique lleguen a 99 (por los redondeos) o usen otra escala, como sobre 10. Si la PLACSP da criterios propios a algún
-lote, manda la PLACSP; si no los da, pero publica algún juicio de valor, no hay etiqueta aunque la ficha diga otra cosa.
-Las plataformas autonómicas no publican los criterios: allí la etiqueta sale cuando Hermes lee el pliego.
+publique lleguen a 99 (por los redondeos) o usen otra escala, como sobre 10; si no publica ninguno, basta con que todos
+los criterios sean de fórmula. Si la PLACSP da criterios propios a algún lote, manda la PLACSP; si no los da, pero
+publica algún juicio de valor, no hay etiqueta aunque la ficha diga otra cosa. Las plataformas autonómicas no publican
+los criterios: allí la etiqueta sale cuando Hermes lee el pliego.
 
 En una licitación con lotes cuentan los lotes en juego (los de interés o, sin ellos, los del prefiltro; si no hay
 ninguno, todos) y la etiqueta nombra los lotes solo cuando no vale para todo el contrato («Solo precio · lote 2»). Si

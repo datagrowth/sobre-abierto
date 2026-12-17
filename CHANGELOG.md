@@ -12,10 +12,11 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   «Solo precio» es que todo puntúa con fórmulas y todo es el precio; «Sin memoria técnica», que todo puntúa con
   fórmulas y algo no es el precio. No sale ninguna si algo depende de un juicio de valor o si no se conocen los
   criterios. Sale de la ficha de Hermes si la hay y, si no, de la PLACSP, siempre que los puntos que publique lleguen a
-  99 (por los redondeos) o usen otra escala, como sobre 10. Si la PLACSP da criterios propios a algún lote, manda la
-  PLACSP; si no los da, pero publica algún juicio de valor, no hay etiqueta aunque la ficha diga otra cosa. Con lotes,
-  cuentan los que están en juego, y si hay que presentarse a todos, solo sale si los cumplen todos. Las plataformas
-  autonómicas no publican los criterios: allí sale cuando Hermes lee el pliego.
+  99 (por los redondeos) o usen otra escala, como sobre 10; si no publica ninguno, basta con que todos los
+  criterios sean de fórmula. Si la PLACSP da criterios propios a algún lote, manda la PLACSP; si no los da, pero publica
+  algún juicio de valor, no hay etiqueta aunque la ficha diga otra cosa. Con lotes, cuentan los que están en juego, y si
+  hay que presentarse a todos, solo sale si los cumplen todos. Las plataformas autonómicas no publican los criterios:
+  allí sale cuando Hermes lee el pliego.
 - **Filtro «Qué puntúa»** en la lista de Oportunidades (**Solo precio** y **Sin memoria técnica**, que incluye las de
   solo precio). Se guarda con las búsquedas guardadas, y para una con este filtro una licitación es nueva desde que se
   conoce su etiqueta, aunque hubiera entrado antes.

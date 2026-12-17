@@ -27,8 +27,13 @@ const TOTALES_OTRA_ESCALA = [0, 1, 10];
 // Texto de un criterio que es el precio y nada más, ya sin tildes ni signos.
 const TEXTOS_PRECIO = ['precio', 'oferta economica'];
 const PRECIO_EN_FICHA = /\bprecio\b|(oferta|proposicion) economica/;
-// «Mejoras sin incremento de precio» o «formación no incluida en el precio» nombran el precio, pero son otra cosa.
-const PRECIO_NEGADO = /\b(sin|no)\b[^]*(\bprecio\b|(oferta|proposicion) economica)/;
+// Llevan «sin» o «no», pero no niegan el precio: lo del IVA y «criterio no sujeto a juicio de valor».
+const NEGACIONES_AJENAS = [
+  /\bsin (incluir (el )?)?iva\b/g,
+  /\biva no incluido\b/g,
+  /\bno incluido el iva\b/g,
+  /\bno (sujeto|evaluable)s?\b[^.;:]*?\bjuicios? de valor\b/g,
+];
 
 // Se leen con zod propio y sin exigir lo que guardó solo la versión nueva del mapper (subtipo, lote). Si algún criterio
 // no se entiende se descartan todos: con criterios a medias no se etiqueta.
@@ -70,9 +75,16 @@ function esPrecioPlacsp(c: CriterioPlacsp): boolean {
   return c.subtipo === SUBTIPO_PRECIO || TEXTOS_PRECIO.includes(sinSignos(c.descripcion));
 }
 
+/** «Mejoras sin incremento de precio» nombra el precio, pero es otra cosa: lleva «sin» o «no» antes de nombrarlo. */
+function niegaElPrecio(comparable: string): boolean {
+  const texto = NEGACIONES_AJENAS.reduce((t, frase) => t.replace(frase, ' '), comparable);
+  const [antesDelPrecio = ''] = texto.split(PRECIO_EN_FICHA, 1);
+  return /\b(sin|no)\b/.test(antesDelPrecio);
+}
+
 function esPrecioFicha(c: CriterioFicha): boolean {
   const textos = [c.descripcion, ...(c.subcriterios ?? []).map((s) => s.descripcion)];
-  return textos.map(textoComparable).every((t) => PRECIO_EN_FICHA.test(t) && !PRECIO_NEGADO.test(t));
+  return textos.map(textoComparable).every((t) => PRECIO_EN_FICHA.test(t) && !niegaElPrecio(t));
 }
 
 function etiquetaDe(todosPrecio: boolean): TipoValoracion {

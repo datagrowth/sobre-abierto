@@ -165,6 +165,18 @@ const CASOS: [string, FilaLotes, unknown[] | null, string | null][] = [
       ['Horas extra sin coste en la proposición económica', 'Sin memoria técnica'],
       ['Precio y plazo de entrega', 'Solo precio'],
       ['Precio sin IVA', 'Solo precio'],
+      ['Oferta económica (sin IVA): menor precio', 'Solo precio'],
+      ['Importe sin IVA de la oferta económica', 'Solo precio'],
+      ['Importe, sin incluir el IVA, de la oferta económica', 'Solo precio'],
+      ['Importe (IVA no incluido) de la oferta económica', 'Solo precio'],
+      ['Importe, no incluido el IVA, de la oferta económica', 'Solo precio'],
+      [
+        'Oferta económica por lote; hasta 40 puntos. Las ofertas anormalmente bajas no entran en el cálculo del precio medio',
+        'Solo precio',
+      ],
+      ['Criterio no sujeto a juicio de valor: precio', 'Solo precio'],
+      ['Criterios no evaluables mediante juicios de valor: precio', 'Solo precio'],
+      ['Mejoras sin IVA y sin incremento de precio', 'Sin memoria técnica'],
       ['Casino: precio de la entrada', 'Solo precio'],
     ] as const
   ).map(([texto, etiqueta]): (typeof CASOS)[number] => [texto, fila([]), [deFicha(texto)], `ficha: ${etiqueta}`]),
