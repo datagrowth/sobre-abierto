@@ -1,11 +1,19 @@
-// El resumen semanal por email: a quién llega, qué día y a qué hora (la de la empresa),
+// El resumen por correo: a quién llega, qué días y a qué hora (la de la empresa),
 // y qué lleva. Lo cambia un admin (el servidor lo niega a los demás, que lo ven en lectura), con
 // la vista previa y «Enviarme una prueba». Sin SMTP lo dice: se guarda, pero no sale ningún email.
 import { useEffect, useState } from 'react';
 import { ExternalLink, Mail, Save } from 'lucide-react';
 import useUsuario from '../../hooks/useUsuario';
 import { plataformaApi } from '../../lib/plataformaApi';
-import { alternarDestinatario, DIAS, nombreHora, opcionesHora, SECCIONES, textoResumen } from '../../lib/avisosFormato';
+import {
+  alternarDestinatario,
+  alternarDia,
+  DIAS,
+  nombreHora,
+  opcionesHora,
+  SECCIONES,
+  textoResumen,
+} from '../../lib/avisosFormato';
 import { esAdmin, NOMBRE_ROL } from '../../lib/usuarioActual';
 import { Aviso, Boton, Esqueleto, Selector, Tarjeta } from '../ui';
 
@@ -18,7 +26,7 @@ function useResumen() {
   return { datos, setDatos, aviso, setAviso };
 }
 
-function Casilla({ checked, onChange, children, disabled, testid }) {
+function Casilla({ checked, onChange, children, disabled, testid, describedby }) {
   return (
     <label className="inline-flex items-center gap-2 text-tabla text-tinta cursor-pointer">
       <input
@@ -27,6 +35,7 @@ function Casilla({ checked, onChange, children, disabled, testid }) {
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
         disabled={disabled}
+        aria-describedby={describedby}
         data-testid={testid}
       />
       {children}
@@ -38,6 +47,7 @@ function Formulario({ datos, onGuardado, setAviso }) {
   const [c, setC] = useState(datos.config);
   const [ocupado, setOcupado] = useState(null);
   const set = (k, v) => setC((x) => ({ ...x, [k]: v }));
+  const ultimoDia = c.dias.length === 1;
   const hacer = (que, fn, texto) => {
     setOcupado(que);
     fn()
@@ -52,16 +62,29 @@ function Formulario({ datos, onGuardado, setAviso }) {
   };
   return (
     <div className="grid gap-3">
+      <fieldset className="grid gap-1 border-0 p-0 m-0">
+        <legend className="text-leyenda font-bold text-tinta-2 mb-1 p-0">Qué días sale</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {DIAS.map((nombre, i) => (
+            <Casilla
+              key={nombre}
+              checked={c.dias.includes(i + 1)}
+              onChange={() => set('dias', alternarDia(c.dias, i + 1))}
+              describedby={ultimoDia && c.dias.includes(i + 1) ? 'resumen-ultimo-dia' : undefined}
+              testid={`dia-${i + 1}`}
+            >
+              {nombre}
+            </Casilla>
+          ))}
+        </div>
+        {ultimoDia && (
+          <small id="resumen-ultimo-dia" className="text-tinta-2">
+            Tiene que salir al menos un día: marca otro para poder quitar este.
+          </small>
+        )}
+      </fieldset>
       <div className="flex flex-wrap items-center gap-2 text-tabla text-tinta">
-        <span>Se envía el</span>
-        <Selector
-          aria-label="Día"
-          className="w-auto py-1"
-          opciones={DIAS.map((d, i) => ({ valor: i + 1, texto: d }))}
-          value={c.dia}
-          onChange={(e) => set('dia', Number(e.target.value))}
-        />
-        <span>a las</span>
+        <span>Sale a las</span>
         <Selector
           aria-label={`Hora (${nombreHora()})`}
           className="w-auto py-1"
@@ -135,14 +158,14 @@ function Formulario({ datos, onGuardado, setAviso }) {
   );
 }
 
-export default function ResumenSemanal() {
+export default function ResumenCorreo() {
   const yo = useUsuario();
   const { datos, setDatos, aviso, setAviso } = useResumen();
   return (
     <Tarjeta
-      titulo="Resumen semanal por email"
+      titulo="Resumen por email"
       subtitulo={datos ? textoResumen(datos.config) : undefined}
-      testid="resumen-semanal"
+      testid="resumen-correo"
     >
       {datos && !datos.smtp && (
         <div className="mb-3">
@@ -163,7 +186,7 @@ export default function ResumenSemanal() {
           <Formulario
             datos={datos}
             setAviso={setAviso}
-            onGuardado={(config) => config?.dia && setDatos({ ...datos, config })}
+            onGuardado={(config) => config?.dias && setDatos({ ...datos, config })}
           />
         ) : (
           <p className="m-0 text-tabla text-tinta-2">

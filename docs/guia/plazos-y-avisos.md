@@ -1,9 +1,9 @@
 # Plazos y avisos
 
-Cómo cuenta la web los plazos y cómo te los recuerda: por correo, con el resumen semanal y tus avisos, y en tu
+Cómo cuenta la web los plazos y cómo te los recuerda: por correo, con el resumen por correo y tus avisos, y en tu
 calendario.
 
-<!-- captura: resumen-semanal · La vista previa del resumen semanal en Ajustes › Avisos -->
+<!-- captura: resumen-semanal · La vista previa del resumen por correo en Ajustes › Avisos -->
 
 ## Plazos
 
@@ -17,15 +17,27 @@ Ajustes › Empresa).
 **Avisos por email** (Ajustes › Avisos). Salen por el SMTP del correo de la empresa, con la
 marca de la instalación, y ninguno lleva precios, costes ni datos de CV:
 
-- **Resumen semanal**: el día y la hora (en la zona de la empresa) que elige un admin (por defecto, lunes a las
-  8:00), a las personas que marca y con lo que elige: lo que cierra en los próximos 7 días, 5
-  nuevas por revisar (las que cierran antes o, con el encaje calibrado, las de más encaje), las novedades (resoluciones de nuestras presentadas, competidores que
-  seguimos que ganan algo, órganos que seguimos que publican) y las lecciones por revisar. Tiene
-  vista previa y «Enviarme una prueba». Los demás lo ven en lectura.
+- **Resumen por correo** («Hermes: tu resumen del dd/mm/aaaa»): un admin elige uno o varios días de la semana (por
+  defecto, el lunes) y la hora (en la zona de la empresa), las personas que lo reciben y las secciones que lleva.
+  Sale como mucho una vez al día. Cuenta lo ocurrido desde el último
+  resumen enviado, con 7 días como máximo: si uno falla o no sale, el siguiente lo recoge. Cada novedad cuenta desde
+  que la plataforma la conoce, no desde la fecha que le pone el órgano, así que lo que se publica tarde también sale.
+  Las secciones, en este orden:
+  - **Cierran en los próximos 7 días**: las ofertas en preparación, sea cual sea el periodo.
+  - **Las 5 nuevas** por revisar (las que cierran antes o, con el encaje calibrado, las de más encaje).
+  - **Solo precio · N nuevas**: las nuevas en las que solo puntúa el precio (ver
+    [Oportunidades](oportunidades.md)), hasta 10 y un «y N más» que abre Oportunidades. Si solo lo cumplen algunos
+    lotes, la fila los nombra.
+  - **Novedades**: resoluciones de nuestras presentadas, competidores que seguimos que ganan algo y órganos que
+    seguimos que publican.
+  - **Lecciones por revisar**.
+
+  Cada sección sin nada dice que no hay nada en lugar de desaparecer. Tiene vista previa y «Enviarme una prueba».
+  Los demás lo ven en lectura.
 - **Tus avisos**, que elige cada persona: plazo a menos de 48 h con algo que impide presentar o
   el precio sin decidir (dice qué falta, por categorías), el resultado de una presentada cuando lo
   publica la PLACSP (con el botón para subir el acta), las nuevas de sus búsquedas guardadas
-  (cada día o cada semana, según la búsqueda) y los documentos de la carpeta Empresa que van a
+  (cada día, o una vez por semana el primer día marcado del resumen, según la búsqueda) y los documentos de la carpeta Empresa que van a
   caducar (sin los CV) y las menciones en comentarios (todas las pendientes juntas en un email,
   al minuto, con quién te menciona y dónde, sin el texto).
 - Cada aviso sale una vez. Sin SMTP configurado no sale ninguno (Ajustes lo dice).

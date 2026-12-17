@@ -1,4 +1,4 @@
-// Ajustes en nueve pestañas: Avisos con el resumen semanal (sus recorridos, en usuarios-avisos.spec.js),
+// Ajustes en nueve pestañas: Avisos con el resumen por correo (sus recorridos, en usuarios-avisos.spec.js),
 // Fuentes y filtros reúne el estado de la ingesta, la auditoría de cobertura y el prefiltro, las
 // direcciones antiguas llevan a su pestaña actual; en Drive, el ensayo de la carpeta única no escribe.
 import { test, expect } from '@playwright/test';
@@ -25,7 +25,7 @@ test('should_show_the_nine_settings_tabs', async ({ page }) => {
     'Acerca de',
   ]);
   await page.getByRole('tab', { name: 'Avisos' }).click();
-  await expect(page.getByTestId('resumen-semanal')).toContainText('Los lunes a las 08:00 (hora de Canarias)');
+  await expect(page.getByTestId('resumen-correo')).toContainText('Los lunes a las 08:00 (hora de Canarias)');
   expect(
     page.__sinFixture.filter((r) => /avisos|busquedas/.test(r)),
     'Avisos tiene sus fixtures',

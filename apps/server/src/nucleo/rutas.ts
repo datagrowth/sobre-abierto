@@ -215,7 +215,7 @@ export function rutasPlataforma(): Router {
   r.post('/yo/menciones/leidas', (req, res) =>
     conPersona(req, res, (id) => responder(res, leerMenciones(nucleo().db, id, req.body ?? {}))),
   );
-  // El resumen semanal (Ajustes › Avisos): cualquiera lo ve; cambiarlo y probarlo, solo un admin (permisos.ts).
+  // El resumen por correo (Ajustes › Avisos): cualquiera lo ve; cambiarlo y probarlo, solo un admin (permisos.ts).
   r.get('/avisos/config', (_req, res) => {
     const { db, config } = nucleo();
     const usuarios = listarUsuarios(db)

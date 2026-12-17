@@ -988,11 +988,14 @@ export const COLA_EN_MARCHA = {
   ],
 };
 
-/** El resumen semanal de una semana normal, con la forma de la plantilla del servidor (correoPlantillas). */
+// Las nuevas de la revisión en las que solo puntúa el precio.
+const SOLO_PRECIO = REVISION.items.filter((x) => x.valoracion?.marcas.some((m) => m.tipo === 'solo_precio'));
+
+/** El resumen por correo de un día normal, con la forma de la plantilla del servidor (correoPlantillas). */
 export const PLANTILLA_RESUMEN = {
-  asunto: 'Hermes: tu semana (2027, semana 41)',
-  titulo: 'Qué hacer esta semana',
-  intro: 'Lo que cierra en los próximos días, lo nuevo que puede encajar y lo que ha pasado en la última semana.',
+  asunto: 'Hermes: tu resumen del 11/10/2027',
+  titulo: 'Qué hay de nuevo y qué cierra pronto',
+  intro: 'Lo que cierra en los próximos días, lo nuevo que puede encajar y lo que ha pasado desde el último resumen.',
   bloques: [
     {
       titulo: 'Cierran en los próximos 7 días',
@@ -1021,7 +1024,15 @@ export const PLANTILLA_RESUMEN = {
         })),
     },
     {
-      titulo: 'Novedades de la semana',
+      titulo: `Solo precio · ${SOLO_PRECIO.length === 1 ? '1 nueva' : `${SOLO_PRECIO.length} nuevas`}`,
+      filas: SOLO_PRECIO.map((x) => ({
+        texto: x.titulo_corto,
+        detalle: `cierra ${x.fecha_limite.slice(8, 10)} oct`,
+        enlace: `#/licitacion/${x.id}`,
+      })),
+    },
+    {
+      titulo: 'Novedades',
       filas: [
         {
           texto: 'Ganada: Formación en analítica de datos con hojas de cálculo',

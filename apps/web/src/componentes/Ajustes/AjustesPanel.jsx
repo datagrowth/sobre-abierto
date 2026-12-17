@@ -1,5 +1,5 @@
 // Ajustes en nueve pestañas: Empresa, Marca (nombre, colores y logo de la instalación),
-// Usuarios y permisos (las personas y sus roles), Avisos (el resumen semanal y los avisos de cada
+// Usuarios y permisos (las personas y sus roles), Avisos (el resumen por correo y los avisos de cada
 // persona), Fuentes y filtros (los filtros, el estado de la ingesta, la auditoría de cobertura y la
 // escala de los rankings de competencia), Drive (la conexión, las carpetas de Conocimiento, el ensayo
 // de la carpeta única y la carpeta de notas de la Biblioteca), Hermes (lo operativo), Integraciones

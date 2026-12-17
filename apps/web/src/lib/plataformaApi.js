@@ -20,7 +20,7 @@ export const plataformaApi = {
   // Lo que vence, lo pendiente de aprobar y lo nuevo desde `desde` (ISO; sin él, 24 h).
   // Lo que la plataforma hace sola y las tareas de cron de cada perfil de Hermes.
   programado: () => request('/api/plataforma/programado'),
-  // La vista previa del resumen semanal, para abrirla en otra pestaña.
+  // La vista previa del resumen por correo, para abrirla en otra pestaña.
   urlPreviaResumen: '/api/plataforma/avisos/resumen/previa',
   hoy: () => request('/api/plataforma/hoy'),
   // Ajustes › Hermes: trabajos por oferta, fallos de 7 días y lo que lleva horas en cola sin salir.
@@ -28,7 +28,7 @@ export const plataformaApi = {
   colaResumen: () => request('/api/plataforma/cola/resumen'),
   trabajosEstado: () => request('/api/plataforma/trabajos/estado'),
   cancelarTrabajo: (id) => request(`/api/plataforma/trabajos/${encodeURIComponent(id)}/cancelar`, { method: 'POST' }),
-  // El resumen semanal por email (Ajustes › Avisos): leerlo cualquiera; cambiarlo y probarlo, un admin.
+  // El resumen por correo (Ajustes › Avisos): leerlo cualquiera; cambiarlo y probarlo, un admin.
   avisosConfig: () => request('/api/plataforma/avisos/config'),
   guardarAvisosConfig: (config) => request('/api/plataforma/avisos/config', json('PUT', config)),
   probarResumen: () => request('/api/plataforma/avisos/resumen/prueba', { method: 'POST' }),

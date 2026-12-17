@@ -12,7 +12,7 @@ nada. Aquí va lo que se ajusta en la web; las variables del `.env` están en
 | Empresa | Nombre comercial, zona horaria y perfil (solvencia, certificaciones, trabajos hechos, personas, costes). La primera vez la guían los [Primeros pasos](primeros-pasos.md). | Administrador |
 | Marca | Nombre de la instalación, colores y logo (SVG, PNG o WebP de hasta 200 KB). Se aplican sin recargar y en los correos. | Administrador |
 | Usuarios y permisos | Personas, roles (`admin`, `editor`, `lector`; ver [Roles y permisos](../referencia/roles-y-permisos.md)) y contraseñas provisionales. | Administrador |
-| Avisos | Resumen semanal (día, hora, destinatarios, secciones). Cada persona elige sus avisos personales. Necesita SMTP. | Administrador |
+| Avisos | Resumen por correo (días, hora, destinatarios, secciones). Cada persona elige sus avisos personales. Necesita SMTP. | Administrador |
 | Fuentes y filtros | Qué se descarga de la PLACSP y qué entra en Oportunidades: CPV, importes, regiones y escala de los rankings. | Editor |
 | Drive | Conexión con tu cuenta de Google, carpeta raíz y estado de la sincronización. | Administrador |
 | Hermes | Estado de los perfiles, modelo de cada uno y cola de IA. | Administrador |
