@@ -19,7 +19,7 @@ const MAX_LOTES_ENUMERADOS = 5;
 // los demás no se afirma nada.
 const TIPO_FORMULA_PLACSP = 'OBJ';
 const SUBTIPO_PRECIO = '1';
-// Por debajo de este total, falta por publicar parte de los puntos. Los totales 0, 1 y 10 son otra escala.
+// Por debajo de este total de puntos publicados, falta algo por publicar. Los totales 0, 1 y 10 son otra escala.
 const TOTAL_MINIMO = 99;
 const TOTALES_OTRA_ESCALA = [0, 1, 10];
 // Texto de un criterio que es el precio y nada más, ya sin tildes ni signos.
@@ -77,10 +77,13 @@ function etiquetaDe(todosPrecio: boolean): TipoValoracion {
 
 function etiquetaPlacsp(criterios: CriterioPlacsp[]): TipoValoracion | null {
   if (!criterios.length || criterios.some((c) => c.tipo !== TIPO_FORMULA_PLACSP)) return null;
-  const pesos = criterios.map((c) => c.peso);
-  if (pesos.every((p) => p != null)) {
-    const total = Math.round(pesos.reduce((a, p) => a + p, 0) * 100) / 100;
-    if (total < TOTAL_MINIMO && !TOTALES_OTRA_ESCALA.includes(total)) return null;
+  // Lo que la PLACSP no publica puede ser una memoria: con puntos publicados que no llegan a 99 no se etiqueta. Un
+  // total de otra escala (0, 1 o 10) solo vale si están publicados todos los pesos.
+  const publicados = criterios.flatMap((c) => (c.peso == null ? [] : [c.peso]));
+  if (publicados.length) {
+    const total = Math.round(publicados.reduce((a, p) => a + p, 0) * 100) / 100;
+    const otraEscala = publicados.length === criterios.length && TOTALES_OTRA_ESCALA.includes(total);
+    if (total < TOTAL_MINIMO && !otraEscala) return null;
   }
   return etiquetaDe(criterios.every(esPrecioPlacsp));
 }
@@ -133,7 +136,7 @@ function valoracionPlacsp(f: FilaLotes, criterios: CriterioPlacsp[]): Valoracion
   const enJuego = idsDelAmbito(ambito);
   const cuentan = enJuego.length ? enJuego : ids;
   const marcas = TIPOS_VALORACION.flatMap((tipo) => {
-    const suyos = cuentan.filter((id) => etiquetas.get(id) === tipo);
+    const suyos = ids.filter((id) => cuentan.includes(id) && etiquetas.get(id) === tipo);
     return suyos.length ? [marca(tipo, suyos)] : [];
   });
   return conMarcas(marcas, 'placsp');

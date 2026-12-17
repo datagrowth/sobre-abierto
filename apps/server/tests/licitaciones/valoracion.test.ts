@@ -24,6 +24,10 @@ const fila = (criterios: unknown[], lotes: string[] = [], x: Partial<FilaLotes> 
   datos: JSON.stringify({ criterios, lotes: lotes.map((id) => ({ id })) }),
   ...x,
 });
+const sinPeso = c('OBJ', '2', 'Reducción del plazo', null);
+const intereses = (...ids: string[]) => ({
+  lotes_interes: JSON.stringify(ids.map((id) => ({ id, motivo: 'Encaja' }))),
+});
 const interes = (id: string) => ({ lotes_interes: JSON.stringify([{ id, motivo: 'Encaja' }]) });
 const deFicha = (descripcion: string, tipo = 'formula', sub: string[] = []) => ({
   descripcion,
@@ -63,6 +67,19 @@ const CASOS: [string, FilaLotes, unknown[] | null, string | null][] = [
     fila([{ tipo: 'OBJ', descripcion: 'Precio', peso: 100 }]),
     null,
     'placsp: Solo precio',
+  ],
+  // Pesos a medias: lo que falta por publicar puede ser una memoria
+  ['un peso sin publicar y 60 puntos', fila([precio(60), sinPeso]), null, null],
+  ['un peso sin publicar y otra escala', fila([precio(10), sinPeso]), null, null],
+  ['un peso sin publicar y 100 puntos', fila([precio(100), sinPeso]), null, 'placsp: Sin memoria técnica'],
+  ['el total, 98,99 no llega', fila([precio(98.99)]), null, null],
+  ['el total, 99 llega', fila([precio(99)]), null, 'placsp: Solo precio'],
+  ['pesos a medias en un lote', fila([precio(60, '1'), c('OBJ', '2', 'Plazo', null, '1')], ['1']), null, null],
+  [
+    'lotes de interés en otro orden',
+    fila([precio(100, '1'), precio(100, '2'), precio(80, '3'), plazo(20, '3')], TRES, intereses('3', '2', '1')),
+    null,
+    'placsp: Solo precio · lotes 1 y 2 + Sin memoria técnica · lote 3',
   ],
   // PLACSP, por lotes
   ['una marca por etiqueta', fila(MIXTO, TRES), null, 'placsp: Solo precio · lote 1 + Sin memoria técnica · lote 2'],
@@ -155,4 +172,24 @@ test('should_list_up_to_five_lots_in_the_text', () => {
   const lotes = ['1', '2', '3', '4', '5', '6'];
   const criterios = [...lotes.slice(0, 4).map((l) => precio(100, l)), memoria(100, '5'), memoria(100, '6')];
   assert.equal(resumen(valoracionDe(fila(criterios, lotes))), 'placsp: Solo precio · lotes 1, 2, 3 y 4');
+});
+
+test('should_list_the_lots_in_the_order_of_the_contract', () => {
+  const criterios = [precio(100, '1'), precio(100, '2'), precio(100, '3'), memoria(100, '4')];
+  const v = valoracionDe(fila(criterios, ['1', '2', '3', '4'], intereses('3', '1', '2')));
+  assert.deepEqual(v?.marcas[0]?.lotes, ['1', '2', '3']);
+  assert.equal(v?.marcas[0]?.texto, 'Solo precio · lotes 1, 2 y 3');
+});
+
+test('should_accept_both_types_at_once_when_filtering', () => {
+  const todas = [valoracionDe(fila([precio()])), valoracionDe(fila([precio(80), plazo(20)])), null];
+  const ambos: TipoValoracion[] = ['solo_precio', 'sin_memoria'];
+  assert.deepEqual(
+    todas.map((v) => cumpleValoracion(v, ambos)),
+    [true, true, false],
+  );
+  assert.deepEqual(
+    todas.map((v) => cumpleValoracion(v, [...ambos].reverse())),
+    [true, true, false],
+  );
 });
