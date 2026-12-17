@@ -355,7 +355,7 @@ test('should_deny_writes_by_default_and_keep_the_console_for_admins', () => {
   assert.equal(rolNecesario('POST', '/api/licitaciones/busquedas'), 'lector', 'cada uno guarda sus búsquedas');
 });
 
-test('should_let_only_an_admin_change_who_gets_the_weekly_summary', async () => {
+test('should_let_only_an_admin_change_who_gets_the_summary', async () => {
   const cambio = { destinatarios: [1], dias: [1], hora: 8, secciones: { plazos: true } };
   const editor = await entrar('editor@example.com');
   assert.equal((await pedir(editor, 'PUT', '/api/plataforma/avisos/config', cambio)).status, 403);

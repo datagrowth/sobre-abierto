@@ -1,7 +1,6 @@
 # Plazos y avisos
 
-Cómo cuenta la web los plazos y cómo te los recuerda: por correo, con el resumen por correo y tus avisos, y en tu
-calendario.
+Cómo cuenta la web los plazos y cómo te los recuerda: por correo, con el resumen y tus avisos, y en tu calendario.
 
 <!-- captura: resumen-semanal · La vista previa del resumen por correo en Ajustes › Avisos -->
 
@@ -19,9 +18,16 @@ marca de la instalación, y ninguno lleva precios, costes ni datos de CV:
 
 - **Resumen por correo** («Hermes: tu resumen del dd/mm/aaaa»): un admin elige uno o varios días de la semana (por
   defecto, el lunes) y la hora (en la zona de la empresa), las personas que lo reciben y las secciones que lleva.
-  Sale como mucho una vez al día. Cuenta lo ocurrido desde el último
-  resumen enviado, con 7 días como máximo: si uno falla o no sale, el siguiente lo recoge. Cada novedad cuenta desde
-  que la plataforma la conoce, no desde la fecha que le pone el órgano, así que lo que se publica tarde también sale.
+  Sale como mucho una vez al día.
+
+  Cuenta lo ocurrido desde el último resumen que le llegó al menos a una persona; si de ese hace 8 días o más, solo los
+  7 últimos. Si uno no sale o no le llega a nadie, el siguiente lo recoge hasta ese límite: con un único día marcado, lo
+  que contaba el que falló ya no sale. Si falla solo para alguien, a esa persona no se le repite.
+
+  Las novedades de lo que sigues (competidores y órganos) cuentan desde que la plataforma las conoce, no desde la fecha
+  que les pone el órgano, así que lo que se publica tarde también sale. Lo publicado oficialmente más de 60 días antes
+  del resumen anterior no sale.
+
   Las secciones, en este orden:
   - **Cierran en los próximos 7 días**: las ofertas en preparación, sea cual sea el periodo.
   - **Las 5 nuevas** por revisar (las que cierran antes o, con el encaje calibrado, las de más encaje).
@@ -37,9 +43,11 @@ marca de la instalación, y ninguno lleva precios, costes ni datos de CV:
 - **Tus avisos**, que elige cada persona: plazo a menos de 48 h con algo que impide presentar o
   el precio sin decidir (dice qué falta, por categorías), el resultado de una presentada cuando lo
   publica la PLACSP (con el botón para subir el acta), las nuevas de sus búsquedas guardadas
-  (cada día, o una vez por semana el primer día marcado del resumen, según la búsqueda) y los documentos de la carpeta Empresa que van a
-  caducar (sin los CV) y las menciones en comentarios (todas las pendientes juntas en un email,
-  al minuto, con quién te menciona y dónde, sin el texto).
+  (cada día, o una vez por semana el primer día marcado del resumen, según la búsqueda), los
+  documentos de la carpeta Empresa que van a caducar (sin los CV) y las menciones en comentarios
+  (todas las pendientes juntas en un email, al minuto, con quién te menciona y dónde, sin el texto).
+  Si el servidor está parado el primer día marcado, esa semana no sale la búsqueda semanal: lo suyo
+  llega con la de la semana siguiente.
 - Cada aviso sale una vez. Sin SMTP configurado no sale ninguno (Ajustes lo dice).
 
 ## Calendario

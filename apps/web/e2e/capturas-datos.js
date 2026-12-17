@@ -1027,7 +1027,7 @@ export const PLANTILLA_RESUMEN = {
       titulo: `Solo precio · ${SOLO_PRECIO.length === 1 ? '1 nueva' : `${SOLO_PRECIO.length} nuevas`}`,
       filas: SOLO_PRECIO.map((x) => ({
         texto: x.titulo_corto,
-        detalle: `cierra ${x.fecha_limite.slice(8, 10)} oct`,
+        detalle: `encaje ${x.encaje.valor} · cierra ${x.fecha_limite.slice(8, 10)} oct`,
         enlace: `#/licitacion/${x.id}`,
       })),
     },

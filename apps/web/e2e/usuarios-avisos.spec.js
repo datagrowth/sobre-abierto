@@ -10,7 +10,7 @@ const json = (route, status, body) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const TEMPORAL = /^[a-km-zA-HJ-NP-Z2-9]{4}(-[a-km-zA-HJ-NP-Z2-9]{4}){3}$/;
 
-test('should_not_show_user_management_to_an_editor_nor_let_them_change_the_weekly_summary', async ({ page }) => {
+test('should_not_show_user_management_to_an_editor_nor_let_them_change_the_summary', async ({ page }) => {
   // Arrange
   await servirFixture(page, 'casoE');
   await entrarComo(page, ELISA);
