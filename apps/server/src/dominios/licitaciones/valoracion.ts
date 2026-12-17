@@ -1,6 +1,6 @@
 // Etiquetas «Solo precio» y «Sin memoria técnica»: se calculan al leer, con los criterios de adjudicación de la
-// PLACSP o, si los hay, con los de la ficha. Ante la duda no hay etiqueta: decir «Solo precio» de un contrato en el que
-// puntúa una memoria es el peor fallo.
+// PLACSP o, si los hay, con los de la ficha, que no tapa un juicio de valor que publique la PLACSP. Ante la duda no hay
+// etiqueta: decir «Solo precio» de un contrato en el que puntúa una memoria es el peor fallo.
 import { z } from 'zod';
 import { idsDelAmbito, lotesDeFila, TODOS_LOS_LOTES, type FilaLotes } from './lotes.js';
 import type { Db } from './store.js';
@@ -19,6 +19,7 @@ const MAX_LOTES_ENUMERADOS = 5;
 // Código de subtipo del precio entre los criterios de tipo OBJ de la PLACSP. Es el único que está respaldado: de
 // los demás no se afirma nada.
 const TIPO_FORMULA_PLACSP = 'OBJ';
+const TIPO_JUICIO_PLACSP = 'SUBJ';
 const SUBTIPO_PRECIO = '1';
 // Por debajo de este total de puntos publicados, falta algo por publicar. Los totales 0, 1 y 10 son otra escala.
 const TOTAL_MINIMO = 99;
@@ -26,6 +27,8 @@ const TOTALES_OTRA_ESCALA = [0, 1, 10];
 // Texto de un criterio que es el precio y nada más, ya sin tildes ni signos.
 const TEXTOS_PRECIO = ['precio', 'oferta economica'];
 const PRECIO_EN_FICHA = /\bprecio\b|(oferta|proposicion) economica/;
+// «Mejoras sin incremento de precio» o «formación no incluida en el precio» nombran el precio, pero son otra cosa.
+const PRECIO_NEGADO = /\b(sin|no)\b[^]*(\bprecio\b|(oferta|proposicion) economica)/;
 
 // Se leen con zod propio y sin exigir lo que guardó solo la versión nueva del mapper (subtipo, lote). Si algún criterio
 // no se entiende se descartan todos: con criterios a medias no se etiqueta.
@@ -69,7 +72,7 @@ function esPrecioPlacsp(c: CriterioPlacsp): boolean {
 
 function esPrecioFicha(c: CriterioFicha): boolean {
   const textos = [c.descripcion, ...(c.subcriterios ?? []).map((s) => s.descripcion)];
-  return textos.every((t) => PRECIO_EN_FICHA.test(textoComparable(t)));
+  return textos.map(textoComparable).every((t) => PRECIO_EN_FICHA.test(t) && !PRECIO_NEGADO.test(t));
 }
 
 function etiquetaDe(todosPrecio: boolean): TipoValoracion {
@@ -120,6 +123,10 @@ function valoracionPlacsp(f: FilaLotes, criterios: CriterioPlacsp[]): Valoracion
     return conMarcas(etiqueta ? [marca(etiqueta, null)] : [], 'placsp');
   }
 
+  // Lo guardado antes de leer los criterios de cada lote no trae la clave «lote» (null es del contrato): puede haber una
+  // memoria en un lote que no consta.
+  if (criterios.some((c) => c.lote === undefined)) return null;
+
   // Los criterios de un lote son los del contrato más los suyos.
   const etiquetas = new Map(
     ids.map((id) => [id, etiquetaPlacsp([...delContrato, ...criterios.filter((c) => c.lote === id)])] as const),
@@ -153,7 +160,8 @@ export function valoracionDe(f: FilaLotes, criteriosFicha?: string | null): Valo
   const ficha = CriteriosFicha.parse(leerJson(criteriosFicha));
   // La ficha vale para todo el contrato: si la PLACSP distingue por lotes, manda la PLACSP.
   if (ficha.length && !placsp.some((c) => c.lote != null)) {
-    const etiqueta = etiquetaFicha(ficha);
+    // La PLACSP puede rectificar después de la ficha y publicar una memoria: hasta que se regenere, sin etiqueta.
+    const etiqueta = placsp.some((c) => c.tipo === TIPO_JUICIO_PLACSP) ? null : etiquetaFicha(ficha);
     return conMarcas(etiqueta ? [marca(etiqueta, null)] : [], 'ficha');
   }
   return valoracionPlacsp(f, placsp);
@@ -171,11 +179,26 @@ function tiposPlacsp(f: FilaLotes): TipoValoracion[] {
   return TIPOS_VALORACION.filter((tipo) => cumpleValoracion(valoracion, [tipo]));
 }
 
+type FichaLeida = { criterios: string | null; regla: string | null; creada_en: string };
+// De la más nueva a la más antigua: la primera es la vigente (la de id mayor).
+const SQL_FICHAS = `SELECT json_extract(datos, '$.criterios') AS criterios, json_extract(datos, '$.presentacion_lotes.regla') AS regla, creada_en
+  FROM fichas WHERE licitacion_id = ? AND estado = 'aprobada' ORDER BY id DESC`;
+
+/** Cuándo llegó la primera ficha que da la etiqueta con lo que publica esa versión de la PLACSP; null si ninguna. */
+function primeraFicha(f: FilaLotes, fichas: FichaLeida[], tipo: TipoValoracion): string | null {
+  const laDa = ({ criterios, regla }: FichaLeida): boolean => {
+    const v = valoracionDe({ ...f, regla_ficha: regla }, criterios);
+    return v?.origen === 'ficha' && cumpleValoracion(v, [tipo]);
+  };
+  return fichas.find(laDa)?.creada_en ?? null;
+}
+
 /**
- * Apunta en la oportunidad desde cuándo cumple cada filtro de «Qué puntúa» con lo que dice la PLACSP, para que sus
- * búsquedas guardadas la cuenten como nueva desde entonces. Se llama antes de guardar lo que cambia: otra versión de la
- * PLACSP u otros lotes de interés. Si deja de cumplir uno que se sabía al entrar en la lista, guarda la entrada: que lo
- * recupere después no la hace nueva otra vez.
+ * Apunta en la oportunidad desde cuándo cumple cada filtro de «Qué puntúa», para que sus búsquedas guardadas la cuenten
+ * como nueva desde entonces. Se llama antes de guardar lo que cambia: otra versión de la PLACSP u otros lotes de interés.
+ * - Si la PLACSP deja de dar una etiqueta que se sabía al entrar en la lista, la entrada: que vuelva no la hace nueva.
+ * - Si ya la daba una ficha, la fecha de esa ficha, porque la versión que llega puede taparla con una memoria.
+ * - Si nadie la daba y con el cambio la da la PLACSP, o deja de tapar a una ficha, ahora.
  * Una candidata aún no ha entrado, y lo que pase antes no cuenta. Casi nada del histórico tiene oportunidad: sin ella,
  * solo cuesta una búsqueda por clave.
  */
@@ -188,22 +211,22 @@ export function anotarValoracion(db: Db, id: string, cambio: Partial<FilaLotes>)
     .get(id) as (Pick<FilaLotes, 'lotes_interes' | 'lotes_prefiltro'> & { entrada: string }) | undefined;
   if (!oportunidad) return;
   const { entrada, ...enJuego } = oportunidad;
-  // La regla de presentación que confirmó la ficha vigente decide qué lotes cuentan cuando la PLACSP no la publica.
   const licitacion = db
     .prepare(
-      `SELECT datos, presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion,
-        (SELECT json_extract(fi.datos, '$.presentacion_lotes.regla') FROM fichas fi
-          WHERE fi.licitacion_id = l.id AND fi.estado = 'aprobada' ORDER BY fi.id DESC LIMIT 1) AS regla_ficha
-      FROM licitaciones l WHERE l.id = ?`,
+      'SELECT datos, presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion FROM licitaciones WHERE id = ?',
     )
     .get(id) as FilaLotes;
-  const actual = { ...licitacion, ...enJuego };
+  const fichas = (db.prepare(SQL_FICHAS).all(id) as FichaLeida[]).reverse();
+  // La regla de presentación que confirmó la ficha vigente decide qué lotes cuentan cuando la PLACSP no la publica.
+  const actual = { ...licitacion, ...enJuego, regla_ficha: fichas.at(-1)?.regla ?? null };
+  const nueva = { ...actual, ...cambio };
   const antes = tiposPlacsp(actual);
-  const despues = tiposPlacsp({ ...actual, ...cambio });
+  const despues = tiposPlacsp(nueva);
   const ahora = new Date().toISOString();
   const [soloPrecio, sinMemoria] = (['solo_precio', 'sin_memoria'] as const).map((tipo) => {
-    if (antes.includes(tipo) === despues.includes(tipo)) return null;
-    return despues.includes(tipo) ? ahora : entrada;
+    if (antes.includes(tipo)) return despues.includes(tipo) ? null : entrada;
+    const laDa = despues.includes(tipo) || primeraFicha(nueva, fichas, tipo) !== null;
+    return primeraFicha(actual, fichas, tipo) ?? (laDa ? ahora : null);
   });
   if (!soloPrecio && !sinMemoria) return;
   db.prepare(
@@ -217,21 +240,18 @@ type FechasPlacsp = Record<`${TipoValoracion}_en`, string | null>;
 type FilaValorable = FilaLotes & FechasPlacsp & { id: string; creada_en: string | null };
 /** valoracion: la vigente. desde: cuándo se supo que cumple el filtro; null si la vigente no lo cumple. */
 type ValoracionLeida = { valoracion: Valoracion | null; desde: string | null };
-type FichaLeida = { criterios: string | null; regla: string | null; creada_en: string };
 
 /**
  * El primer momento, desde la entrada en la lista, en que la valoración que valía entonces cumplía el tipo. Manda la
- * última ficha que ya había, y lo que publica hoy la PLACSP solo se conoce desde la fecha de su columna (null: desde
- * siempre); antes, la ficha va sola. fichas: de la más antigua a la más nueva.
- * Excepción: lo que publicaba antes la PLACSP no se guarda, y si entonces mandaba por sus lotes, la ficha cuenta igual.
+ * última ficha que ya había, con lo que publica hoy la PLACSP. Antes de la fecha de su columna no la cumplía nadie
+ * (null: lo que publica la PLACSP vale desde siempre). fichas: de la más antigua a la más nueva.
  */
 function cumpleDesde(f: FilaValorable, entrada: string, fichas: FichaLeida[], tipo: TipoValoracion): string {
   const publicada = f[`${tipo}_en`];
   const cumplia = (momento: string): boolean => {
+    if (publicada !== null && momento < publicada) return false;
     const ficha = fichas.filter((x) => x.creada_en <= momento).at(-1);
-    const conocida = publicada === null || momento >= publicada;
-    const datos = conocida ? { ...f, regla_ficha: ficha?.regla ?? null } : { datos: '{}' };
-    return cumpleValoracion(valoracionDe(datos, ficha?.criterios), [tipo]);
+    return cumpleValoracion(valoracionDe({ ...f, regla_ficha: ficha?.regla ?? null }, ficha?.criterios), [tipo]);
   };
   const primero = [publicada ?? entrada, ...fichas.map((x) => x.creada_en)].sort().find(cumplia);
   return primero && primero > entrada ? primero : entrada;
@@ -246,10 +266,7 @@ export function lectorValoracion(
   db: Db,
   filtro: readonly TipoValoracion[] = [],
 ): (f: FilaValorable) => ValoracionLeida {
-  const fichas = db.prepare(
-    `SELECT json_extract(datos, '$.criterios') AS criterios, json_extract(datos, '$.presentacion_lotes.regla') AS regla, creada_en
-    FROM fichas WHERE licitacion_id = ? AND estado = 'aprobada' ORDER BY id DESC`,
-  );
+  const fichas = db.prepare(SQL_FICHAS);
   return (f) => {
     const vigente = fichas.get(f.id) as FichaLeida | undefined;
     const valoracion = valoracionDe({ ...f, regla_ficha: vigente?.regla ?? null }, vigente?.criterios);

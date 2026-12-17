@@ -24,6 +24,8 @@ const fila = (criterios: unknown[], lotes: string[] = [], x: Partial<FilaLotes> 
   datos: JSON.stringify({ criterios, lotes: lotes.map((id) => ({ id })) }),
   ...x,
 });
+// Como lo guardaba el lector anterior: sin la clave «lote».
+const deAntes = { tipo: 'OBJ', descripcion: 'Precio', peso: 100 };
 const sinPeso = c('OBJ', '2', 'Reducción del plazo', null);
 const intereses = (...ids: string[]) => ({
   lotes_interes: JSON.stringify(ids.map((id) => ({ id, motivo: 'Encaja' }))),
@@ -143,11 +145,49 @@ const CASOS: [string, FilaLotes, unknown[] | null, string | null][] = [
     [deFicha('Memoria', 'juicio_valor')],
     'placsp: Solo precio · lote 1',
   ],
+  // La ficha no tapa un juicio de valor que publica la PLACSP
+  ['la PLACSP publica una memoria', fila([precio(60), memoria(40)]), [deFicha('Precio')], null],
+  ['la PLACSP publica una memoria sin peso', fila([c('SUBJ', null, 'Memoria', null)]), [deFicha('Precio')], null],
+  ['la PLACSP no llega a 99 puntos', fila([precio(60)]), [deFicha('Precio')], 'ficha: Solo precio'],
+  ['un criterio de la PLACSP sin tipo', fila([c(null, null, 'Otros', 40)]), [deFicha('Precio')], 'ficha: Solo precio'],
+  // Guardado por el lector anterior, que no decía si un criterio era de un lote
+  ['con lotes y sin la clave del lote', fila([deAntes], ['1', '2']), null, null],
+  ['con lotes y la clave en unos sí y en otros no', fila([precio(100, '1'), deAntes], ['1']), null, null],
+  ['con lotes y del contrato', fila([precio()], ['1', '2']), null, 'placsp: Solo precio'],
+  ['sin lotes y sin la clave del lote', fila([deAntes]), null, 'placsp: Solo precio'],
+  ['sin la clave del lote, con ficha', fila([deAntes], ['1', '2']), [deFicha('Precio')], 'ficha: Solo precio'],
+  // Precio negado en la ficha
+  ...(
+    [
+      ['Mejoras sin incremento de precio', 'Sin memoria técnica'],
+      ['Formación no incluida en el precio', 'Sin memoria técnica'],
+      ['Mejoras no valoradas en la oferta económica', 'Sin memoria técnica'],
+      ['Horas extra sin coste en la proposición económica', 'Sin memoria técnica'],
+      ['Precio y plazo de entrega', 'Solo precio'],
+      ['Precio sin IVA', 'Solo precio'],
+      ['Casino: precio de la entrada', 'Solo precio'],
+    ] as const
+  ).map(([texto, etiqueta]): (typeof CASOS)[number] => [texto, fila([]), [deFicha(texto)], `ficha: ${etiqueta}`]),
+  [
+    'un subcriterio con el precio negado',
+    fila([]),
+    [deFicha('Precio', 'formula', ['Precio hora', 'Mejoras sin incremento de precio'])],
+    'ficha: Sin memoria técnica',
+  ],
 ];
 for (const [caso, f, ficha, esperado] of CASOS)
   test(`should_label_by_what_scores: ${caso}`, () => {
     assert.equal(resumen(valoracionDe(f, ficha && JSON.stringify(ficha))), esperado);
   });
+
+test('should_drop_the_label_of_the_ficha_while_the_placsp_publishes_a_memoria', () => {
+  const ficha = JSON.stringify([deFicha('Precio')]);
+  const versiones = [[precio()], [precio(60), memoria(40)], [precio()]];
+  assert.deepEqual(
+    versiones.map((criterios) => resumen(valoracionDe(fila(criterios), ficha))),
+    ['ficha: Solo precio', null, 'ficha: Solo precio'],
+  );
+});
 
 test('should_include_price_only_when_filtering_by_no_memoria', () => {
   const todas = [valoracionDe(fila([precio()])), valoracionDe(fila([precio(80), plazo(20)])), null];

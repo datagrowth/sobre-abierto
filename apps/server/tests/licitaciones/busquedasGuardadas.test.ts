@@ -391,3 +391,56 @@ test('should_compare_with_the_lots_rule_that_the_ficha_confirmed', (t) => {
   assert.equal(avisa('p-80033', '07:00'), true);
   assert.equal(avisa('p-80033', '09:00'), false);
 });
+
+test('should_not_tell_again_when_the_memoria_that_hid_the_label_of_the_ficha_goes_away', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  // La etiqueta la da la ficha de las 2:00; en la segunda, la PLACSP también la daba al entrar.
+  for (const [id, alEntrar] of [
+    ['p-80034', []],
+    ['p-80035', [PRECIO]],
+  ] as const) {
+    version(t, id, { hora: '00:30', criterios: [...alEntrar] });
+    entra(id);
+    ficha(id, '2026-10-23T02:00:00.000Z', 'formula');
+    assert.equal(avisa(id, '00:00'), true);
+
+    version(t, id, { hora: '05:00', criterios: CON_MEMORIA });
+    assert.equal(avisa(id, '00:00'), false, 'puntúa una memoria, diga lo que diga la ficha');
+
+    version(t, id, { hora: '08:00', criterios: [PRECIO] });
+    assert.equal(avisa(id, '07:00'), false, 'ya se avisó antes de la memoria');
+    assert.equal(avisa(id, '00:00'), true);
+  }
+  assert.equal(avisa('p-80034', '01:30'), true, 'cuenta desde la ficha');
+});
+
+test('should_not_tell_again_when_another_ficha_came_while_the_memoria_was_published', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  version(t, 'p-80036', { hora: '00:30', criterios: [] });
+  entra('p-80036');
+  ficha('p-80036', '2026-10-23T02:00:00.000Z', 'formula');
+  version(t, 'p-80036', { hora: '05:00', criterios: CON_MEMORIA });
+  ficha('p-80036', '2026-10-23T06:00:00.000Z', 'juicio_valor');
+  version(t, 'p-80036', { hora: '08:00', criterios: [PRECIO] });
+  ficha('p-80036', '2026-10-23T09:00:00.000Z', 'formula');
+  assert.equal(avisa('p-80036', '08:30'), false, 'ya se avisó a las 2:00');
+  assert.equal(avisa('p-80036', '01:30'), true);
+});
+
+test('should_tell_when_the_memoria_that_hid_the_label_from_the_start_goes_away', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  // Al quitar la memoria, la PLACSP da la etiqueta o deja de publicar los criterios y la da la ficha.
+  for (const [id, despues] of [
+    ['p-80037', [PRECIO]],
+    ['p-80038', []],
+  ] as const) {
+    version(t, id, { hora: '00:30', criterios: CON_MEMORIA });
+    entra(id);
+    ficha(id, '2026-10-23T02:00:00.000Z', 'formula');
+    assert.equal(avisa(id, '00:00'), false, 'la PLACSP publica una memoria');
+
+    version(t, id, { hora: '08:00', criterios: [...despues] });
+    assert.equal(avisa(id, '07:00'), true, 'la ficha es de las 2:00, pero la etiqueta no salió hasta las 8:00');
+    assert.equal(avisa(id, '09:00'), false);
+  }
+});

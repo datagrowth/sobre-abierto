@@ -28,15 +28,14 @@ const LOTES_SINTETICOS = Array.from({ length: LOTES }, (_, i) => ({
   importe: 10_000,
 }));
 
-// Un tercio es solo precio desde que sale; en otro lo aclara la ficha (hay que recorrer su historia entera), y en el
-// tercero hay memoria técnica.
-const criteriosPlacsp = (i: number): object[] =>
-  i % 3 === 0
-    ? [{ tipo: 'OBJ', subtipo: '1', descripcion: 'Precio', peso: 100 }]
-    : [
-        { tipo: 'OBJ', subtipo: '1', descripcion: 'Precio', peso: 60 },
-        { tipo: 'SUBJ', subtipo: '99', descripcion: 'Otros aspectos', peso: 40 },
-      ];
+// Un tercio es solo precio desde que sale; en otro faltan puntos por publicar y lo aclara la ficha (hay que recorrer su
+// historia entera), y en el tercero hay memoria técnica.
+const PRECIO_60 = { tipo: 'OBJ', subtipo: '1', descripcion: 'Precio', peso: 60, lote: null };
+const CRITERIOS_PLACSP: object[][] = [
+  [{ ...PRECIO_60, peso: 100 }],
+  [PRECIO_60],
+  [PRECIO_60, { tipo: 'SUBJ', subtipo: '99', descripcion: 'Otros aspectos', peso: 40, lote: null }],
+];
 
 // La ficha pesa unos 15 KB, como las de los casos de las comprobaciones: los requisitos con su cita son casi todo.
 const REQUISITOS = Array.from({ length: 20 }, (_, i) => ({
@@ -91,7 +90,7 @@ before(() => {
         lotes: LOTES_SINTETICOS,
       });
       guardarLicitacion(db, l);
-      ponerCriterios.run(JSON.stringify(criteriosPlacsp(i)), 'x'.repeat(1500), l.id);
+      ponerCriterios.run(JSON.stringify(CRITERIOS_PLACSP[i % 3]), 'x'.repeat(1500), l.id);
       oportunidad.run(l.id, JSON.stringify([{ id: '1', motivo: 'Encaja' }]));
       // Dos por licitación: la primera y la que Hermes regenera, una de cada cuatro ya después de DESDE.
       for (const ts of ['2026-10-02T10:00:00.000Z', `2026-10-${i % 4 ? '10' : '21'}T10:00:00.000Z`])

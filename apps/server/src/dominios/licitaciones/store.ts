@@ -288,9 +288,10 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // titulo_palabras: las palabras del objeto ya normalizadas (antecedentes/texto.ts).
 // oportunidades.error_proceso / error_detalle: por qué el proceso automático no la saca adelante
 // (errores.ts, pestaña «Errores»); se recalcula en cada vuelta.
-// oportunidades.solo_precio_en y sin_memoria_en: desde cuándo dice la PLACSP que cumple ese filtro de «Qué puntúa»
-// (valoracion.ts): la hora de la versión o de la elección de lotes que lo hizo cumplir o, si se sabía al entrar y otra lo
-// quitó, la de la entrada. Null si se sabía al entrar o si la PLACSP no lo ha dicho. Una vez puestas no cambian.
+// oportunidades.solo_precio_en y sin_memoria_en: desde cuándo cumple ese filtro de «Qué puntúa» (valoracion.ts): la hora
+// de la versión de la PLACSP o de la elección de lotes que lo hizo cumplir; si ya lo daba una ficha, la de la ficha; y si
+// se sabía al entrar y otra versión lo quitó, la de la entrada. Null si se sabía al entrar, si aún no lo da nadie o si
+// solo lo ha dado una ficha desde la última versión. Una vez puestas no cambian.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
   oportunidades: {

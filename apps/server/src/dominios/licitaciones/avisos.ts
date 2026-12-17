@@ -313,7 +313,7 @@ async function avisarBusquedasDe(
     plantilla: {
       asunto: `Hermes: ${total === 1 ? '1 nueva' : `${total} nuevas`} en tus búsquedas`,
       titulo: 'Nuevas en tus búsquedas guardadas',
-      intro: 'Han entrado en Oportunidades y cumplen lo que buscas.',
+      intro: 'Cumplen lo que buscas y son nuevas para esta búsqueda.',
       bloques: con.map((x) => ({
         titulo: `${x.b.nombre} · ${x.n.total === 1 ? '1 nueva' : `${x.n.total} nuevas`}`,
         filas: x.n.items.slice(0, POR_BUSQUEDA).map(filaDeItem(zonaEmpresa(dbNucleo))),
