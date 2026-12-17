@@ -259,6 +259,33 @@ test('should_drop_a_malformed_contact_without_rejecting_the_tender', () => {
   );
 });
 
+test('should_keep_from_the_phone_only_what_belongs_to_a_phone', () => {
+  const telefono = (publicado: string) =>
+    conContacto(`<cbc:Telephone>${publicado}</cbc:Telephone>`).organo.contacto?.telefono;
+  for (const igual of [
+    '000 000 000',
+    '(+34) 000-000-000',
+    '000 000 000 / 000 000 001',
+    '000 000 000 ext. 5',
+    '000 000 000 ext. 5 / 000 000 001',
+    '000.000.000',
+  ])
+    assert.equal(telefono(igual), igual);
+  for (const [publicado, guardado] of [
+    ['Persona A 000 000 000', '000 000 000'],
+    ['000 000 000 (Persona A)', '000 000 000'],
+    ['000 000 000 - Persona A', '000 000 000'],
+    ['(Persona A: 000 000 000)', '000 000 000'],
+    ['Telf. 000 000 000', '000 000 000'],
+    ['Persona A 000 000 000, Persona B 000 000 001', '000 000 000 / 000 000 001'],
+    ['Persona A 000 000 000 Extensión 5', '000 000 000 ext. 5'],
+    ['000 000 000, ext 5', '000 000 000 ext. 5'],
+    [`Persona A, ${'del servicio de contratación '.repeat(3)}000 000 000`, '000 000 000'],
+  ] as const)
+    assert.equal(telefono(publicado), guardado, publicado);
+  assert.equal(telefono('Persona A'), undefined, 'sin dígitos no hay teléfono');
+});
+
 test('should_leave_the_contact_out_when_the_entry_has_none', () => {
   assert.equal(mapear('perfiles-pagina1.atom', 'p-20571214').organo.contacto, undefined);
   assert.equal(mapear('agregadas.atom', 'a-20508788').organo.contacto, undefined, 'las agregadas no lo traen');

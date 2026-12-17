@@ -195,15 +195,30 @@ function cpvsDe(proyecto: Nodo): string[] {
 // Sin parámetros ni varios destinatarios: el correo acaba en un enlace mailto y no debe poder añadir nada.
 const CORREO = /^[\w.+'-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 const TELEFONO_MAX = 40;
+// Del campo, que es libre, solo se mira el principio.
+const TELEFONO_LEIDO = 300;
+// Un número (o varios con sus separadores) y su extensión.
+const NUMERO = /(?:[+(] ?){0,2}\d[\d\s().+/-]*(?:,?\s*ext(?:ensi[oó]n|\.)?\s*\d+)?/gi;
+
+// El campo puede llevar también el nombre de una persona: se queda solo lo que es de un teléfono, y si había texto
+// entre dos números, una barra en su lugar. Sin dígitos, null.
+function telefonoDe(publicado: string | null): string | null {
+  const numeros = (publicado ?? '').slice(0, TELEFONO_LEIDO).match(NUMERO) ?? [];
+  const limpios = numeros.map((n) => {
+    const t = n.replace(/,?\s*ext(?:ensi[oó]n|\.)?\s*(?=\d)/i, ' ext. ').replace(/[\s(./+-]+$/, '');
+    return t.includes('(') ? t : t.replace(/\)/g, '');
+  });
+  return limpios.join(' / ') || null;
+}
 
 // Un dato de contacto mal formado se descarta: no puede hacer que se rechace la licitación. Sin ninguno, la clave
 // no se escribe y lo guardado queda igual que antes.
 function contacto(party: Nodo): { contacto?: z.infer<typeof Contacto> } {
   const c = nodo(party?.['Contact']);
   const correo = txt(c?.['ElectronicMail']);
-  const telefono = txt(c?.['Telephone']);
+  const telefono = telefonoDe(txt(c?.['Telephone']));
   const datos = {
-    telefono: telefono && telefono.length <= TELEFONO_MAX && /\d/.test(telefono) ? telefono : null,
+    telefono: telefono && telefono.length <= TELEFONO_MAX ? telefono : null,
     email: correo && correo.length <= 254 && CORREO.test(correo) ? correo : null,
   };
   return datos.telefono || datos.email ? { contacto: datos } : {};

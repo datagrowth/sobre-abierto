@@ -11,6 +11,7 @@ import { logger } from '../../nucleo/log.js';
 import { limpiarNombre } from '../../nucleo/nombres.js';
 import { guardarDocumentoNuevo, type DocumentoGuardado } from '../../nucleo/documentos.js';
 import { carpetaDe } from './carpetas.js';
+import { sinContactoOrgano } from './contactoOrgano.js';
 import { CARPETA_PLIEGOS, esperaPorCarpeta, rutaPresentada } from './presentadas.js';
 import { anotarDescarte, descartarSola, QUIEN_AUTOMATICO } from './gonogo.js';
 import { TIPO_FICHA } from './ficha.js';
@@ -394,11 +395,11 @@ async function bajar(url: string): Promise<Result<{ bytes: Buffer; contentType: 
 }
 
 // datos.json lo escribe la primera descarga y no se vuelve a tocar: si ya existe (de una
-// vuelta anterior o puesto por una persona), no se pisa.
+// vuelta anterior o puesto por una persona), no se pisa. Sin el contacto del órgano: la carpeta la lee Hermes.
 async function escribirDatos(raiz: string, carpeta: string, l: FilaLicitacion): Promise<void> {
   const { datos, ...resto } = l;
   const contenido = JSON.stringify(
-    { ...resto, ...(JSON.parse(datos) as object), fuente_datos: 'PLACSP (datos abiertos)' },
+    { ...resto, ...sinContactoOrgano(JSON.parse(datos) as object), fuente_datos: 'PLACSP (datos abiertos)' },
     null,
     2,
   );

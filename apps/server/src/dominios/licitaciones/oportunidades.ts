@@ -14,6 +14,7 @@ import { leerPerfilEmpresa, zonaEmpresa, type PerfilEmpresaData } from '../../nu
 import { idiomaDelTexto } from '../../nucleo/idioma.js';
 import { evaluacionesDeFicha, fichasDe, goNoGo, TIPO_FICHA, type FichaGuardada, type GoNoGo } from './ficha.js';
 import { anotarDescarte, CATEGORIA_NO_GO } from './gonogo.js';
+import { sinContactoOrgano } from './contactoOrgano.js';
 import { fichaDeOtrosLotes } from './oferta/coherencia.js';
 import { guionDeOtrosLotes, guionVigente } from './oferta/guion.js';
 import { trabajoEnCurso, type EnCurso } from '../../nucleo/colaConsultas.js';
@@ -692,8 +693,8 @@ export function detalle(
 
 // Lo que un agente no necesita de los datos de la PLACSP: las URL de los documentos (ya
 // están bajados, con su ruta en «pliegos»), los resultados (van en «adjudicaciones») y los
-// lotes (van enteros en «lotes»). Los saltos de línea como entidad (&#xD;) son ruido. Y el contacto del órgano (teléfono
-// y correo): es para que lo vea una persona en Desiertas y no sale hacia Hermes.
+// lotes (van enteros en «lotes»). Los saltos de línea como entidad (&#xD;) son ruido. El contacto del órgano no sale
+// hacia Hermes (contactoOrgano.ts).
 function datosParaAgente(datos: Record<string, unknown>): Record<string, unknown> {
   const {
     documentos,
@@ -704,10 +705,8 @@ function datosParaAgente(datos: Record<string, unknown>): Record<string, unknown
     documentos?: { clase?: string; nombre?: string }[];
     resultados?: unknown;
     lotes?: unknown;
-    organo?: Record<string, unknown>;
   };
-  const { contacto: _c, ...organoSinContacto } = resto.organo ?? {};
-  const sinContacto = resto.organo ? { ...resto, organo: organoSinContacto } : resto;
+  const sinContacto = sinContactoOrgano(resto);
   const limpio = JSON.parse(JSON.stringify(sinContacto).replace(/&#x?[dDaA];/g, '')) as Record<string, unknown>;
   return { ...limpio, documentos: (documentos ?? []).map((d) => ({ clase: d.clase, nombre: d.nombre })) };
 }
