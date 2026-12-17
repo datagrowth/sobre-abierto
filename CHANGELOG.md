@@ -10,11 +10,12 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 - **Etiquetas «Solo precio» y «Sin memoria técnica» en Oportunidades**: cada fila dice qué puntúa el contrato.
   «Solo precio» es que todo puntúa con fórmulas y todo es el precio; «Sin memoria técnica», que todo puntúa con
-  fórmulas y algo no es el precio. No sale ninguna si algo depende de un juicio de valor, si no se conocen los
-  criterios o si los puntos publicados en la PLACSP no llegan a 100. Sale de la ficha de Hermes si la hay y, si no, de
-  la PLACSP (si da criterios propios a algún lote, manda la PLACSP); con lotes, cuentan los que están en juego, y si
-  hay que presentarse a todos, solo sale si los cumplen todos. Las plataformas autonómicas no publican los
-  criterios: allí sale cuando Hermes lee el pliego.
+  fórmulas y algo no es el precio. No sale ninguna si algo depende de un juicio de valor o si no se conocen los
+  criterios. Sale de la ficha de Hermes si la hay y, si no, de la PLACSP, siempre que los puntos que publique lleguen a
+  99 (por los redondeos) o usen otra escala, como sobre 10. Si la PLACSP da criterios propios a algún lote, manda la
+  PLACSP; si no los da, pero publica algún juicio de valor, no hay etiqueta aunque la ficha diga otra cosa. Con lotes,
+  cuentan los que están en juego, y si hay que presentarse a todos, solo sale si los cumplen todos. Las plataformas
+  autonómicas no publican los criterios: allí sale cuando Hermes lee el pliego.
 - **Filtro «Qué puntúa»** en la lista de Oportunidades (**Solo precio** y **Sin memoria técnica**, que incluye las de
   solo precio). Se guarda con las búsquedas guardadas, y para una con este filtro una licitación es nueva desde que se
   conoce su etiqueta, aunque hubiera entrado antes.
@@ -26,7 +27,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   plataforma la encontraba, así que un correo que salía entre ese momento y la criba las dejaba fuera, tanto en las
   búsquedas guardadas como en el resumen. Ahora cuentan desde la criba, cuando pasan a Por revisar.
 - **En la criba, Hermes no veía los criterios de cada lote**: solo llegaban los del contrato y los de los lotes se
-  perdían. Ahora ve también los de los lotes que encajaron en el prefiltro (todos, si ninguno encajó), con su lote.
+  perdían. Ahora recibe también los de los lotes que encajan en el prefiltro (todos si no encaja ninguno), hasta 10
+  criterios en total y cada uno con su lote.
 
 ### Cambiado
 
@@ -41,8 +43,10 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 - Basta cambiar la versión y desplegar: no cambian las skills ni las herramientas del MCP (no hace falta
   reiniciar Hermes). Lo que ya estaba guardado se completa con su siguiente versión en la PLACSP o al recargar el
-  histórico: hasta entonces, la etiqueta de una licitación antigua solo sale si la da la ficha de Hermes o si los
-  criterios guardados bastan para saberla.
+  histórico. Hasta entonces, una licitación antigua con lotes solo lleva etiqueta si la da la ficha de Hermes, porque
+  no se guardaban los criterios de cada lote; una sin lotes la lleva si los criterios guardados bastan para saberla.
+- Si vuelves a la versión anterior, pausa antes las búsquedas guardadas con el filtro «Qué puntúa»: esa versión no lo
+  conoce, lo ignora y avisaría de más.
 
 ## [0.1.4] - 2026-11-25
 

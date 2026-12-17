@@ -91,7 +91,8 @@ export function consultaRevision({
   return q.toString();
 }
 
-const PUEDE_PEDIR_MEMORIA = ' El pliego puede pedir una memoria aunque no la puntúe.';
+// Se ve en la nota del filtro, porque el título de la etiqueta no sale en táctil ni con teclado.
+export const PUEDE_PEDIR_MEMORIA = 'El pliego puede pedir una memoria aunque no la puntúe.';
 
 /** De dónde sale la etiqueta de «Qué puntúa», para su título; avisa de que la etiqueta no dice si hay memoria. */
 export function tituloValoracion(valoracion) {
@@ -99,7 +100,7 @@ export function tituloValoracion(valoracion) {
     valoracion?.origen === 'ficha'
       ? 'Según la ficha de Hermes, que ha leído el pliego.'
       : 'Según los criterios publicados en la PLACSP.';
-  return `${origen}${PUEDE_PEDIR_MEMORIA}`;
+  return `${origen} ${PUEDE_PEDIR_MEMORIA}`;
 }
 
 /** Añade un valor a una lista de etiquetas (sin repetirlo ni dejar vacíos). */

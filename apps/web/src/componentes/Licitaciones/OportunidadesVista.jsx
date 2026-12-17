@@ -16,6 +16,7 @@ import {
   OPINIONES,
   PESTANAS_OPORTUNIDADES,
   PESTANA_INICIAL,
+  PUEDE_PEDIR_MEMORIA,
   TIPOS_CONTRATO,
   VALORACIONES,
   anadirEtiqueta,
@@ -342,8 +343,11 @@ function Filtros({ f, pestana, opiniones }) {
           valores={filtros.valoracion ?? []}
           onChange={(v) => cambiar('valoracion', v)}
         />
-        <small className="text-leyenda text-tinta-2">
-          Las plataformas autonómicas no publican los criterios: la etiqueta sale cuando Hermes lee el pliego.
+        <small className="grid gap-1 text-leyenda text-tinta-2">
+          <span>{PUEDE_PEDIR_MEMORIA}</span>
+          <span>
+            Las plataformas autonómicas no publican los criterios: la etiqueta sale cuando Hermes lee el pliego.
+          </span>
         </small>
       </Grupo>
       <Grupo titulo="Comunidad autónoma">

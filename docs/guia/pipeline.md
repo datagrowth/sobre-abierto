@@ -42,7 +42,7 @@ lo que te toca y va al calendario de quien lleva la oferta.
 Presentadas, Competidores, Organismos y las adjudicaciones comparables de un índice (pestaña
 Mercado de la ficha) se descargan enteros, no solo la página a la vista, en CSV para Excel en
 español: UTF-8 con BOM, separador «;», coma decimal y las bajas como porcentaje. El de Oportunidades lleva la
-columna «Qué puntúa» y se descarga mucho más rápido en listas largas. Ajustes ›
+columna «Qué puntúa». Ajustes ›
 Integraciones › Exportar tiene los cinco listados con lo de por defecto de su vista.
 
 ## Comentarios con menciones

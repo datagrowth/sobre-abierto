@@ -38,8 +38,9 @@ El rango de importe vale también para lo ya cribado: lo que pasó sin importe p
   (`Conocimiento/Empresa/perfil-licitaciones.md`): interesa, revisar o descartar, con
   motivo y confianza (interesa y revisar entran igual en **Nuevas**; el veredicto se ve en la fila) y, en licitaciones con lotes, los **lotes de interés** con el motivo
   de cada uno (se comprueba que existan, que no pasen del máximo, uno solo si la regla es
-  «a un solo lote» y ninguno suelto si hay que ir a todos). Hermes ve los criterios de cada lote, además de los del
-  contrato. Cada candidata lleva el
+  «a un solo lote» y ninguno suelto si hay que ir a todos). Hermes recibe los criterios del
+  contrato y los de los lotes que encajan en el prefiltro (todos si no encaja ninguno), hasta 10 en total y cada uno
+  con su lote. Cada candidata lleva el
   **nivel de indicios** de licitación con nombre (ver **Antecedentes**), el adjudicatario
   anterior y los indicios principales: con nivel alto Hermes lo dice en el motivo y baja
   la confianza, sin descartar solo por eso. Las **formaciones** (cursos, planes de

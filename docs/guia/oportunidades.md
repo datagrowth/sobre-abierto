@@ -34,23 +34,26 @@ en su página.
 
 Cada fila puede llevar una etiqueta con lo que puntúa el contrato: **Solo precio** (todo puntúa con fórmulas y todo es
 el precio) o **Sin memoria técnica** (todo puntúa con fórmulas y algo no es el precio). No sale ninguna si algo
-depende de un juicio de valor, si no se conocen los criterios o si los puntos publicados en la PLACSP no llegan a 100:
-ante la duda, sin etiqueta. La etiqueta no dice que el pliego no pida una memoria, solo que no la puntúa; al pasar el
-ratón lo recuerda y dice de dónde sale.
+depende de un juicio de valor o si no se conocen los criterios: ante la duda, sin etiqueta. La etiqueta no dice que el
+pliego no pida una memoria, solo que no la puntúa: lo recuerda la nota del filtro. Al pasar el ratón por la etiqueta se
+ve de dónde sale.
 
-La etiqueta sale de la ficha de Hermes si la hay y, si no, de los criterios de la PLACSP. Si la PLACSP da criterios
-propios a algún lote, manda la PLACSP. Las plataformas autonómicas no publican los criterios: allí la etiqueta sale
-cuando Hermes lee el pliego. En una licitación con lotes cuentan los lotes en juego (los de interés o, sin ellos, los
-del prefiltro; si no hay ninguno, todos) y la etiqueta nombra los lotes a los que se refiere («Solo precio · lote 2»).
-Si hay que presentarse a todos los lotes, la etiqueta sale solo si la cumplen todos.
+La etiqueta sale de la ficha de Hermes si la hay y, si no, de los criterios de la PLACSP, siempre que los puntos que
+publique lleguen a 99 (por los redondeos) o usen otra escala, como sobre 10. Si la PLACSP da criterios propios a algún
+lote, manda la PLACSP; si no los da, pero publica algún juicio de valor, no hay etiqueta aunque la ficha diga otra cosa.
+Las plataformas autonómicas no publican los criterios: allí la etiqueta sale cuando Hermes lee el pliego.
+
+En una licitación con lotes cuentan los lotes en juego (los de interés o, sin ellos, los del prefiltro; si no hay
+ninguno, todos) y la etiqueta nombra los lotes solo cuando no vale para todo el contrato («Solo precio · lote 2»). Si
+hay que presentarse a todos los lotes, la etiqueta sale solo si la cumplen todos.
 
 En los filtros, **Solo precio** deja las de solo precio, y **Sin memoria técnica (incluye solo precio)** deja también
 las que puntúan otras fórmulas. El filtro se guarda con la búsqueda guardada, que además solo avisa de lo que la cumple:
 para una búsqueda con este filtro, una licitación es nueva desde que se conoce su etiqueta, aunque hubiera entrado
 antes, y no otra vez cuando la ficha se regenera. El CSV de Oportunidades lleva la columna **Qué puntúa**.
 
-En la criba, Hermes ve ahora los criterios de cada lote, que antes se perdían, y la ficha los enseña con su lote
-(«Lote 2: Precio»).
+En la criba, Hermes recibe los criterios del contrato y los de los lotes que encajan en el prefiltro (todos si no encaja
+ninguno), hasta 10 en total y cada uno con su lote. La ficha también los enseña con su lote («Lote 2: Precio»).
 
 ## Oportunidades por estado
 
