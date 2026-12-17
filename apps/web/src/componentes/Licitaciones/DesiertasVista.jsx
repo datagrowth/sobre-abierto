@@ -4,12 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import { euros, fechaCorta, urlEnlazable } from '../../lib/formato';
 import {
-  conPagina,
+  conFilasVistas,
   contratoDesierta,
   enlaceCorreo,
   enlaceTelefono,
+  MAX_DESIERTAS,
   textoPieDesiertas,
-  unirPaginas,
 } from '../../lib/oportunidadesFormato';
 import usePeticionVigente from '../../hooks/usePeticionVigente';
 import { Aviso, Boton, Esqueleto, Tabla, Vacio } from '../ui';
@@ -17,10 +17,11 @@ import { Aviso, Boton, Esqueleto, Tabla, Vacio } from '../ui';
 const AVISO_SEGUIDA = 'Si el órgano la vuelve a publicar, entrará en Por revisar como «quedó desierta antes».';
 const AVISO_DEJADA = 'Ya no te avisamos de esta desierta.';
 
-// Las páginas vistas se recargan juntas (un evento o «Avisarme» no devuelven a las 50 primeras); otra consulta
-// (un filtro, la búsqueda) vuelve a la primera. `cargar` y `verMas` van siempre con la consulta y las páginas
-// vigentes, aunque quien los llame sea un cierre de un render anterior (el POST de avisar tarda), y una petición de
-// una consulta que ya no es la vigente no quita el turno a la buena. Un fallo conserva las filas de esa consulta.
+// Las páginas vistas se recargan juntas (un evento o «Avisarme» no devuelven a las 50 primeras) y en una sola petición,
+// porque el servidor calcula la lista entera en cada una; otra consulta (un filtro, la búsqueda) vuelve a la primera.
+// `cargar` y `verMas` van siempre con la consulta y las páginas vigentes, aunque quien los llame sea un cierre de un
+// render anterior (el POST de avisar tarda), y una petición de una consulta que ya no es la vigente no quita el turno a
+// la buena. Un fallo conserva las filas de esa consulta.
 function useDesiertas(consulta, version) {
   const [carga, setCarga] = useState({ kind: 'loading', consulta });
   const quiero = useRef(1); // páginas pedidas
@@ -32,12 +33,11 @@ function useDesiertas(consulta, version) {
       if (actual.current?.consulta !== consulta) return Promise.resolve();
       const vigente = nuevaPeticion();
       quiero.current = n;
-      const pedidas = Array.from({ length: n }, (_, i) => licitacionesApi.desiertas(conPagina(consulta, i + 1)));
-      return Promise.all(pedidas).then(
-        (ps) => {
+      return licitacionesApi.desiertas(conFilasVistas(consulta, n)).then(
+        (data) => {
           if (!vigente()) return;
           vistas.current = { consulta, n };
-          setCarga({ kind: 'ready', data: unirPaginas(ps), consulta });
+          setCarga({ kind: 'ready', data, consulta });
         },
         (e) => {
           if (!vigente()) return;
@@ -182,7 +182,8 @@ function columnas(onAvisar, ocupado, onVerLicitacion) {
  */
 export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
   const { carga, cargar, verMas } = useDesiertas(consulta, version);
-  // Cada fila con su aviso en marcha; y el resultado de un aviso solo se enseña junto a la lista de su consulta.
+  // Cada fila con su aviso en marcha; y el resultado de un aviso se enseña junto a la lista de su consulta. Si falló, con
+  // cualquiera: nadie más le dice a la persona que el aviso no se ha guardado.
   const [ocupado, setOcupado] = useState(() => new Set());
   const [resultado, setResultado] = useState(null);
   const marcar = (id, en) =>
@@ -204,7 +205,7 @@ export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
       marcar(d.id, false);
     }
   };
-  const aviso = resultado?.consulta === consulta ? resultado : null;
+  const aviso = resultado?.tono === 'error' || resultado?.consulta === consulta ? resultado : null;
   const datos = carga.kind === 'ready' ? carga.data : null;
   return (
     <div className="grid gap-1.5 min-w-0" data-testid="desiertas">
@@ -228,10 +229,11 @@ export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
             testid="tabla-desiertas"
           />
           <div className="flex flex-wrap items-center gap-3">
-            <p data-testid="lista-pie" className="m-0 text-leyenda text-tinta-2">
+            {/* role="status": al pulsar «Ver más», un lector de pantalla dice cuántas hay ya, sin releer la tabla. */}
+            <p role="status" data-testid="lista-pie" className="m-0 text-leyenda text-tinta-2">
               {textoPieDesiertas(datos.items.length, datos.total)}
             </p>
-            {datos.items.length < datos.total && (
+            {datos.items.length < Math.min(datos.total, MAX_DESIERTAS) && (
               <Boton tamano="pequeno" onClick={verMas} testid="lista-ver-mas">
                 Ver {Math.min(50, datos.total - datos.items.length)} más
               </Boton>

@@ -113,13 +113,18 @@ export function contratoDesierta(d) {
   return `«${d.titulo_corto}»${d.lote ? `, lote ${d.lote}` : ''}`;
 }
 
+// Las cifras de un teléfono sin el prefijo de España.
+const cifrasNacionales = (t) => t.replace(/^(\+|00)34/, '').replace(/\D/g, '').length;
+
 /**
  * El enlace tel: de un teléfono tal como lo publica el órgano («000 000 000 / 000 000 001», «(+34) 000-000-000»): solo
- * el primer número, para no marcar dos juntos. null si no hay ninguno.
+ * el primer número, para no marcar dos juntos. Un guion separa dos números si lo de delante ya tiene 9 cifras; si no,
+ * es de dentro del número. null si no hay ninguno.
  */
 export function enlaceTelefono(telefono) {
-  const primero = /\+?\d[\d\s().-]*/.exec(typeof telefono === 'string' ? telefono : '')?.[0];
-  const marcado = primero?.replace(/[^\d+]/g, '');
+  const primero = /\+?\d[\d\s().-]*/.exec(typeof telefono === 'string' ? telefono : '')?.[0] ?? '';
+  const numero = primero.split('-').reduce((n, trozo) => (cifrasNacionales(n) >= 9 ? n : n + trozo));
+  const marcado = numero.replace(/[^\d+]/g, '');
   return marcado ? `tel:${marcado}` : null;
 }
 
@@ -158,9 +163,23 @@ export function textoPieOportunidades(vistas, total) {
     : `${vistas} de ${plural(total, 'oportunidad', 'oportunidades')}`;
 }
 
-/** «12 de 40 desiertas» al pie de la lista de desiertas. */
+const DESIERTAS_POR_PAGINA = 50;
+/** Las filas que da como mucho GET /desiertas en una petición (desiertas/lista.ts). */
+export const MAX_DESIERTAS = 1000;
+
+/** «12 de 40 desiertas» al pie de la lista de desiertas; si ya no se pueden pedir más, cómo ver el resto. */
 export function textoPieDesiertas(vistas, total) {
-  return vistas === total ? plural(total, 'desierta') : `${vistas} de ${plural(total, 'desierta')}`;
+  if (vistas === total) return plural(total, 'desierta');
+  const cuenta = `${vistas} de ${plural(total, 'desierta')}`;
+  return vistas >= MAX_DESIERTAS ? `${cuenta}. Afina los filtros para ver el resto.` : cuenta;
+}
+
+/** La consulta de GET /desiertas con todas las filas de las `n` primeras páginas en una sola petición. */
+export function conFilasVistas(consulta, n) {
+  const q = new URLSearchParams(consulta);
+  q.set('pagina', '1');
+  q.set('limite', String(Math.min(n * DESIERTAS_POR_PAGINA, MAX_DESIERTAS)));
+  return q.toString();
 }
 
 /** La misma consulta pidiendo otra página. */

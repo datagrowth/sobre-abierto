@@ -2,12 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   anadirEtiqueta,
+  conFilasVistas,
   conPagina,
   etiquetaCpv,
   textoEnPliego,
   consultaDesiertas,
   consultaRevision,
   contratoDesierta,
+  MAX_DESIERTAS,
   enlaceCorreo,
   enlaceTelefono,
   plazoQueManda,
@@ -100,6 +102,13 @@ test('should_ask_for_another_page_of_the_same_query', () => {
     conPagina('pestana=por_revisar&pagina=1&limite=50&texto=ia', 3),
     'pestana=por_revisar&pagina=3&limite=50&texto=ia',
   );
+});
+
+test('should_ask_for_all_the_rows_seen_in_one_request_up_to_the_most_the_server_gives', () => {
+  const consulta = 'pagina=1&limite=50&texto=ia';
+  assert.equal(conFilasVistas(consulta, 1), 'pagina=1&limite=50&texto=ia');
+  assert.equal(conFilasVistas(consulta, 3), 'pagina=1&limite=150&texto=ia');
+  assert.equal(new URLSearchParams(conFilasVistas(consulta, 21)).get('limite'), String(MAX_DESIERTAS));
 });
 
 test('should_join_pages_without_repeating_rows', () => {
@@ -238,6 +247,11 @@ test('should_build_the_phone_link_from_the_first_number_only', () => {
   assert.equal(enlaceTelefono('(+34) 000-000-000'), 'tel:+34000000000');
   assert.equal(enlaceTelefono('000 000 000 / 000 000 001'), 'tel:000000000', 'dos números no se juntan en uno');
   assert.equal(enlaceTelefono('000 000 000 ext. 5'), 'tel:000000000');
+  for (const dos of ['000 000 000 - 000 000 001', '000 000 000-000 000 001', '000-000-000 - 000-000-001'])
+    assert.equal(enlaceTelefono(dos), 'tel:000000000', dos);
+  assert.equal(enlaceTelefono('(+34) 000 000 000 - 000 000 001'), 'tel:+34000000000');
+  assert.equal(enlaceTelefono('000-000-000'), 'tel:000000000', 'los guiones de un mismo número no lo cortan');
+  assert.equal(enlaceTelefono('+34 00-000-00-01'), 'tel:+34000000001');
   assert.equal(enlaceTelefono('sin teléfono'), null);
   assert.equal(enlaceTelefono(null), null);
 });
@@ -254,6 +268,12 @@ test('should_count_the_deserted_ones_in_the_footer', () => {
   assert.equal(textoPieDesiertas(4, 4), '4 desiertas');
   assert.equal(textoPieDesiertas(1, 1), '1 desierta');
   assert.equal(textoPieDesiertas(50, 120), '50 de 120 desiertas');
+  assert.equal(textoPieDesiertas(1000, 1000), '1000 desiertas');
+  assert.equal(
+    textoPieDesiertas(1000, 1234),
+    '1000 de 1234 desiertas. Afina los filtros para ver el resto.',
+    'ya no se pueden pedir más',
+  );
 });
 
 test('should_send_only_the_nine_keys_of_the_brief_with_an_opinion_and_only_price_ticked', () => {
