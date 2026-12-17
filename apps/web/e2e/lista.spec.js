@@ -3,7 +3,7 @@
 // y Descartar con motivo desde la fila, los filtros del prefiltro en la consulta y la ficha en su
 // propia página con migas para volver, y «Ver más» pasadas las 50 primeras.
 import { test, expect } from '@playwright/test';
-import { servirFixture } from './api.js';
+import { desbordeHorizontal, servirFixture } from './api.js';
 
 const CASO_E = 'p-91000080';
 const LISTA = '/#/oportunidades';
@@ -37,12 +37,15 @@ const ITEMS = [
     estado: 'descartada',
     fecha_limite: '2026-10-27T23:59:00',
   }),
-  fila(CASO_E, { titulo_corto: 'Formación FFI' }),
+  fila(CASO_E, {
+    titulo_corto: 'Formación FFI',
+    valoracion: { origen: 'placsp', marcas: [{ tipo: 'solo_precio', lotes: ['2'], texto: 'Solo precio · lote 2' }] },
+  }),
   fila('p-3', { opinion: 'revisar' }),
 ];
 const CUENTAS = { por_revisar: 3, sin_cribar: 2, errores: 1, descartadas: 31 };
 
-async function servirLista(page) {
+async function servirLista(page, items = ITEMS) {
   await servirFixture(page, 'casoE');
   const consultas = [];
   await page.route(
@@ -53,8 +56,8 @@ async function servirLista(page) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          total: ITEMS.length,
-          items: ITEMS,
+          total: items.length,
+          items,
           cuentas: CUENTAS,
           opiniones: { interesa: 1, revisar: 1, descartar: 1 },
         }),
@@ -79,6 +82,43 @@ test('should_show_the_four_tabs_and_dim_what_hermes_discarded', async ({ page })
   await expect(page.locator(`tr[data-fila="${CASO_E}"]`)).not.toHaveAttribute('data-apagada', 'true');
   await expect(page.getByTestId('aplicar-p-1')).toBeVisible();
   await expect(page.getByTestId('lista-pie')).toHaveText('3 oportunidades');
+});
+
+test('should_show_and_filter_what_scores_only_the_price', async ({ page }) => {
+  // Arrange
+  const consultas = await servirLista(page);
+  await page.goto(LISTA);
+
+  // Assert
+  const etiqueta = page.getByTestId(`valoracion-${CASO_E}-solo_precio`);
+  await expect(etiqueta).toHaveText('Solo precio · lote 2');
+  await expect(etiqueta).toHaveAttribute('title', /Según los criterios publicados en la PLACSP/);
+  await expect(page.locator('[data-testid^="valoracion-"]')).toHaveCount(1);
+
+  // Act
+  await page.getByLabel('Solo precio', { exact: true }).check();
+
+  // Assert
+  await expect.poll(() => consultas.at(-1).get('valoracion')).toBe('solo_precio');
+});
+
+test('should_not_scroll_sideways_at_400px_with_the_labels_and_the_criteria_filter', async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 400, height: 900 });
+  const marcas = [
+    { tipo: 'solo_precio', lotes: ['1', '2', '3'], texto: 'Solo precio · lotes 1, 2 y 3' },
+    { tipo: 'sin_memoria', lotes: ['4', '5'], texto: 'Sin memoria técnica · lotes 4 y 5' },
+  ];
+  await servirLista(page, [fila(CASO_E, { valoracion: { origen: 'ficha', marcas } }), fila('p-3')]);
+
+  // Act
+  await page.goto(LISTA);
+  await page.getByText('Filtros', { exact: true }).click();
+
+  // Assert
+  await expect(page.getByTestId(`valoracion-${CASO_E}-sin_memoria`)).toBeVisible();
+  await expect(page.getByLabel('Sin memoria técnica (incluye solo precio)')).toBeVisible();
+  expect(await desbordeHorizontal(page)).toBeLessThanOrEqual(0);
 });
 
 test('should_apply_an_opportunity_and_send_it_to_the_pipeline', async ({ page }) => {

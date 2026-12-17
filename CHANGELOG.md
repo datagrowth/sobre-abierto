@@ -6,11 +6,27 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Etiquetas «Solo precio» y «Sin memoria técnica» en Oportunidades**: cada fila dice qué puntúa el contrato.
+  «Solo precio» es que todo puntúa con fórmulas y todo es el precio; «Sin memoria técnica», que todo puntúa con
+  fórmulas y algo no es el precio. No sale ninguna si algo depende de un juicio de valor, si no se conocen los
+  criterios o si los puntos publicados en la PLACSP no llegan a 100. Sale de la ficha de Hermes si la hay y, si no, de
+  la PLACSP (si da criterios propios a algún lote, manda la PLACSP); con lotes, cuentan los que están en juego, y si
+  hay que presentarse a todos, solo sale si los cumplen todos. Las plataformas autonómicas no publican los
+  criterios: allí sale cuando Hermes lee el pliego.
+- **Filtro «Qué puntúa»** en la lista de Oportunidades (**Solo precio** y **Sin memoria técnica**, que incluye las de
+  solo precio). Se guarda con las búsquedas guardadas, y para una con este filtro una licitación es nueva desde que se
+  conoce su etiqueta, aunque hubiera entrado antes.
+- El CSV de Oportunidades lleva la columna **Qué puntúa**.
+
 ### Corregido
 
 - **Las licitaciones que Hermes criba después del correo no se avisaban nunca**: la novedad contaba desde que la
   plataforma la encontraba, así que un correo que salía entre ese momento y la criba las dejaba fuera, tanto en las
   búsquedas guardadas como en el resumen. Ahora cuentan desde la criba, cuando pasan a Por revisar.
+- **En la criba, Hermes no veía los criterios de cada lote**: solo llegaban los del contrato y los de los lotes se
+  perdían. Ahora ve también los de los lotes que encajaron en el prefiltro (todos, si ninguno encajó), con su lote.
 
 ### Cambiado
 
@@ -18,6 +34,15 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   `engine.io-client` 6.6.9, `socket.io-adapter` 2.5.9, `fast-xml-parser` 5.12.1 y `semver` 7.8.6 (más `rolldown`
   1.2.18, `fast-xml-builder` 1.3.2 y `@oxc-project/types` 0.156.0, que exigen los anteriores). Con ellos vuelve a
   pasar la comprobación `npm audit` del CI.
+- El CSV de Oportunidades se descarga mucho más rápido en listas largas.
+- La ficha enseña cada criterio de la PLACSP con su lote («Lote 2: Precio») cuando lo tiene.
+
+### Para actualizar
+
+- Basta cambiar la versión y desplegar: no cambian las skills ni las herramientas del MCP (no hace falta
+  reiniciar Hermes). Lo que ya estaba guardado se completa con su siguiente versión en la PLACSP o al recargar el
+  histórico: hasta entonces, la etiqueta de una licitación antigua solo sale si la da la ficha de Hermes o si los
+  criterios guardados bastan para saberla.
 
 ## [0.1.4] - 2026-11-25
 

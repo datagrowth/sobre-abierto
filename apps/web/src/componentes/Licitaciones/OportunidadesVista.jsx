@@ -17,6 +17,7 @@ import {
   PESTANAS_OPORTUNIDADES,
   PESTANA_INICIAL,
   TIPOS_CONTRATO,
+  VALORACIONES,
   anadirEtiqueta,
   conPagina,
   consultaRevision,
@@ -28,6 +29,7 @@ import {
   textoImporte,
   textoOpinion,
   textoPieOportunidades,
+  tituloValoracion,
   unirPaginas,
 } from '../../lib/oportunidadesFormato';
 import usePersistente from '../../hooks/usePersistente';
@@ -334,6 +336,16 @@ function Filtros({ f, pestana, opiniones }) {
           />
         </Grupo>
       )}
+      <Grupo titulo="Qué puntúa">
+        <Casillas
+          opciones={VALORACIONES}
+          valores={filtros.valoracion ?? []}
+          onChange={(v) => cambiar('valoracion', v)}
+        />
+        <small className="text-leyenda text-tinta-2">
+          Las plataformas autonómicas no publican los criterios: la etiqueta sale cuando Hermes lee el pliego.
+        </small>
+      </Grupo>
       <Grupo titulo="Comunidad autónoma">
         <div className="max-h-[220px] overflow-y-auto pr-1" data-testid="filtro-comunidades">
           <Casillas
@@ -488,6 +500,20 @@ function columnas(pestana, accion) {
             {f.titulo_corto}
           </span>
           <span className="text-leyenda text-tinta-2">{[f.organo, f.procedimiento].filter(Boolean).join(' · ')}</span>
+          {f.valoracion?.marcas.length > 0 && (
+            <span className="mt-0.5 flex flex-wrap gap-1">
+              {f.valoracion.marcas.map((m) => (
+                <Chip
+                  key={m.tipo}
+                  tono="ok"
+                  testid={`valoracion-${f.id}-${m.tipo}`}
+                  title={tituloValoracion(f.valoracion)}
+                >
+                  {m.texto}
+                </Chip>
+              ))}
+            </span>
+          )}
           {f.renovacion_de && (
             <span className="mt-0.5">
               <Chip tono="ok" testid={`renovacion-${f.id}`} title="La pediste en Mercado › Vencimientos">

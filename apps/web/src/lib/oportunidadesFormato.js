@@ -24,6 +24,11 @@ export const TIPOS_CONTRATO = [
   { key: '1', label: 'Suministros' },
   { key: '3', label: 'Obras' },
 ];
+// Lo que puntúa el contrato (valoracion.ts): «Sin memoria técnica» incluye también las de solo precio.
+export const VALORACIONES = [
+  { key: 'solo_precio', label: 'Solo precio' },
+  { key: 'sin_memoria', label: 'Sin memoria técnica (incluye solo precio)' },
+];
 export const IDIOMAS = [
   { key: 'ca', label: 'Catalán' },
   { key: 'eu', label: 'Euskera' },
@@ -42,6 +47,7 @@ export function filtrosIniciales(prefiltro) {
     excluir: prefiltro?.excluir_palabras ?? [],
     tipos: prefiltro?.tipos_contrato ?? [],
     idiomas: prefiltro?.excluir_idiomas ?? [],
+    valoracion: [],
   };
 }
 
@@ -80,7 +86,20 @@ export function consultaRevision({
   if (f.importe_min !== null) q.set('importe_min', String(f.importe_min));
   if (f.importe_max !== null) q.set('importe_max', String(f.importe_max));
   for (const k of ['cpv', 'palabras', 'excluir', 'tipos', 'idiomas']) if (f[k].length) q.set(k, f[k].join(','));
+  // Los filtros guardados en una sesión anterior no la traen.
+  if (f.valoracion?.length) q.set('valoracion', f.valoracion.join(','));
   return q.toString();
+}
+
+const PUEDE_PEDIR_MEMORIA = ' El pliego puede pedir una memoria aunque no la puntúe.';
+
+/** De dónde sale la etiqueta de «Qué puntúa», para su título; avisa de que la etiqueta no dice si hay memoria. */
+export function tituloValoracion(valoracion) {
+  const origen =
+    valoracion?.origen === 'ficha'
+      ? 'Según la ficha de Hermes, que ha leído el pliego.'
+      : 'Según los criterios publicados en la PLACSP.';
+  return `${origen}${PUEDE_PEDIR_MEMORIA}`;
 }
 
 /** Añade un valor a una lista de etiquetas (sin repetirlo ni dejar vacíos). */
