@@ -896,7 +896,7 @@ describe('GET /api/licitaciones/desiertas', () => {
     assert.equal(buena.status, 200);
     assert.equal(cuerpo.total, 1);
     assert.equal(cuerpo.items[0]?.id, 'p-1|');
-    for (const mala of ['limite=0', 'comunidad=Canarias', 'cpv=abc', 'importe_min=-1', 'pagina=x'])
+    for (const mala of ['limite=0', 'limite=1001', 'comunidad=Canarias', 'cpv=abc', 'importe_min=-1', 'pagina=x'])
       assert.equal((await fetch(`${url}?${mala}`)).status, 400, mala);
   });
 });

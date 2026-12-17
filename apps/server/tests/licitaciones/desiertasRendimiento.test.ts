@@ -26,6 +26,7 @@ const AHORA = Date.parse('2026-12-17T10:00:00Z');
 const DIA = 86_400_000;
 // Holgado para no fallar en una máquina lenta; lo medido en local va en el diagnóstico.
 const MAX_MS = 2_000;
+const SIN_FILTROS = { ...FILTROS_INICIALES, cpv_prefijos: [], palabras: [], tipos_contrato: [] };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desiertas-rend-'));
 let nucleo: DbNucleo;
 let db: Db;
@@ -134,6 +135,37 @@ test('should_list_the_deserted_ones_known_since_a_date_in_under_two_seconds', (t
   t.diagnostic(`${nuevas.valor.length} conocidas en los últimos 7 días: ${nuevas.ms} ms`);
   assert.ok(nuevas.valor.length > 0 && nuevas.valor.length < DESIERTAS);
   assert.ok(nuevas.ms < MAX_MS, `conocidas desde hace 7 días: ${nuevas.ms} ms`);
+});
+
+test('should_list_them_in_under_two_seconds_when_all_are_known_since_then', (t) => {
+  // El peor resumen: todas las desiertas se han conocido dentro del periodo.
+  const conocidaDesde = new Date(AHORA - 400 * DIA).toISOString();
+  const todas = medir(() => desiertasQuePasan(db, SIN_FILTROS, { ahoraMs: AHORA, conocidaDesde }));
+
+  t.diagnostic(`${todas.valor.length} conocidas en el periodo: ${todas.ms} ms`);
+  assert.equal(todas.valor.length, DESIERTAS);
+  assert.ok(todas.ms < MAX_MS, `todas dentro del periodo: ${todas.ms} ms`);
+});
+
+test('should_not_stop_the_server_with_the_longest_lists_of_words', (t) => {
+  // El máximo de palabras que admite la consulta, y ninguna está en los títulos: se comparan todas con cada fila.
+  const lista = (tema: string) => Array.from({ length: 200 }, (_, i) => `${tema} número ${i}`).join(',');
+  const f = FiltroDesiertas.parse({ palabras: lista('señalización'), excluir: lista('jardinería') });
+  const ninguna = medir(() => listaDesiertas(db, f, AHORA));
+
+  t.diagnostic(`200 palabras y 200 que descartan, sin que case ninguna: ${ninguna.ms} ms`);
+  assert.equal(ninguna.valor.total, 0);
+  assert.ok(ninguna.ms < MAX_MS, `200 + 200 palabras: ${ninguna.ms} ms`);
+});
+
+test('should_give_a_thousand_rows_with_their_contact_in_one_request_in_under_two_seconds', (t) => {
+  // Lo que pide la pestaña tras pulsar «Ver más» hasta el final: todas las filas vistas de una vez.
+  const mil = medir(() => listaDesiertas(db, FiltroDesiertas.parse({ limite: '1000' }), AHORA));
+
+  t.diagnostic(`1.000 filas con su contacto: ${mil.ms} ms`);
+  assert.equal(mil.valor.items.length, 1000);
+  assert.ok(mil.valor.items.every((i) => i.contacto?.email === 'contratacion@example.com'));
+  assert.ok(mil.ms < MAX_MS, `1.000 filas: ${mil.ms} ms`);
 });
 
 test('should_read_the_deserted_ones_by_their_partial_index', () => {

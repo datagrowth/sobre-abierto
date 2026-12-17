@@ -1,5 +1,5 @@
 // Desiertas: los contratos (por lote) que no se adjudicaron en los últimos 12 meses, con los filtros de Oportunidades.
-import type { z } from 'zod';
+import { z } from 'zod';
 import { RESULTADOS_ADJUDICADOS } from '../placsp/codigos.js';
 import { normalizar, pasaResuelto, type FiltrosData } from '../prefiltro.js';
 import { filtrosDe, FiltroRevision } from '../revision.js';
@@ -20,7 +20,9 @@ export const FiltroDesiertas = FiltroRevision.pick({
   tipos: true,
   idiomas: true,
   pagina: true,
-  limite: true,
+}).extend({
+  // Hasta 1.000: la pestaña recarga de una vez todas las filas que se ven, porque cada petición calcula la lista entera.
+  limite: z.coerce.number().int().min(1).max(1000).default(50),
 });
 
 export type ItemDesierta = {

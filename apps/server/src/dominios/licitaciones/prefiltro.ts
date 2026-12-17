@@ -75,6 +75,16 @@ export function normalizar(t: string): string {
   return t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
+// Las listas de palabras de los filtros ya normalizadas, por lista: se comparan con cada fila (miles, y hasta 200
+// palabras), y normalizarlas en cada una paraba el servidor varios segundos.
+const listasNormalizadas = new WeakMap<readonly string[], string[]>();
+
+function normalizadas(palabras: readonly string[]): string[] {
+  const hechas = listasNormalizadas.get(palabras) ?? palabras.map(normalizar);
+  listasNormalizadas.set(palabras, hechas);
+  return hechas;
+}
+
 type Candidata = Pick<
   FilaLicitacion,
   'titulo' | 'estado' | 'cpvs' | 'presupuesto_sin_iva' | 'tipo_contrato' | 'nuts' | 'fecha_limite' | 'borrada_en'
@@ -113,7 +123,7 @@ function cumpleReglas(f: FiltrosData, l: Pick<FilaLicitacion, 'titulo' | 'tipo_c
   if (f.tipos_contrato.length && !f.tipos_contrato.includes(l.tipo_contrato ?? '')) return false;
   if (f.nuts_prefijos.length && !f.nuts_prefijos.some((p) => (l.nuts ?? '').startsWith(p))) return false;
   const titulo = normalizar(l.titulo);
-  if (f.excluir_palabras.some((p) => titulo.includes(normalizar(p)))) return false;
+  if (normalizadas(f.excluir_palabras).some((p) => titulo.includes(p))) return false;
   const idioma = f.excluir_idiomas.length ? idiomaDelTexto(l.titulo) : null;
   return !(idioma && (f.excluir_idiomas as string[]).includes(idioma));
 }
@@ -125,8 +135,10 @@ function admisible(f: FiltrosData, l: Candidata, ahoraMs: number): boolean {
 // Por CPV (prefijo sobre «,cpv,cpv,») o por palabra clave en alguno de los textos.
 function encaje(f: FiltrosData, cpvs: string, textos: string[]): string | null {
   const normalizados = textos.map(normalizar);
+  const palabras = normalizadas(f.palabras);
   const cpv = f.cpv_prefijos.find((p) => cpvs.includes(`,${p}`));
-  const palabra = f.palabras.find((p) => normalizados.some((t) => t.includes(normalizar(p))));
+  // El motivo enseña la palabra como se escribió en los filtros.
+  const palabra = f.palabras.find((_, i) => normalizados.some((t) => t.includes(palabras[i]!)));
   if (!cpv && !palabra) return null;
   return [cpv ? `CPV ${cpv}…` : null, palabra ? `palabra «${palabra}»` : null].filter(Boolean).join(' · ');
 }
