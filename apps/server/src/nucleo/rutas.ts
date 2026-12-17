@@ -25,7 +25,7 @@ import { fail, ok, type Result } from './result.js';
 import { raicesActuales } from './salidas.js';
 import { rutasUsuarios } from './usuariosRutas.js';
 import { guardarPreferencias, preferenciasDe, tieneEmail } from './avisosPersona.js';
-import { configResumen, guardarConfigResumen, resumenSemanal } from './avisos.js';
+import { configResumen, guardarConfigResumen, montarResumen } from './avisos.js';
 import { enviarCorreo, hayCorreo } from './correo.js';
 import { montarCorreo } from './correoPlantillas.js';
 import { listarUsuarios, usuarioPorId } from './usuarios.js';
@@ -232,7 +232,7 @@ export function rutasPlataforma(): Router {
   r.put('/avisos/config', (req, res) => responder(res, guardarConfigResumen(nucleo().db, req.body ?? {})));
   r.get('/avisos/resumen/previa', (_req, res) => {
     const { db, config } = nucleo();
-    res.type('html').send(montarCorreo(resumenSemanal(db), config.urlWeb, leerMarca(db)).html);
+    res.type('html').send(montarCorreo(montarResumen(db), config.urlWeb, leerMarca(db)).html);
   });
   r.post('/avisos/resumen/prueba', (req, res) =>
     conPersona(req, res, (id) => {
@@ -240,7 +240,7 @@ export function rutasPlataforma(): Router {
       const yo = usuarioPorId(db, id);
       if (!yo || !tieneEmail(yo.email))
         return responder(res, fail('invalid_input', 'Pon tu email en Ajustes › Usuarios para recibir la prueba.'));
-      const correo = montarCorreo(resumenSemanal(db), config.urlWeb, leerMarca(db));
+      const correo = montarCorreo(montarResumen(db), config.urlWeb, leerMarca(db));
       enviarCorreo({ ...correo, asunto: `[Prueba] ${correo.asunto}`, para: yo.email }, 'resumen_prueba').then(
         (r) => responder(res, r.error ? r : ok({ enviado: true })),
         fallo(res, 'prueba del resumen', 'avisos'),

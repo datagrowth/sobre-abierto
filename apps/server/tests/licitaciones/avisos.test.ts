@@ -1,6 +1,6 @@
-// Avisos por email: el resumen semanal sin importes ni nombres de personas de fuera,
-// que llega exactamente a los marcados el día y la hora elegidos y una vez por semana; el plazo a
-// 48 h con algo que impide (CASO_E); la resolución de una presentada; las búsquedas guardadas; y las
+// Avisos por email: el resumen sin importes ni nombres de personas de fuera, que llega exactamente a los
+// marcados los días y la hora elegidos, una vez cada día, y cuenta desde el último enviado;
+// el plazo a 48 h con algo que impide (CASO_E); la resolución de una presentada; las búsquedas guardadas; y las
 // caducidades de la carpeta Empresa sin los CV.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,6 +33,7 @@ const { avisarCaducidades } = await import('../../src/nucleo/avisosEmpresa.js');
 const { guardarPreferencias } = await import('../../src/nucleo/avisosPersona.js');
 const { crearUsuario } = await import('../../src/nucleo/usuarios.js');
 const { guardarPerfilEmpresa } = await import('../../src/nucleo/empresa.js');
+const { abrirNucleo } = await import('../../src/nucleo/db.js');
 const lic = await import('../../src/dominios/licitaciones/avisos.js');
 const { guardarBusqueda, busquedasDe } = await import('../../src/dominios/licitaciones/busquedasGuardadas.js');
 const { leerFixtureComprobaciones, sembrarFixture } = await import('../helpers/comprobacionesFixtures.js');
@@ -122,7 +123,7 @@ test('should_leave_amounts_and_outside_people_out_of_the_weekly_summary', () => 
     );
   }
   // Act
-  const { html, texto } = montarCorreo(avisos.resumenSemanal(dbN, LUNES), 'https://hermes.ejemplo.es');
+  const { html, texto } = montarCorreo(avisos.montarResumen(dbN, LUNES), 'https://hermes.ejemplo.es');
   // Assert
   for (const t of [html, texto]) {
     assert.doesNotMatch(t, /€|48[.,]?250|120[.,]?000|31[.,]?000|9[.,]?999/, 'ningún importe');
@@ -147,7 +148,7 @@ test('should_send_the_summary_exactly_to_the_marked_people_on_the_chosen_day_and
   );
   avisos.guardarConfigResumen(dbN, {
     destinatarios: [ELISA.id],
-    dia: 1,
+    dias: [1],
     hora: 8,
     secciones: { plazos: true, nuevas: true, novedades: false, lecciones: true },
   });
@@ -189,19 +190,19 @@ test('should_warn_48_hours_before_a_deadline_with_something_that_blocks_saying_w
 test('should_build_the_summary_only_when_it_is_going_to_be_sent', async () => {
   // Arrange: el martes siguiente, con un dominio que cuenta cuántas veces se monta el resumen.
   let montados = 0;
-  avisos.registrarResumenSemanal('contador', () => {
+  avisos.registrarResumen('contador', () => {
     montados += 1;
     return [];
   });
   const MARTES = LUNES + 8 * 86_400_000;
-  avisos.guardarConfigResumen(dbN, { destinatarios: [], dia: 2, hora: 8, secciones: {} });
+  avisos.guardarConfigResumen(dbN, { destinatarios: [], dias: [2], hora: 8, secciones: {} });
   // Act + Assert
   assert.equal((await avisos.resumenSiToca(dbN, MARTES))?.estado, 'sin_destinatarios');
   assert.equal(montados, 0, 'a nadie: no se monta');
-  avisos.guardarConfigResumen(dbN, { destinatarios: [ELISA.id], dia: 2, hora: 8, secciones: {} });
+  avisos.guardarConfigResumen(dbN, { destinatarios: [ELISA.id], dias: [2], hora: 8, secciones: {} });
   for (let m = 0; m < 5; m += 1) await avisos.resumenSiToca(dbN, MARTES + m * 60_000);
   assert.equal(montados, 1, 'una vez enviado, las vueltas siguientes no lo montan');
-  avisos.registrarResumenSemanal('contador', () => []);
+  avisos.registrarResumen('contador', () => []);
 });
 
 test('should_not_rebuild_the_comprobaciones_every_minute_when_nothing_is_missing', async () => {
@@ -288,4 +289,115 @@ test('should_sum_up_what_is_missing_without_titles_or_figures', () => {
   );
   assert.equal(lic.queFalta([b('documentos', 'impide', 'resuelto')]), null, 'lo resuelto no cuenta');
   assert.equal(lic.queFalta([b('empresa', 'impide')]), '1 cosa que impide presentar (datos de la empresa)');
+});
+
+// ─── Días del resumen y qué periodo cuenta ───────────────────────────────────
+
+const DIA_MS = 86_400_000;
+const configurar = (dias: number[]) =>
+  avisos.guardarConfigResumen(dbN, { destinatarios: [ELISA.id], dias, hora: 8, secciones: {} });
+// El tipo guardado sigue siendo `resumen_semanal`: es el de las filas que ya había.
+const olvidarResumenes = () => dbN.prepare("DELETE FROM avisos_enviados WHERE tipo = 'resumen_semanal'").run();
+const apuntarResumen = (clave: string, ms: number) =>
+  dbN
+    .prepare(
+      "INSERT INTO avisos_enviados (clave, tipo, destinatarios, estado, en) VALUES (?, 'resumen_semanal', 1, 'enviado', ?)",
+    )
+    .run(clave, ts(ms));
+
+test('should_send_the_summary_once_on_each_marked_day', async () => {
+  olvidarResumenes();
+  configurar([1, 3]);
+  const D = LUNES + 14 * DIA_MS; // lunes 9 de noviembre
+  const estados: (string | null)[] = [];
+  for (const ms of [D, D + 3_600_000, D + DIA_MS, D + 2 * DIA_MS])
+    estados.push((await avisos.resumenSiToca(dbN, ms))?.estado ?? null);
+  assert.deepEqual(estados, ['enviado', 'repetido', null, 'enviado'], 'lunes y miércoles, una vez cada uno');
+  assert.equal(enviados[0]!.asunto, 'Hermes: tu resumen del 09/11/2026');
+});
+
+test('should_cover_from_the_last_summary_sent_and_seven_days_at_most', async () => {
+  olvidarResumenes();
+  configurar([1, 2, 3, 4, 5, 6, 7]);
+  const D = LUNES + 28 * DIA_MS;
+  const desde: string[] = [];
+  avisos.registrarResumen('espia', (d) => {
+    desde.push(ts(d));
+    return [];
+  });
+  const sale = async (dias: number) => (await avisos.resumenSiToca(dbN, D + dias * DIA_MS))?.estado;
+  await sale(0);
+  await sale(1);
+  usarEnvioDePrueba(async () => ({ data: null, error: { code: 'smtp', message: 'sin conexión' } }));
+  assert.equal(await sale(2), 'fallo');
+  usarEnvioDePrueba(async () => ({ data: { id: '1' }, error: null }));
+  await sale(3);
+  await sale(13);
+  avisos.registrarResumen('espia', () => []);
+  assert.deepEqual(
+    desde,
+    [-7, 0, 1, 1, 6].map((dias) => ts(D + dias * DIA_MS)),
+    'el que sigue a un fallo recoge lo suyo, y nunca más de 7 días',
+  );
+});
+
+test('should_not_send_it_again_the_day_the_weekly_one_already_went_out', async () => {
+  olvidarResumenes();
+  configurar([1]);
+  const D = LUNES + 21 * DIA_MS;
+  apuntarResumen('resumen:2026-W47', D - 3_600_000); // la clave de la versión anterior
+  assert.equal((await avisos.resumenSiToca(dbN, D))?.estado, 'repetido');
+  assert.equal((await avisos.resumenSiToca(dbN, D + 7 * DIA_MS))?.estado, 'enviado', 'el lunes siguiente, sí');
+});
+
+test('should_reject_a_summary_without_days', () => {
+  const base = { destinatarios: [], hora: 8, secciones: {} };
+  for (const malo of [
+    { ...base, dias: [] },
+    { ...base, dias: [8] },
+    { ...base, dia: 1 },
+  ])
+    assert.equal(avisos.guardarConfigResumen(dbN, malo).error?.code, 'invalid_input', JSON.stringify(malo));
+  assert.deepEqual(avisos.guardarConfigResumen(dbN, { ...base, dias: [3, 1, 3] }).data?.dias, [1, 3]);
+  assert.deepEqual(avisos.configResumen(dbN).dias, [1, 3], 'se guarda sin repetir y en orden');
+});
+
+test('should_keep_the_day_of_a_database_from_before_the_days', () => {
+  const dir = path.join(tmp, 'antigua');
+  const antes = abrirNucleo(dir);
+  antes
+    .prepare(
+      "INSERT INTO avisos_config (id, destinatarios, dia, hora, secciones, actualizado_en) VALUES (1, '[]', 5, 9, '{}', ?)",
+    )
+    .run(ts(LUNES));
+  antes.exec('ALTER TABLE avisos_config DROP COLUMN dias');
+  antes.close();
+  const despues = abrirNucleo(dir);
+  const cfg = avisos.configResumen(despues);
+  despues.close();
+  assert.deepEqual([cfg.dias, cfg.hora], [[5], 9]);
+});
+
+test('should_name_the_days_of_the_summary', () => {
+  assert.equal(avisos.textoDias([1, 2, 3, 4, 5, 6, 7]), 'todos los días');
+  assert.equal(avisos.textoDias([1, 3, 5]), 'los lunes, miércoles y viernes');
+  assert.equal(avisos.textoDias([6, 7]), 'los sábados y domingos');
+  assert.equal(avisos.textoDias([4]), 'los jueves');
+});
+
+test('should_send_the_weekly_searches_on_the_first_marked_day', async () => {
+  // Arrange: una búsqueda semanal de Elisa y los días martes y jueves.
+  guardarBusqueda(db, ELISA.id, { nombre: 'Cartografía', consulta: { texto: 'cartografía' }, frecuencia: 'semanal' });
+  db.prepare("UPDATE busquedas_guardadas SET avisada_hasta = ? WHERE nombre = 'Cartografía'").run(ts(LUNES));
+  configurar([2, 4]);
+  const MARTES = LUNES + 8 * DIA_MS;
+  const delasSemanal = () => enviados.filter((c) => /Cartografía/.test(c.texto)).length;
+  nueva('p-90201', 'Cartografía digital del litoral', MARTES - 3_600_000);
+  // Act + Assert
+  await lic.avisarBusquedas(db, dbN, MARTES);
+  assert.equal(delasSemanal(), 1, 'el primer día marcado');
+  nueva('p-90202', 'Cartografía de caminos rurales', MARTES + DIA_MS - 3_600_000);
+  await lic.avisarBusquedas(db, dbN, MARTES + DIA_MS);
+  await lic.avisarBusquedas(db, dbN, MARTES + 2 * DIA_MS);
+  assert.equal(delasSemanal(), 1, 'ni el miércoles ni el jueves, que es el segundo día marcado');
 });

@@ -5,7 +5,7 @@ import {
   configResumen,
   enviarAviso,
   registrarAvisoPeriodico,
-  registrarResumenSemanal,
+  registrarResumen,
   yaEnviado,
   type SeccionResumen,
 } from '../../nucleo/avisos.js';
@@ -271,7 +271,7 @@ export async function avisarResolucion(
 
 // ─── Búsquedas guardadas ─────────────────────────────────────────────────────
 
-// Las búsquedas de una persona que tocan ahora: las diarias cada día y las semanales el día del
+// Las búsquedas de una persona que tocan ahora: las diarias cada día y las semanales el primer día marcado del
 // resumen, desde su hora. La clave es por persona y día (o semana).
 function deTurno(dbNucleo: DbNucleo, ahoraMs: number): { frecuencia: 'diaria' | 'semanal'; clave: string }[] {
   const cfg = configResumen(dbNucleo);
@@ -279,7 +279,7 @@ function deTurno(dbNucleo: DbNucleo, ahoraMs: number): { frecuencia: 'diaria' | 
   if (c.hora < cfg.hora) return [];
   return [
     { frecuencia: 'diaria', clave: c.fecha },
-    ...(c.dia === cfg.dia ? [{ frecuencia: 'semanal' as const, clave: c.semana }] : []),
+    ...(c.dia === cfg.dias[0] ? [{ frecuencia: 'semanal' as const, clave: c.semana }] : []),
   ];
 }
 
@@ -415,7 +415,7 @@ export function registrarAvisosLicitaciones(bases: () => { db: Db; dbNucleo: DbN
     const b = bases();
     return eventosCalendario(b.db, b.dbNucleo, usuarioId);
   });
-  registrarResumenSemanal('licitaciones', (desdeMs, ahoraMs) => seccionesResumen(bases().db, desdeMs, ahoraMs));
+  registrarResumen('licitaciones', (desdeMs, ahoraMs) => seccionesResumen(bases().db, desdeMs, ahoraMs));
   registrarAvisoPeriodico('licitaciones.plazos', (ms) => {
     const b = bases();
     return avisarPlazos(b.db, b.dbNucleo, ms);

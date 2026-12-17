@@ -356,7 +356,7 @@ test('should_deny_writes_by_default_and_keep_the_console_for_admins', () => {
 });
 
 test('should_let_only_an_admin_change_who_gets_the_weekly_summary', async () => {
-  const cambio = { destinatarios: [1], dia: 1, hora: 8, secciones: { plazos: true } };
+  const cambio = { destinatarios: [1], dias: [1], hora: 8, secciones: { plazos: true } };
   const editor = await entrar('editor@example.com');
   assert.equal((await pedir(editor, 'PUT', '/api/plataforma/avisos/config', cambio)).status, 403);
   assert.equal((await pedir(editor, 'POST', '/api/plataforma/avisos/resumen/prueba', {})).status, 403);
@@ -454,7 +454,7 @@ test('should_not_let_an_editor_into_admin_routes_by_changing_case_or_slashes', a
       '/api/plataforma/Usuarios',
       { email: 'colado@example.com', nombre: 'Colado', rol: 'admin', contrasena: CLAVE },
     ],
-    ['PUT', '/api/plataforma/Avisos/config', { destinatarios: [], dia: 1, hora: 8, secciones: {} }],
+    ['PUT', '/api/plataforma/Avisos/config', { destinatarios: [], dias: [1], hora: 8, secciones: {} }],
     ['GET', '/api/plataforma/empresa/Costes'],
     ['GET', '/api/plataforma//empresa/costes'],
     ['GET', '/api/plataforma/empresa/costes/'],
