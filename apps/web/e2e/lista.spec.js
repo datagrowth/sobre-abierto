@@ -521,3 +521,161 @@ test('should_not_scroll_sideways_at_400px_in_the_deserted_tab', async ({ page })
   // Assert
   expect(await desbordeHorizontal(page)).toBeLessThanOrEqual(0);
 });
+
+// El POST de avisar tarda: lo que la persona hace mientras tanto no se pierde cuando termina.
+async function servirAvisarLento(page, ms = 1200) {
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/desiertas/avisar',
+    async (route) => {
+      await new Promise((r) => setTimeout(r, ms));
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    },
+  );
+}
+
+test('should_keep_the_list_of_the_new_search_when_a_slow_notice_finishes_after_changing_it', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/desiertas',
+    (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const texto = new URL(route.request().url()).searchParams.get('texto');
+      const item = texto
+        ? { ...DESIERTA, id: `${texto}|`, licitacion_id: texto, lote: '', titulo_corto: `Contrato ${texto}` }
+        : DESIERTA;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ total: 1, items: [item] }),
+      });
+    },
+  );
+  await servirAvisarLento(page);
+  await page.goto('/#/oportunidades/desiertas');
+  await page.getByTestId('avisar-desierta-p-7-2').click();
+
+  // Act: mientras viaja el aviso, cambia la búsqueda.
+  await page.getByLabel('Buscar oportunidades').fill('nueva');
+  await expect(page.getByText('Contrato nueva')).toBeVisible();
+
+  // Assert: cuando termina el aviso, la lista sigue siendo la de la búsqueda nueva.
+  await page.waitForTimeout(1800);
+  await expect(page.getByText('Contrato nueva')).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Cargando desiertas…' })).toHaveCount(0);
+});
+
+test('should_show_the_pages_asked_for_when_a_slow_notice_finishes_during_see_more', async ({ page }) => {
+  // Arrange: 120 desiertas; la segunda página tarda.
+  await servirLista(page);
+  const todas = Array.from({ length: 120 }, (_, i) => ({
+    ...DESIERTA,
+    id: `p-${1000 + i}|`,
+    licitacion_id: `p-${1000 + i}`,
+    lote: '',
+  }));
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/desiertas',
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const q = new URL(route.request().url()).searchParams;
+      const desde = (Number(q.get('pagina')) - 1) * Number(q.get('limite'));
+      if (q.get('pagina') === '2') await new Promise((r) => setTimeout(r, 2500));
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ total: todas.length, items: todas.slice(desde, desde + Number(q.get('limite'))) }),
+      });
+    },
+  );
+  await servirAvisarLento(page);
+  await page.goto('/#/oportunidades/desiertas');
+  await expect(page.getByTestId('lista-pie')).toHaveText('50 de 120 desiertas');
+
+  // Act: se pide el aviso y, antes de que termine, «Ver más».
+  await page.getByTestId('avisar-desierta-p-1000-contrato').click();
+  await page.getByTestId('lista-ver-mas').click();
+
+  // Assert
+  await expect(page.getByTestId('lista-pie')).toHaveText('100 de 120 desiertas', { timeout: 20_000 });
+});
+
+test('should_keep_the_rows_seen_when_see_more_fails_and_let_it_be_pressed_again', async ({ page }) => {
+  // Arrange: la segunda página falla la primera vez.
+  await servirLista(page);
+  const todas = Array.from({ length: 120 }, (_, i) => ({
+    ...DESIERTA,
+    id: `p-${1000 + i}|`,
+    licitacion_id: `p-${1000 + i}`,
+    lote: '',
+  }));
+  let falla = true;
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/desiertas',
+    (route) => {
+      const q = new URL(route.request().url()).searchParams;
+      if (q.get('pagina') === '2' && falla) {
+        falla = false;
+        return route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'fallo', message: 'No se pudo leer la página 2.' }),
+        });
+      }
+      const desde = (Number(q.get('pagina')) - 1) * Number(q.get('limite'));
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ total: todas.length, items: todas.slice(desde, desde + Number(q.get('limite'))) }),
+      });
+    },
+  );
+  await page.goto('/#/oportunidades/desiertas');
+  await expect(page.getByTestId('lista-pie')).toHaveText('50 de 120 desiertas');
+
+  // Act
+  await page.getByTestId('lista-ver-mas').click();
+
+  // Assert: las 50 primeras siguen y el error va encima.
+  await expect(page.getByRole('alert')).toContainText('No se pudo leer la página 2.');
+  await expect(page.getByTestId('lista-pie')).toHaveText('50 de 120 desiertas');
+  await expect(page.locator('tr[data-fila="p-1000|"]')).toBeVisible();
+
+  // Act: se vuelve a pulsar.
+  await page.getByTestId('lista-ver-mas').click();
+
+  // Assert
+  await expect(page.getByTestId('lista-pie')).toHaveText('100 de 120 desiertas');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('should_show_each_row_busy_on_its_own_while_two_notices_travel', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page, [DESIERTA, { ...DESIERTA, id: 'p-8|', licitacion_id: 'p-8', lote: '' }]);
+  await servirAvisarLento(page, 1500);
+  await page.goto('/#/oportunidades/desiertas');
+
+  // Act
+  await page.getByTestId('avisar-desierta-p-7-2').click();
+  await page.getByTestId('avisar-desierta-p-8-contrato').click();
+
+  // Assert
+  await expect(page.getByTestId('avisar-desierta-p-7-2')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByTestId('avisar-desierta-p-8-contrato')).toHaveAttribute('aria-busy', 'true');
+});
+
+test('should_drop_the_notice_of_a_previous_action_when_the_search_changes', async ({ page }) => {
+  // Arrange
+  await servirLista(page);
+  await servirDesiertas(page);
+  await page.goto('/#/oportunidades/desiertas');
+  await page.getByTestId('avisar-desierta-p-7-2').click();
+  await expect(page.getByText(/entrará en Por revisar/)).toBeVisible();
+
+  // Act
+  await page.getByLabel('Buscar oportunidades').fill('otra cosa');
+
+  // Assert
+  await expect(page.getByText(/entrará en Por revisar/)).toHaveCount(0);
+});

@@ -236,3 +236,24 @@ test('should_count_the_deserted_ones_in_the_footer', () => {
   assert.equal(textoPieDesiertas(1, 1), '1 desierta');
   assert.equal(textoPieDesiertas(50, 120), '50 de 120 desiertas');
 });
+
+test('should_send_only_the_nine_keys_of_the_brief_with_an_opinion_and_only_price_ticked', () => {
+  // Arrange
+  const filtros = { ...filtrosIniciales(PREFILTRO), opinion: ['interesa'], valoracion: ['solo_precio'] };
+
+  // Act
+  const q = new URLSearchParams(consultaDesiertas({ texto: 'cabildo', filtros }));
+
+  // Assert
+  assert.deepEqual([...q.keys()].sort(), [
+    'cpv',
+    'excluir',
+    'idiomas',
+    'importe_min',
+    'limite',
+    'pagina',
+    'palabras',
+    'texto',
+    'tipos',
+  ]);
+});

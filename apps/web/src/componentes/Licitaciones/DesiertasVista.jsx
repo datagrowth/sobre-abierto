@@ -11,34 +11,48 @@ const AVISO_SEGUIDA = 'Si el órgano la vuelve a publicar, entrará en Por revis
 const AVISO_DEJADA = 'Ya no te avisamos de esta desierta.';
 
 // Las páginas vistas se recargan juntas (un evento o «Avisarme» no devuelven a las 50 primeras); otra consulta
-// (un filtro, la búsqueda) vuelve a la primera. Una respuesta de una consulta anterior que llegue tarde no cuenta.
+// (un filtro, la búsqueda) vuelve a la primera. `cargar` y `verMas` van siempre con la consulta y las páginas
+// vigentes, aunque quien los llame sea un cierre de un render anterior (el POST de avisar tarda), y una petición de
+// una consulta que ya no es la vigente no quita el turno a la buena. Un fallo conserva las filas de esa consulta.
 function useDesiertas(consulta, version) {
   const [carga, setCarga] = useState({ kind: 'loading', consulta });
-  const paginas = useRef(1);
-  const anterior = useRef(null);
+  const quiero = useRef(1); // páginas pedidas
+  const vistas = useRef({ consulta: null, n: 1 }); // páginas que se ven
+  const actual = useRef(null); // la consulta vigente y su `pedir`
   const nuevaPeticion = usePeticionVigente();
   const pedir = useCallback(
     (n) => {
+      if (actual.current?.consulta !== consulta) return Promise.resolve();
       const vigente = nuevaPeticion();
+      quiero.current = n;
       const pedidas = Array.from({ length: n }, (_, i) => licitacionesApi.desiertas(conPagina(consulta, i + 1)));
       return Promise.all(pedidas).then(
         (ps) => {
           if (!vigente()) return;
-          paginas.current = n;
+          vistas.current = { consulta, n };
           setCarga({ kind: 'ready', data: unirPaginas(ps), consulta });
         },
-        (e) => vigente() && setCarga({ kind: 'error', message: e.message, consulta }),
+        (e) => {
+          if (!vigente()) return;
+          quiero.current = vistas.current.consulta === consulta ? vistas.current.n : 1;
+          setCarga((previa) =>
+            previa.kind === 'ready' && previa.consulta === consulta
+              ? { ...previa, fallo: e.message }
+              : { kind: 'error', message: e.message, consulta },
+          );
+        },
       );
     },
     [consulta, nuevaPeticion],
   );
   useEffect(() => {
-    const n = anterior.current === pedir ? paginas.current : 1;
-    anterior.current = pedir;
-    pedir(n);
-  }, [pedir, version]);
-  const cargar = useCallback(() => pedir(paginas.current), [pedir]);
-  const verMas = useCallback(() => pedir(paginas.current + 1), [pedir]);
+    // Con otra consulta empieza de la primera página.
+    const otra = actual.current?.consulta !== consulta;
+    actual.current = { consulta, pedir };
+    pedir(otra ? 1 : quiero.current);
+  }, [pedir, consulta, version]);
+  const cargar = useCallback(() => actual.current?.pedir(quiero.current), []);
+  const verMas = useCallback(() => actual.current?.pedir(quiero.current + 1), []);
   // Con otra consulta no se enseña lo de la anterior mientras llega la nueva.
   return { carga: carga.consulta === consulta ? carga : { kind: 'loading' }, cargar, verMas };
 }
@@ -114,7 +128,7 @@ function columnas(onAvisar, ocupado, onVerLicitacion) {
       nitida: true,
       ancho: 150,
       celda: (d) => (
-        <CeldaAviso d={d} onAvisar={onAvisar} ocupada={ocupado === d.id} onVerLicitacion={onVerLicitacion} />
+        <CeldaAviso d={d} onAvisar={onAvisar} ocupada={ocupado.has(d.id)} onVerLicitacion={onVerLicitacion} />
       ),
     },
   ];
@@ -126,26 +140,36 @@ function columnas(onAvisar, ocupado, onVerLicitacion) {
  */
 export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
   const { carga, cargar, verMas } = useDesiertas(consulta, version);
-  const [ocupado, setOcupado] = useState(null);
-  const [aviso, setAviso] = useState(null);
+  // Cada fila con su aviso en marcha; y el resultado de un aviso solo se enseña junto a la lista de su consulta.
+  const [ocupado, setOcupado] = useState(() => new Set());
+  const [resultado, setResultado] = useState(null);
+  const marcar = (id, en) =>
+    setOcupado((antes) => {
+      const ahora = new Set(antes);
+      if (en) ahora.add(id);
+      else ahora.delete(id);
+      return ahora;
+    });
   const avisar = async (d) => {
-    setOcupado(d.id);
+    marcar(d.id, true);
     try {
       await licitacionesApi.avisarDesierta({ licitacion_id: d.licitacion_id, lote: d.lote }, !d.avisar);
-      setAviso({ tono: 'ok', texto: d.avisar ? AVISO_DEJADA : AVISO_SEGUIDA });
+      setResultado({ tono: 'ok', texto: d.avisar ? AVISO_DEJADA : AVISO_SEGUIDA, consulta });
       await cargar();
     } catch (e) {
-      setAviso({ tono: 'error', texto: e.message });
+      setResultado({ tono: 'error', texto: e.message, consulta });
     } finally {
-      setOcupado(null);
+      marcar(d.id, false);
     }
   };
+  const aviso = resultado?.consulta === consulta ? resultado : null;
   const datos = carga.kind === 'ready' ? carga.data : null;
   return (
     <div className="grid gap-1.5 min-w-0" data-testid="desiertas">
       {aviso && <Aviso tono={aviso.tono}>{aviso.texto}</Aviso>}
       {carga.kind === 'loading' && <Esqueleto lineas={5} etiqueta="Cargando desiertas…" />}
       {carga.kind === 'error' && <Aviso tono="error">{carga.message}</Aviso>}
+      {datos && carga.fallo && <Aviso tono="error">{carga.fallo}</Aviso>}
       {datos && datos.total === 0 && (
         <Vacio
           titulo="Ninguna desierta en los últimos 12 meses"
