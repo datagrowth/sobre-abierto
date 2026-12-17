@@ -166,13 +166,53 @@ export function cumpleValoracion(v: Valoracion | null, filtro: readonly TipoValo
   return filtro.some((tipo) => (tipo === 'sin_memoria' ? v.marcas.length > 0 : v.marcas.some((m) => m.tipo === tipo)));
 }
 
-/** Los filtros que cumple el contrato con lo que dice la PLACSP, sin mirar la ficha. */
-export function tiposPlacsp(f: FilaLotes): TipoValoracion[] {
+function tiposPlacsp(f: FilaLotes): TipoValoracion[] {
   const valoracion = valoracionDe(f);
   return TIPOS_VALORACION.filter((tipo) => cumpleValoracion(valoracion, [tipo]));
 }
 
-// oportunidades.solo_precio_en y sin_memoria_en: cuándo lo dijo una versión posterior de la PLACSP (store.ts).
+/**
+ * Apunta en la oportunidad desde cuándo cumple cada filtro de «Qué puntúa» con lo que dice la PLACSP, para que sus
+ * búsquedas guardadas la cuenten como nueva desde entonces. Se llama antes de guardar lo que cambia: otra versión de la
+ * PLACSP u otros lotes de interés. Si deja de cumplir uno que se sabía al entrar en la lista, guarda la entrada: que lo
+ * recupere después no la hace nueva otra vez.
+ * Una candidata aún no ha entrado, y lo que pase antes no cuenta. Casi nada del histórico tiene oportunidad: sin ella,
+ * solo cuesta una búsqueda por clave.
+ */
+export function anotarValoracion(db: Db, id: string, cambio: Partial<FilaLotes>): void {
+  const oportunidad = db
+    .prepare(
+      `SELECT lotes_interes, lotes_prefiltro, COALESCE(reaparecida_en, creada_en) AS entrada
+      FROM oportunidades WHERE licitacion_id = ? AND estado <> 'candidata'`,
+    )
+    .get(id) as (Pick<FilaLotes, 'lotes_interes' | 'lotes_prefiltro'> & { entrada: string }) | undefined;
+  if (!oportunidad) return;
+  const { entrada, ...enJuego } = oportunidad;
+  // La regla de presentación que confirmó la ficha vigente decide qué lotes cuentan cuando la PLACSP no la publica.
+  const licitacion = db
+    .prepare(
+      `SELECT datos, presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion,
+        (SELECT json_extract(fi.datos, '$.presentacion_lotes.regla') FROM fichas fi
+          WHERE fi.licitacion_id = l.id AND fi.estado = 'aprobada' ORDER BY fi.id DESC LIMIT 1) AS regla_ficha
+      FROM licitaciones l WHERE l.id = ?`,
+    )
+    .get(id) as FilaLotes;
+  const actual = { ...licitacion, ...enJuego };
+  const antes = tiposPlacsp(actual);
+  const despues = tiposPlacsp({ ...actual, ...cambio });
+  const ahora = new Date().toISOString();
+  const [soloPrecio, sinMemoria] = (['solo_precio', 'sin_memoria'] as const).map((tipo) => {
+    if (antes.includes(tipo) === despues.includes(tipo)) return null;
+    return despues.includes(tipo) ? ahora : entrada;
+  });
+  if (!soloPrecio && !sinMemoria) return;
+  db.prepare(
+    `UPDATE oportunidades SET solo_precio_en = COALESCE(solo_precio_en, ?), sin_memoria_en = COALESCE(sin_memoria_en, ?)
+    WHERE licitacion_id = ?`,
+  ).run(soloPrecio, sinMemoria, id);
+}
+
+// Las columnas que escribe anotarValoracion (store.ts dice qué guarda cada una).
 type FechasPlacsp = Record<`${TipoValoracion}_en`, string | null>;
 type FilaValorable = FilaLotes & FechasPlacsp & { id: string; creada_en: string | null };
 /** valoracion: la vigente. desde: cuándo se supo que cumple el filtro; null si la vigente no lo cumple. */
@@ -183,6 +223,7 @@ type FichaLeida = { criterios: string | null; regla: string | null; creada_en: s
  * El primer momento, desde la entrada en la lista, en que la valoración que valía entonces cumplía el tipo. Manda la
  * última ficha que ya había, y lo que publica hoy la PLACSP solo se conoce desde la fecha de su columna (null: desde
  * siempre); antes, la ficha va sola. fichas: de la más antigua a la más nueva.
+ * Excepción: lo que publicaba antes la PLACSP no se guarda, y si entonces mandaba por sus lotes, la ficha cuenta igual.
  */
 function cumpleDesde(f: FilaValorable, entrada: string, fichas: FichaLeida[], tipo: TipoValoracion): string {
   const publicada = f[`${tipo}_en`];

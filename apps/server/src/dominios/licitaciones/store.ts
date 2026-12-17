@@ -21,8 +21,7 @@ import type { GuionBaseData } from './oferta/guion.js';
 import { lotesDeMemoria } from './oferta/memoriaLote.js';
 import { descartarSinAviso, descarteNoGo } from './gonogo.js';
 import { fichasDe } from './ficha.js';
-import type { FilaLotes } from './lotes.js';
-import { tiposPlacsp, type TipoValoracion } from './valoracion.js';
+import { anotarValoracion } from './valoracion.js';
 import { SQL_TABLA_LECCIONES } from './oferta/libroLecciones.js';
 import { temaDeApartado } from './oferta/temasApartado.js';
 
@@ -290,8 +289,8 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // oportunidades.error_proceso / error_detalle: por qué el proceso automático no la saca adelante
 // (errores.ts, pestaña «Errores»); se recalcula en cada vuelta.
 // oportunidades.solo_precio_en y sin_memoria_en: desde cuándo dice la PLACSP que cumple ese filtro de «Qué puntúa»
-// (valoracion.ts): la hora de la versión que lo hizo cumplir o, si se sabía al entrar y otra versión lo quitó, la de la
-// entrada. Null si se sabía al entrar o si la PLACSP no lo ha dicho. Una vez puestas no cambian.
+// (valoracion.ts): la hora de la versión o de la elección de lotes que lo hizo cumplir o, si se sabía al entrar y otra lo
+// quitó, la de la entrada. Null si se sabía al entrar o si la PLACSP no lo ha dicho. Una vez puestas no cambian.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
   oportunidades: {
@@ -847,41 +846,6 @@ function guardarAdjudicaciones(db: Db, l: LicitacionData): void {
 
 export type Guardado = 'nueva' | 'actualizada' | 'igual';
 export type Origen = 'feed' | 'historico';
-
-/**
- * Apunta cuándo la PLACSP hizo que una oportunidad cumpliera cada filtro de «Qué puntúa», para que sus búsquedas
- * guardadas la cuenten como nueva desde entonces. Va antes de pisar la versión anterior, que es con la que se compara.
- * Si deja de cumplir uno que se sabía al entrar, guarda la entrada: que lo recupere después no la hace nueva otra vez.
- * Una candidata aún no ha entrado en la lista, y no hay nada que guardar.
- * Casi nada del histórico tiene oportunidad: sin ella, solo cuesta una búsqueda por clave.
- */
-function anotarValoracion(db: Db, id: string, nueva: FilaLotes): void {
-  const oportunidad = db
-    .prepare(
-      `SELECT lotes_interes, lotes_prefiltro,
-        CASE WHEN estado <> 'candidata' THEN COALESCE(reaparecida_en, creada_en) END AS entrada
-      FROM oportunidades WHERE licitacion_id = ?`,
-    )
-    .get(id) as (Pick<FilaLotes, 'lotes_interes' | 'lotes_prefiltro'> & { entrada: string | null }) | undefined;
-  if (!oportunidad) return;
-  const { entrada, ...enJuego } = oportunidad;
-  const previa = db
-    .prepare(
-      'SELECT datos, presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion FROM licitaciones WHERE id = ?',
-    )
-    .get(id) as FilaLotes;
-  const antes = tiposPlacsp({ ...previa, ...enJuego });
-  const despues = tiposPlacsp({ ...nueva, ...enJuego });
-  const ts = ahora();
-  const fecha = (tipo: TipoValoracion): string | null => {
-    if (antes.includes(tipo) === despues.includes(tipo)) return null;
-    return despues.includes(tipo) ? ts : entrada;
-  };
-  db.prepare(
-    `UPDATE oportunidades SET solo_precio_en = COALESCE(solo_precio_en, ?), sin_memoria_en = COALESCE(sin_memoria_en, ?)
-    WHERE licitacion_id = ?`,
-  ).run(fecha('solo_precio'), fecha('sin_memoria'), id);
-}
 
 /** Inserta o actualiza una licitación si lo que llega es igual o más reciente. */
 export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'feed'): Guardado {
