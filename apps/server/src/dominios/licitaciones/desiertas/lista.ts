@@ -79,7 +79,7 @@ type Fila = {
 };
 
 /** Hasta mañana: una fecha más tardía es una errata y se quedaría la primera de la lista hasta que llegase. */
-export function ventana(ahoraMs: number): { minimo: string; maximo: string } {
+function ventana(ahoraMs: number): { minimo: string; maximo: string } {
   const hace12Meses = new Date(ahoraMs);
   hace12Meses.setUTCFullYear(hace12Meses.getUTCFullYear() - 1);
   return {
@@ -116,13 +116,17 @@ function seguidas(db: Db): Map<string, string | null> {
 
 const menorQue = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-const SQL_NO_BORRADA = 'SELECT 1 FROM licitaciones WHERE id = ? AND borrada_en IS NULL';
+// borrada_en va detrás de `datos` en la fila y leerla de una en una cuesta: las retiradas se cargan de una vez
+// por el índice parcial `licitaciones_borradas`.
+export const SQL_BORRADAS = 'SELECT id FROM licitaciones WHERE borrada_en IS NOT NULL';
 
 /** La fecha con la que ese lote sale en la lista de desiertas (sin filtros), o null si no sale. */
 export function fechaDesierta(db: Db, d: { licitacion_id: string; lote: string }, ahoraMs: number): string | null {
   const fila = db.prepare(sqlDesiertas(false, true)).get({ ...ventana(ahoraMs), id: d.licitacion_id, lote: d.lote }) as
     Fila | undefined;
-  return fila && db.prepare(SQL_NO_BORRADA).get(d.licitacion_id) ? fila.fecha_ref : null;
+  return fila && db.prepare('SELECT 1 FROM licitaciones WHERE id = ? AND borrada_en IS NULL').get(d.licitacion_id)
+    ? fila.fecha_ref
+    : null;
 }
 
 // Las filas que pasan los filtros, la más reciente primero (a igual fecha, por licitación y lote).
@@ -147,16 +151,9 @@ function filasQuePasan(db: Db, f: FiltrosData, o: { ahoraMs: number; texto?: str
         importe: x.importe,
       }) && sigueElTexto(x),
   );
-  // borrada_en va detrás de `datos` en la fila: se lee solo de las que han pasado lo demás, una vez por licitación.
-  const viva = db.prepare(SQL_NO_BORRADA);
-  const vivas = new Map<string, boolean>();
-  const noBorrada = (id: string) => {
-    const v = vivas.get(id) ?? viva.get(id) !== undefined;
-    vivas.set(id, v);
-    return v;
-  };
+  const borradas = new Set(db.prepare(SQL_BORRADAS).pluck().all() as string[]);
   return pasan
-    .filter((x) => noBorrada(x.licitacion_id))
+    .filter((x) => !borradas.has(x.licitacion_id))
     .sort(
       (a, b) =>
         menorQue(b.fecha_ref, a.fecha_ref) || menorQue(a.licitacion_id, b.licitacion_id) || menorQue(a.lote, b.lote),

@@ -12,8 +12,8 @@ import { IDIOMAS_DETECTABLES } from '../../nucleo/idioma.js';
 import { logger } from '../../nucleo/log.js';
 import { errorMessage } from '../../nucleo/result.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
-import { ESTADOS, ESTADOS_ABIERTOS, PROCEDIMIENTOS, nombreDe } from './placsp/codigos.js';
-import { evaluarConLotes, pasaSinTema, type FiltrosData } from './prefiltro.js';
+import { ESTADOS, PROCEDIMIENTOS, nombreDe } from './placsp/codigos.js';
+import { abiertaOSinPlazo, evaluarConLotes, pasaSinTema, type FiltrosData } from './prefiltro.js';
 import { leerLotesInteres } from './lotes.js';
 import { SQL_CON_ERROR, tituloCorto } from './pipeline.js';
 import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion } from './valoracion.js';
@@ -100,7 +100,7 @@ export type ItemRevision = {
   valoracion: Valoracion | null;
   // El contrato que vencía y que alguien seguía (Mercado › Vencimientos): «renovación que seguías».
   renovacion_de: string | null;
-  // La desierta que alguien seguía (Mercado › Desiertas) y a la que se parece: «quedó desierta antes».
+  // La desierta que alguien seguía (Oportunidades › Desiertas) y a la que se parece: «quedó desierta antes».
   desierta_de: string | null;
 };
 export type ListaRevision = {
@@ -191,13 +191,9 @@ function pasaFiltros(f: FiltrosData, l: Parameters<typeof evaluarConLotes>[1], a
   return evaluarConLotes(f, l, ahoraMs) !== null;
 }
 
-// Lo que alguien pidió que le avisaran se enseña aunque no pase los filtros, mientras se pueda ir: abierta y sin plazo
-// publicado (un anuncio previo no lo trae) o con él por cumplir. `ahora`, en hora peninsular, como el plazo.
+// Lo que alguien pidió que le avisaran se enseña aunque no pase los filtros, mientras se pueda ir.
 const pedidaYAbierta = (r: Fila, ahora: string): boolean =>
-  (r.renovacion_de !== null || r.desierta_de !== null) &&
-  ESTADOS_ABIERTOS.has(r.estado) &&
-  r.borrada_en === null &&
-  (r.fecha_limite === null || r.fecha_limite > ahora);
+  (r.renovacion_de !== null || r.desierta_de !== null) && abiertaOSinPlazo(r, ahora);
 
 const opinionDe = (r: Fila): Opinion =>
   opinionQueManda({ de_hermes: Boolean(r.de_hermes), decision_ficha: r.decision_ficha, veredicto_ia: r.veredicto_ia });

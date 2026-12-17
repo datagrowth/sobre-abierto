@@ -1,6 +1,7 @@
 // Rendimiento de la lista de desiertas con 20.000 del último año y 100.000 adjudicaciones más, y filas de licitaciones
 // anchas (como las reales, con su JSON): la consulta debe ir por el índice parcial de las desiertas y leer de
-// licitaciones solo lo que hace falta. Y de la vuelta que busca si vuelven a salir, con un órgano de 20.000 licitaciones.
+// licitaciones solo lo que hace falta. Y de la vuelta que busca si vuelven a salir, con varios órganos de 20.000
+// licitaciones: por mucho que se siga, una vuelta no para el servidor más que su tope y la búsqueda que estaba en marcha.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,6 +14,7 @@ import {
   desiertasQuePasan,
   FiltroDesiertas,
   listaDesiertas,
+  SQL_BORRADAS,
   sqlDesiertas,
 } from '../../src/dominios/licitaciones/desiertas/lista.js';
 import { seguirDesierta, vueltaDesiertas } from '../../src/dominios/licitaciones/desiertas/seguimiento.js';
@@ -89,6 +91,8 @@ function poblar(): void {
         `${dia}T12:00:00.000Z`,
       );
     }
+    // Retiradas, ninguna de las desiertas: las que la lista tiene que conocer sin leerlas una a una.
+    db.prepare("UPDATE licitaciones SET borrada_en = 'x' WHERE rowid > ?").run(DESIERTAS + OTRAS - 2_000);
   })();
 }
 
@@ -141,47 +145,66 @@ test('should_check_one_deserted_lot_without_reading_the_rest', () => {
   assert.match(plan, /SEARCH a USING INDEX sqlite_autoindex_adjudicaciones_1 \(licitacion_id=\?\)/);
 });
 
-test('should_look_for_200_followed_ones_without_blocking_the_server', (t) => {
-  const GRANDE = 'Q9999999Z';
-  const SEGUIDAS = 200;
-  const DEL_GRANDE = 5;
-  const datos = JSON.stringify({ lotes: [], relleno: 'x'.repeat(6000) });
-  const objetos = [
-    'Limpieza de colegios',
-    'Vigilancia de dependencias',
-    'Cuadros de mando del agua',
-    'Seguro de flota',
-  ];
+test('should_know_which_ones_were_withdrawn_by_their_partial_index', () => {
+  const plan = (db.prepare(`EXPLAIN QUERY PLAN ${SQL_BORRADAS}`).all() as { detail: string }[]).map((p) => p.detail);
+  assert.match(plan.join(' | '), /USING (COVERING )?INDEX licitaciones_borradas/);
+});
+
+// El tope de la vuelta es de 0,3 s y la búsqueda que lo rebasa lee un órgano grande entero (unos 0,3 s en local): el
+// límite deja margen para una máquina más de tres veces más lenta.
+const MAX_VUELTA_MS = 3_000;
+
+test('should_not_make_a_round_longer_however_many_are_followed', (t) => {
+  const GRANDES = ['Q9999991Z', 'Q9999992Z', 'Q9999993Z'];
+  const SEGUIDAS = 300;
+  const TITULO = 'Cuadros de mando del agua';
+  const datos = JSON.stringify({ lotes: [], relleno: 'x'.repeat(1500) });
+  const objetos = ['Limpieza de colegios', 'Vigilancia de dependencias', TITULO, 'Seguro de flota'];
   const lic =
     db.prepare(`INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, estado, actualizada_en, organo_nombre, organo_nif,
     tipo_contrato, presupuesto_sin_iva, cpvs, datos, vista_en) VALUES (?, ?, 'perfiles', ?, ?, ?, ?, 'Grande', ?, '2', 100000, ',72000000,', ?, ?)`);
-  const grande = (id: string, titulo: string, estado: string, dias: number) =>
-    lic.run(id, id, id, titulo, estado, `${fecha(dias)}T10:00:00Z`, GRANDE, datos, `${fecha(dias)}T10:00:00.000Z`);
+  const deUnGrande = (nif: string) => (id: string, titulo: string, estado: string, dias: number) =>
+    lic.run(id, id, id, titulo, estado, `${fecha(dias)}T10:00:00Z`, nif, datos, `${fecha(dias)}T10:00:00.000Z`);
+  const aGrande = db.prepare('UPDATE licitaciones SET organo_nif = ?, titulo = ? WHERE id = ?');
   db.transaction(() => {
-    for (let i = 0; i < 20_000; i += 1)
-      grande(`g-${i}`, `${objetos[i % objetos.length]} zona ${i % 500}`, 'RES', 20 + (i % 3000));
-    for (let i = 0; i < 100; i += 1) grande(`g-abierta-${i}`, `${objetos[i % 2]} edificio ${i}`, 'PUB', 3);
-    grande('g-vuelve', 'Cuadros de mando del agua', 'PUB', 2);
-    db.prepare(
-      "UPDATE licitaciones SET organo_nif = ?, titulo = 'Cuadros de mando del agua' WHERE id IN (SELECT 'p-' || value FROM json_each(?))",
-    ).run(GRANDE, JSON.stringify(Array.from({ length: DEL_GRANDE }, (_, i) => i)));
+    for (const nif of GRANDES) {
+      const una = deUnGrande(nif);
+      for (let i = 0; i < 20_000; i += 1)
+        una(`${nif}-${i}`, `${objetos[i % objetos.length]} zona ${i % 500}`, 'RES', 20 + (i % 3000));
+      for (let i = 0; i < 100; i += 1) una(`${nif}-abierta-${i}`, `${objetos[i % 2]} edificio ${i}`, 'PUB', 3);
+      una(`${nif}-vuelve`, TITULO, 'PUB', 2);
+    }
+    // Todo lo que se sigue es de un órgano grande, repartido entre ellos.
+    for (let i = 0; i < SEGUIDAS; i += 1) aGrande.run(GRANDES[i % GRANDES.length], TITULO, `p-${i}`);
   })();
   for (let i = 0; i < SEGUIDAS; i += 1)
     assert.equal(seguirDesierta(db, { licitacion_id: `p-${i}`, lote: '' }, 1, AHORA).error, null);
   db.prepare("UPDATE desiertas_seguidas SET desierta_en = '2026-06-01'").run();
-  const enMs = (ms: number) => {
-    const inicio = performance.now();
-    const marcadas = vueltaDesiertas(db, ms);
-    return { marcadas, ms: Math.round(performance.now() - inicio) };
-  };
+  const sinBuscar = db.prepare('UPDATE desiertas_seguidas SET buscada_en = NULL');
+  const buscadas = () =>
+    (
+      db.prepare('SELECT COUNT(*) AS n FROM desiertas_seguidas WHERE buscada_en IS NOT NULL').get() as {
+        n: number;
+      }
+    ).n;
 
-  const primera = enMs(AHORA);
-  const siguiente = enMs(AHORA + 2 * 3_600_000);
+  // Lo más caro: la primera búsqueda del día de todas, que mira todo lo abierto.
+  const primera = medir(() => {
+    sinBuscar.run();
+    vueltaDesiertas(db, AHORA);
+    return buscadas();
+  });
+  // El resto del día, sin nada nuevo que mirar.
+  const dos = new Date(AHORA - 2 * 3_600_000).toISOString();
+  const siguiente = medir(() => {
+    db.prepare('UPDATE desiertas_seguidas SET buscada_en = ?').run(dos);
+    return vueltaDesiertas(db, AHORA);
+  });
 
   t.diagnostic(
-    `${SEGUIDAS} seguidas, ${DEL_GRANDE} del órgano grande: primera ${primera.ms} ms · sin nada nuevo ${siguiente.ms} ms`,
+    `${SEGUIDAS} seguidas de ${GRANDES.length} órganos grandes: una vuelta ${primera.ms} ms (${primera.valor} buscadas) · sin nada nuevo ${siguiente.ms} ms`,
   );
-  assert.deepEqual([primera.marcadas, siguiente.marcadas], [1, 0]);
-  assert.ok(primera.ms < MAX_MS, `primera: ${primera.ms} ms`);
-  assert.ok(siguiente.ms < MAX_MS, `sin nada nuevo: ${siguiente.ms} ms`);
+  assert.ok(primera.valor >= 1 && primera.valor < SEGUIDAS, `el tope corta la vuelta: ${primera.valor} buscadas`);
+  assert.ok(primera.ms < MAX_VUELTA_MS, `una vuelta: ${primera.ms} ms`);
+  assert.ok(siguiente.ms < MAX_VUELTA_MS, `sin nada nuevo: ${siguiente.ms} ms`);
 });

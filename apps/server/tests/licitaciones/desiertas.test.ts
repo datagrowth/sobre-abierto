@@ -1,4 +1,4 @@
-// Mercado › Desiertas: lo que quedó desierto en los últimos 12 meses, por lote y con los filtros de Oportunidades.
+// Oportunidades › Desiertas: lo que quedó desierto en los últimos 12 meses, por lote y con los filtros de Oportunidades.
 import { test, after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -272,6 +272,10 @@ test('should_mark_the_ones_someone_asked_to_be_told_about', () => {
 });
 
 const HORA = 3_600_000;
+// Para lo que depende de si dos búsquedas caen en el mismo día.
+const MEDIODIA = Date.parse(`${hace(0)}T12:00:00Z`);
+// Un reloj parado: la vuelta no llega a su tope de tiempo por lenta que vaya la máquina.
+const PARADO = () => 0;
 const TITULO = 'Cuadros de mando para la gestión del agua';
 // Una licitación abierta del mismo órgano, publicada ayer, que cierra en 20 días y con el título de la desierta.
 const sale = (db: Db, id: string, cambios: Parameters<typeof licitacionSintetica>[0] = {}) =>
@@ -526,13 +530,121 @@ test('should_give_the_same_opinion_in_the_record_and_in_the_list', async () => {
 
 test('should_stop_looking_after_twelve_months', () => {
   const { db } = base();
+  // p-1 se siguió cuando aún no tenía 12 meses; p-2 sigue dentro.
+  contrato(db, 'p-1', [r('3', 395, 0)], { titulo: TITULO });
+  contrato(db, 'p-2', [r('3', 330, 0)], { titulo: 'Reparación de ascensores' });
+  for (const id of ['p-1', 'p-2'])
+    assert.equal(seguirDesierta(db, { licitacion_id: id, lote: '' }, 1, AHORA - 60 * DIA).error, null);
+  sale(db, 'p-3');
+  sale(db, 'p-4', { titulo: 'Reparación de ascensores' });
+
+  assert.equal(vueltaDesiertas(db, AHORA, PARADO), 1);
+
+  assert.deepEqual([op(db, 'p-3'), op(db, 'p-4')?.desierta_de], [undefined, 'p-2']);
+});
+
+test('should_not_look_while_a_later_version_says_it_was_awarded', () => {
+  const { db } = base();
+  const version = (codigo: string, dias: number) =>
+    contrato(db, 'p-1', [r(codigo, 30, 0)], { titulo: TITULO, actualizada_en: `${hace(dias)}T10:00:00Z` });
+  version('3', 30);
+  seguirDesierta(db, { licitacion_id: 'p-1', lote: '' }, 1, AHORA);
+  version('8', 20);
+  sale(db, 'p-2');
+
+  assert.equal(vueltaDesiertas(db, MEDIODIA), 0);
+  assert.equal(op(db, 'p-2'), undefined);
+  assert.equal(seguida(db, 'p-1').buscada_en, new Date(MEDIODIA).toISOString(), 'se apunta y se conserva');
+
+  version('3', 10);
+  assert.equal(vueltaDesiertas(db, MEDIODIA + DIA), 1, 'vuelve a ser desierta');
+});
+
+test('should_find_the_next_day_what_was_already_known_and_starts_to_match', () => {
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 30, 0)], { titulo: TITULO });
+  seguirDesierta(db, { licitacion_id: 'p-1', lote: '' }, 1, AHORA);
+  sale(db, 'p-previo', { estado: 'PRE', publicada_en: null, actualizada_en: `${hace(40)}T10:00:00Z` });
+  sale(db, 'p-titulo', { titulo: 'Reparación de ascensores' });
+  sale(db, 'p-retirada');
+  db.prepare("UPDATE licitaciones SET borrada_en = 'x' WHERE id = 'p-retirada'").run();
+  db.prepare('UPDATE licitaciones SET vista_en = ?').run(`${hace(40)}T10:00:00.000Z`);
+  assert.equal(vueltaDesiertas(db, MEDIODIA), 0);
+
+  for (const id of ['p-previo', 'p-titulo', 'p-retirada']) sale(db, id, { actualizada_en: `${hace(0)}T10:00:00Z` });
+
+  assert.equal(vueltaDesiertas(db, MEDIODIA + 2 * HORA), 0, 'el resto del día solo se mira lo recién visto');
+  assert.equal(vueltaDesiertas(db, MEDIODIA + DIA), 3);
+  assert.equal(vueltaDesiertas(db, MEDIODIA + 2 * DIA), 0, 'ni marca ni evento repetidos');
+  assert.deepEqual(
+    reapariciones(db)
+      .map(([id]) => id)
+      .sort(),
+    ['p-previo', 'p-retirada', 'p-titulo'],
+  );
+});
+
+test('should_not_count_as_open_what_is_past_its_deadline', () => {
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 30, 0)], { titulo: TITULO });
+  seguirDesierta(db, { licitacion_id: 'p-1', lote: '' }, 1, AHORA);
+  sale(db, 'p-2', { fecha_limite: `${hace(2)}T14:00:00` });
+
+  assert.equal(vueltaDesiertas(db, MEDIODIA), 0);
+  assert.deepEqual([op(db, 'p-2'), reapariciones(db), seguida(db, 'p-1').encontrada_id], [undefined, [], null]);
+
+  sale(db, 'p-2', { actualizada_en: `${hace(0)}T10:00:00Z` });
+  assert.equal(vueltaDesiertas(db, MEDIODIA + DIA), 1, 'le amplían el plazo');
+});
+
+test('should_point_to_one_still_open_when_the_previous_match_was_withdrawn', () => {
+  const { db } = base();
   contrato(db, 'p-1', [r('3', 30, 0)], { titulo: TITULO });
   seguirDesierta(db, { licitacion_id: 'p-1', lote: '' }, 1, AHORA);
   sale(db, 'p-2');
-  db.prepare('UPDATE desiertas_seguidas SET desierta_en = ?').run(hace(395));
-  assert.equal(vueltaDesiertas(db, AHORA), 0);
-  db.prepare('UPDATE desiertas_seguidas SET desierta_en = ?').run(hace(330));
-  assert.equal(vueltaDesiertas(db, AHORA), 1);
+  assert.equal(vueltaDesiertas(db, MEDIODIA), 1);
+  db.prepare("UPDATE licitaciones SET borrada_en = 'x' WHERE id = 'p-2'").run();
+  assert.equal(vueltaDesiertas(db, MEDIODIA + DIA), 0);
+  assert.equal(seguida(db, 'p-1').encontrada_id, 'p-2', 'sin otra, se queda');
+
+  sale(db, 'p-3');
+  assert.equal(vueltaDesiertas(db, MEDIODIA + 2 * DIA), 1);
+  assert.equal(seguida(db, 'p-1').encontrada_id, 'p-3', 'de la misma fecha, pero abierta');
+});
+
+test('should_spread_the_search_over_several_rounds_without_leaving_any_out', () => {
+  const { db } = base();
+  const temas = [
+    'Cuadros de mando',
+    'Reparación de ascensores',
+    'Vigilancia nocturna',
+    'Seguro de flota',
+    'Jardinería',
+  ];
+  temas.forEach((titulo, i) => {
+    contrato(db, `p-d${i}`, [r('3', 30, 0)], { titulo });
+    seguirDesierta(db, { licitacion_id: `p-d${i}`, lote: '' }, 1, AHORA);
+    sale(db, `p-v${i}`, { titulo });
+  });
+  // La última ya se buscó ayer: va detrás de las que no se han buscado nunca.
+  db.prepare("UPDATE desiertas_seguidas SET buscada_en = ? WHERE licitacion_id = 'p-d0'").run(
+    new Date(MEDIODIA - DIA).toISOString(),
+  );
+  // Cada vez que se mira el reloj han pasado 200 ms: caben dos por vuelta.
+  let ms = 0;
+  const lento = () => (ms += 200);
+
+  const vueltas = [0, 1, 2, 3].map((n) => vueltaDesiertas(db, MEDIODIA + n * 60_000, lento));
+
+  assert.deepEqual(vueltas, [2, 2, 1, 0]);
+  assert.equal(reapariciones(db).at(-1)?.[0], 'p-v0');
+  // Aunque una sola ya pase del tope, en cada vuelta se hace una.
+  const lentisimo = () => (ms += 10_000);
+  vueltaDesiertas(db, MEDIODIA + DIA, lentisimo);
+  const hechas = db
+    .prepare('SELECT COUNT(*) AS n FROM desiertas_seguidas WHERE buscada_en = ?')
+    .get(new Date(MEDIODIA + DIA).toISOString()) as { n: number };
+  assert.equal(hechas.n, 1);
 });
 
 test('should_find_the_lot_by_its_own_name', () => {
@@ -593,18 +705,39 @@ test('should_go_on_with_the_next_one_when_one_fails', () => {
   const { db } = base();
   contrato(db, 'p-1', [r('3', 30, 0)], { titulo: TITULO });
   contrato(db, 'p-2', [r('3', 30, 0)], { titulo: 'Reparación de ascensores' });
-  for (const id of ['p-1', 'p-2']) seguirDesierta(db, { licitacion_id: id, lote: '' }, 1, AHORA);
+  seguirDesierta(db, { licitacion_id: 'p-1', lote: '' }, 1, AHORA - HORA);
+  seguirDesierta(db, { licitacion_id: 'p-2', lote: '' }, 1, AHORA);
   sale(db, 'p-3');
   sale(db, 'p-4', { titulo: 'Reparación de ascensores' });
   db.exec(`CREATE TEMP TRIGGER falla BEFORE INSERT ON main.oportunidades WHEN NEW.desierta_de = 'p-1'
     BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END`);
+  // Solo cabe una por vuelta, y la que falla es la primera.
+  let ms = 0;
+  const lento = () => (ms += 10_000);
 
-  assert.equal(vueltaDesiertas(db, AHORA), 1);
-
+  assert.equal(vueltaDesiertas(db, MEDIODIA, lento), 0);
+  assert.equal(seguida(db, 'p-1').buscada_en, new Date(MEDIODIA).toISOString(), 'no se pone otra vez la primera');
+  assert.equal(vueltaDesiertas(db, MEDIODIA + 60_000, lento), 1);
   assert.deepEqual([op(db, 'p-3'), op(db, 'p-4')?.desierta_de], [undefined, 'p-2']);
-  assert.equal(seguida(db, 'p-1').buscada_en, null, 'se vuelve a buscar en la siguiente vuelta');
+
+  // Arreglado el fallo, la primera búsqueda del día siguiente recoge lo que se perdió.
   db.exec('DROP TRIGGER falla');
-  assert.equal(vueltaDesiertas(db, AHORA), 1);
+  db.prepare('UPDATE licitaciones SET vista_en = ?').run(`${hace(40)}T10:00:00.000Z`);
+  assert.equal(vueltaDesiertas(db, MEDIODIA + DIA, PARADO), 1);
+  assert.equal(op(db, 'p-3')?.desierta_de, 'p-1');
+});
+
+test('should_go_on_even_when_the_failure_cannot_be_written_down', () => {
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 30, 0)], { titulo: TITULO });
+  contrato(db, 'p-2', [r('3', 30, 0)], { titulo: 'Reparación de ascensores' });
+  for (const id of ['p-1', 'p-2']) seguirDesierta(db, { licitacion_id: id, lote: '' }, 1, AHORA);
+  sale(db, 'p-4', { titulo: 'Reparación de ascensores' });
+  db.exec(`CREATE TEMP TRIGGER falla BEFORE UPDATE ON main.desiertas_seguidas WHEN NEW.licitacion_id = 'p-1'
+    BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END`);
+
+  assert.equal(vueltaDesiertas(db, AHORA, PARADO), 1);
+  assert.equal(op(db, 'p-4')?.desierta_de, 'p-2');
 });
 
 test('should_leave_followed_renewals_out_once_closed', () => {

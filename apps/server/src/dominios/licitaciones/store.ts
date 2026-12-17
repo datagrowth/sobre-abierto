@@ -261,8 +261,10 @@ ${SQL_CLASIFICACION}${SQL_BUSCADOR}${SQL_BUSQUEDAS}${SQL_PARTICIPACIONES}${SQL_A
 // hay NIF (las plataformas agregadas no lo publican).
 // Con la fecha detrás: las ediciones de un órgano grande se leen de la más reciente hacia atrás.
 // adjudicaciones_desiertas: solo los resultados desiertos, por fecha (desiertas/lista.ts).
+// licitaciones_borradas: solo las retiradas, para saber cuáles son sin leer cada fila (desiertas/lista.ts).
 const INDICES_MIGRADOS = `CREATE INDEX IF NOT EXISTS adjudicaciones_organo ON adjudicaciones(organo_nif);
 CREATE INDEX IF NOT EXISTS adjudicaciones_desiertas ON adjudicaciones(fecha_ref) WHERE ${condicionDesierta()};
+CREATE INDEX IF NOT EXISTS licitaciones_borradas ON licitaciones(id) WHERE borrada_en IS NOT NULL;
 CREATE INDEX IF NOT EXISTS licitaciones_organo_fecha ON licitaciones(organo_nif, actualizada_en);
 CREATE INDEX IF NOT EXISTS licitaciones_organo_norm ON licitaciones(organo_norm, actualizada_en);
 CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3, actualizada_en);`;

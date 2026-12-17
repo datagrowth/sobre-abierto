@@ -97,6 +97,17 @@ export function sigueAbierta(
   return l.fecha_limite > horaLocalEspana(ahoraMs);
 }
 
+/**
+ * Como sigueAbierta, pero sin plazo publicado también vale (un anuncio previo no lo trae): para lo que alguien pidió que
+ * le avisaran. `ahora`, en hora peninsular, como el plazo.
+ */
+export function abiertaOSinPlazo(
+  l: Pick<FilaLicitacion, 'estado' | 'fecha_limite' | 'borrada_en'>,
+  ahora: string,
+): boolean {
+  return ESTADOS_ABIERTOS.has(l.estado) && !l.borrada_en && (!l.fecha_limite || l.fecha_limite > ahora);
+}
+
 // Las reglas que no dependen del plazo: tipo, territorio, palabras que descartan e idioma.
 function cumpleReglas(f: FiltrosData, l: Pick<FilaLicitacion, 'titulo' | 'tipo_contrato' | 'nuts'>): boolean {
   if (f.tipos_contrato.length && !f.tipos_contrato.includes(l.tipo_contrato ?? '')) return false;

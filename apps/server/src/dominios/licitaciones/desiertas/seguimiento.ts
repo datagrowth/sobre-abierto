@@ -1,5 +1,6 @@
 // «Avisarme si vuelve a salir»: seguir una desierta y recibir en Oportunidades lo parecido que publique su órgano.
 import { emitir } from '../../../nucleo/eventos.js';
+import { horaLocalEspana } from '../../../nucleo/fechas.js';
 import { logger } from '../../../nucleo/log.js';
 import { errorMessage, fail, ok, type Result } from '../../../nucleo/result.js';
 import {
@@ -15,15 +16,19 @@ import { palabrasObjeto, pesosDe } from '../antecedentes/texto.js';
 import { anotarDescarte, QUIEN_AUTOMATICO } from '../gonogo.js';
 import type { RenovacionData } from '../indices/renovaciones.js';
 import { lotesDeDatos } from '../lotes.js';
+import { abiertaOSinPlazo } from '../prefiltro.js';
 import { obtenerLicitacion, type Db, type FilaLicitacion } from '../store.js';
-import { fechaDesierta, ventana } from './lista.js';
+import { fechaDesierta } from './lista.js';
 
-// Una persona sigue una desierta (licitación y lote) durante los 12 meses que está en la lista. Cada hora se busca lo
-// que su órgano ha abierto después con un objeto parecido, con la regla de los antecedentes, y entra en Por revisar
-// marcado con `desierta_de`. Como lo parecido puede no ser lo mismo, se sigue buscando aunque ya haya salido algo.
+// Una persona sigue una desierta (licitación y lote). Mientras esté en la lista de desiertas, cada hora se busca lo que
+// su órgano ha abierto después con un objeto parecido, con la regla de los antecedentes, y entra en Por revisar marcado
+// con `desierta_de`. Como lo parecido puede no ser lo mismo, se sigue buscando aunque ya haya salido algo.
 const log = logger('licitaciones');
 
 const HORA_MS = 3_600_000;
+// SQLite es síncrono y leer un órgano de 20.000 licitaciones cuesta cientos de milisegundos: pasado este tiempo no se
+// empieza otra búsqueda, y las que faltan quedan para la vuelta siguiente (un minuto).
+const TOPE_VUELTA_MS = 300;
 const MAX_HALLADAS = 5;
 const MOTIVO_DESIERTA = 'quedó desierta antes';
 const MOTIVO_RECUPERADA = 'Se parece a un contrato que quedó desierto y que seguías.';
@@ -68,20 +73,32 @@ type Seguida = {
   encontrada_id: string | null;
 };
 
-// Lo que el órgano tiene abierto y ha publicado desde que quedó desierta. Tras la primera búsqueda, solo lo que la
-// plataforma ha visto desde la anterior, con una hora de margen: lo que la ingesta estaba guardando entonces.
-function abiertasDelOrgano(db: Db, s: Seguida, clave: ClaveOrgano): Set<string> {
+// Desde cuándo tiene que haberla visto la plataforma por primera vez, o null si da igual. La primera búsqueda de cada
+// día mira todo lo abierto: algo ya conocido puede empezar a parecerse después (un anuncio previo que se publica, otro
+// título, una retirada que vuelve). Las demás del día, solo lo visto desde la anterior, con una hora de margen: lo que
+// la ingesta estaba guardando entonces.
+function vistaDesde(s: Seguida, ahora: string): string | null {
+  if (s.buscada_en === null || s.buscada_en.slice(0, 10) !== ahora.slice(0, 10)) return null;
+  return new Date(Date.parse(s.buscada_en) - HORA_MS).toISOString();
+}
+
+// Lo que el órgano tiene abierto y en plazo, publicado desde que quedó desierta. El estado va también en la consulta
+// para no leer lo cerrado: lo que sigue a `datos` en la fila cuesta.
+function abiertasDelOrgano(db: Db, s: Seguida, clave: ClaveOrgano, ahoraMs: number): Set<string> {
   const organo = sqlOrgano(clave, 'l');
-  const vistas = s.buscada_en === null ? [] : [new Date(Date.parse(s.buscada_en) - HORA_MS).toISOString()];
+  const desde = vistaDesde(s, new Date(ahoraMs).toISOString());
   const filas = db
     .prepare(
-      `SELECT l.id FROM licitaciones l
+      `SELECT l.id, l.estado, l.fecha_limite, l.borrada_en FROM licitaciones l
     WHERE ${organo.sql} AND l.actualizada_en >= ? AND l.id <> ? AND l.estado IN ('PRE', 'PUB')
-      AND l.borrada_en IS NULL AND COALESCE(l.publicada_en, l.actualizada_en) >= ?
-      ${vistas.length ? 'AND l.vista_en >= ?' : ''}`,
+      AND COALESCE(l.publicada_en, l.actualizada_en) >= ? ${desde === null ? '' : 'AND l.vista_en >= ?'}`,
     )
-    .all(...organo.args, s.desierta_en, s.licitacion_id, s.desierta_en, ...vistas) as { id: string }[];
-  return new Set(filas.map((f) => f.id));
+    .all(...organo.args, s.desierta_en, s.licitacion_id, s.desierta_en, ...(desde === null ? [] : [desde])) as Pick<
+    FilaLicitacion,
+    'id' | 'estado' | 'fecha_limite' | 'borrada_en'
+  >[];
+  const hoy = horaLocalEspana(ahoraMs);
+  return new Set(filas.filter((f) => abiertaOSinPlazo(f, hoy)).map((f) => f.id));
 }
 
 // Con qué se compara: el título y, si la desierta es un lote, también su nombre; con el importe y los CPV del lote.
@@ -109,13 +126,23 @@ function objetosDe(fila: FilaLicitacion, idLote: string): { contrato: Objeto; lo
 
 type Busqueda = { halladas: Candidata[]; encontrada: string | null };
 
+// La encontrada antes, si sigue abierta: una cerrada o retirada no le quita el sitio a otra.
+function encontradaAbierta(db: Db, s: Seguida, delOrgano: Candidata[]): Candidata | undefined {
+  const abierta = db
+    .prepare("SELECT 1 FROM licitaciones WHERE id = ? AND estado IN ('PRE', 'PUB') AND borrada_en IS NULL")
+    .get(s.encontrada_id);
+  return abierta ? delOrgano.find((c) => c.id === s.encontrada_id) : undefined;
+}
+
 // Leer el órgano entero es lo caro: solo se hace si tiene algo abierto que mirar.
-function buscar(db: Db, s: Seguida, cache: CacheOrganos): Busqueda {
+function buscar(db: Db, s: Seguida, cache: CacheOrganos, ahoraMs: number): Busqueda {
   const nada: Busqueda = { halladas: [], encontrada: s.encontrada_id };
+  // La misma regla que la lista: otra versión pudo adjudicarla, o ya pasaron los 12 meses. Se conserva por si vuelve.
+  if (fechaDesierta(db, s, ahoraMs) === null) return nada;
   const fila = obtenerLicitacion(db, s.licitacion_id);
   const clave = fila && claveOrgano(fila);
   if (!fila || !clave) return nada;
-  const abiertas = abiertasDelOrgano(db, s, clave);
+  const abiertas = abiertasDelOrgano(db, s, clave, ahoraMs);
   if (!abiertas.size) return nada;
   const delOrgano = candidatasDelOrgano(db, clave, cache);
   const objeto = objetosDe(fila, s.lote);
@@ -131,10 +158,9 @@ function buscar(db: Db, s: Seguida, cache: CacheOrganos): Busqueda {
     objetos.flatMap((o) => buscarEdiciones(candidatas, o, pesos, MAX_HALLADAS)).map((c) => [c.id, c]),
   );
   // La más reciente, contando la que ya estaba: en esta búsqueda puede salir solo una anterior a ella.
-  const previa = delOrgano.find((c) => c.id === s.encontrada_id);
   const reciente = [...halladas.values()].reduce<Candidata | undefined>(
     (m, c) => (m && m.fecha >= c.fecha ? m : c),
-    previa,
+    encontradaAbierta(db, s, delOrgano),
   );
   return { halladas: [...halladas.values()], encontrada: reciente?.id ?? s.encontrada_id };
 }
@@ -185,28 +211,46 @@ function guardarBusqueda(db: Db, s: Seguida, b: Busqueda, ahora: string): number
   return marcadas;
 }
 
+// Una búsqueda que falla también cuenta como hecha: si no, sería la primera de todas las vueltas y dejaría sin turno a
+// las demás. Lo que se pierda lo recoge la primera búsqueda del día siguiente, que mira todo lo abierto.
+function apuntarFallida(db: Db, s: Seguida, ahora: string): void {
+  try {
+    db.prepare('UPDATE desiertas_seguidas SET buscada_en = ? WHERE licitacion_id = ? AND lote = ?').run(
+      ahora,
+      s.licitacion_id,
+      s.lote,
+    );
+  } catch (err) {
+    log.error('desierta sin apuntar', { id: s.licitacion_id, lote: s.lote, error: errorMessage(err) });
+  }
+}
+
 /**
  * Busca, como mucho una vez por hora, si ha vuelto a salir lo que se sigue; lo que aparece entra en Por revisar.
- * Devuelve cuántas licitaciones ha marcado.
+ * Primero lo que lleva más sin buscarse, hasta TOPE_VUELTA_MS (al menos una). Devuelve cuántas licitaciones ha marcado.
+ * `reloj`: milisegundos, para medir ese tope.
  */
-export function vueltaDesiertas(db: Db, ahoraMs = Date.now()): number {
+export function vueltaDesiertas(db: Db, ahoraMs = Date.now(), reloj: () => number = () => performance.now()): number {
   const ahora = new Date(ahoraMs).toISOString();
+  // En SQLite los null van delante: las que no se han buscado nunca.
   const seguidas = db
     .prepare(
       `SELECT licitacion_id, lote, desierta_en, buscada_en, encontrada_id FROM desiertas_seguidas
-    WHERE desierta_en >= ? AND (buscada_en IS NULL OR buscada_en < ?)`,
+    WHERE buscada_en IS NULL OR buscada_en < ? ORDER BY buscada_en, creada_en`,
     )
-    .all(ventana(ahoraMs).minimo, new Date(ahoraMs - HORA_MS).toISOString()) as Seguida[];
+    .all(new Date(ahoraMs - HORA_MS).toISOString()) as Seguida[];
   const cache: CacheOrganos = new Map();
+  const inicio = reloj();
   let marcadas = 0;
-  for (const s of seguidas) {
-    // Una que falla se vuelve a buscar en la siguiente vuelta y no para a las demás.
+  for (const [i, s] of seguidas.entries()) {
+    if (i > 0 && reloj() - inicio >= TOPE_VUELTA_MS) break;
     try {
-      const b = buscar(db, s, cache);
+      const b = buscar(db, s, cache, ahoraMs);
       // Inmediata: el hilo de la ingesta también escribe, y entre leer la oportunidad y cambiarla no puede tocarla.
       marcadas += db.transaction(() => guardarBusqueda(db, s, b, ahora)).immediate();
     } catch (err) {
       log.error('desierta sin buscar', { id: s.licitacion_id, lote: s.lote, error: errorMessage(err) });
+      apuntarFallida(db, s, ahora);
     }
   }
   return marcadas;
