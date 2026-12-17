@@ -266,8 +266,8 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // Columnas añadidas después de la primera versión del esquema. cambiada_a_mano: una
 // persona fijó el estado (el código ya no lo toca); descarte_automatico: la descartó el
 // código (un excluyente que la empresa no cumple), con el motivo en motivo_descarte.
-// reaparecida_en: cuándo volvió sola a Nuevas (p. ej. al publicar sus pliegos): para la
-// novedad cuenta esa fecha y no la de creación.
+// reaparecida_en: cuándo entró en Nuevas tras la criba (la hora de la criba, cuando Hermes la deja en Por revisar)
+// o cuándo volvió sola (p. ej. al publicar sus pliegos): para la novedad cuenta esa fecha y no la de creación.
 // origen: «feed» (en vivo) o «historico» (ZIP anual o mensual). Es solo un dato: el
 // prefiltro mira lo abierto y en plazo venga de donde venga.
 // adjudicaciones.organo_nif, cpvs, nuts y fecha_ref copian de la licitación lo que

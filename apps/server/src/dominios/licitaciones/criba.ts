@@ -368,16 +368,27 @@ export function aplicarCriba(db: Db, criba: CribaData): Result<Record<'interesa'
   if (problema) return fail('invalid_input', problema);
   const cuenta = { interesa: 0, revisar: 0, descartar: 0 };
   const ts = new Date().toISOString();
+  // Desde la criba cuenta como nueva para los correos: la licitación no llega a Por revisar antes.
   const actualizar =
-    db.prepare(`UPDATE oportunidades SET estado = ?, veredicto_ia = ?, motivo_ia = ?, confianza_ia = ?, lotes_interes = ?, actualizada_en = ?
+    db.prepare(`UPDATE oportunidades SET estado = ?, veredicto_ia = ?, motivo_ia = ?, confianza_ia = ?, lotes_interes = ?, actualizada_en = ?,
+    reaparecida_en = COALESCE(?, reaparecida_en)
     WHERE licitacion_id = ? AND estado = 'candidata'`);
   db.transaction(() => {
     for (const v of criba.veredictos) {
       const lotes = v.lotes?.length ? JSON.stringify(v.lotes) : null;
+      const reaparecida = v.veredicto === 'descartar' ? null : ts;
       // Lo que una persona ya sacó de candidata no cambia: ni cuenta ni baja pliegos.
       if (
-        actualizar.run(ESTADO_POR_VEREDICTO[v.veredicto], v.veredicto, v.motivo, v.confianza, lotes, ts, v.id)
-          .changes === 0
+        actualizar.run(
+          ESTADO_POR_VEREDICTO[v.veredicto],
+          v.veredicto,
+          v.motivo,
+          v.confianza,
+          lotes,
+          ts,
+          reaparecida,
+          v.id,
+        ).changes === 0
       )
         continue;
       cuenta[v.veredicto] += 1;

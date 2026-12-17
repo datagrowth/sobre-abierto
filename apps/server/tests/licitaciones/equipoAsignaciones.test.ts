@@ -138,7 +138,7 @@ test('should_count_won_offers_and_show_where_someone_is_in_the_card', () => {
   assert.deepEqual(ficha.data?.disponibilidad, { estado: 'parcial', motivo: '2 ofertas en curso', hasta: null });
   assert.equal(ficha.data?.cv.antiguo, false);
   assert.equal(
-    fichaDeEquipo(db, id, [], new Date(Date.parse('2027-12-01T00:00:00Z'))).data?.cv.antiguo,
+    fichaDeEquipo(db, id, [], new Date(Date.now() + 400 * 86_400_000)).data?.cv.antiguo,
     true,
     'más de 12 meses después del alta con CV',
   );
