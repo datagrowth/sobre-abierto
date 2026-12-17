@@ -271,3 +271,49 @@ test('should_compare_each_version_with_its_own_rule_and_the_lots_in_play', (t) =
   const fechas = db.prepare('SELECT solo_precio_en, sin_memoria_en FROM oportunidades WHERE licitacion_id = ?');
   assert.deepEqual({ ...(fechas.get('p-80026') as object) }, { solo_precio_en: null, sin_memoria_en: null });
 });
+
+const CON_MEMORIA: Criterio[] = [
+  { ...PRECIO, peso: 60 },
+  { tipo: 'SUBJ', subtipo: '99', descripcion: 'Memoria técnica', peso: 40 },
+];
+
+test('should_count_from_the_ficha_when_an_older_one_still_denied_the_label', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  version(t, 'p-80027', { hora: '00:30', criterios: CON_MEMORIA });
+  entra('p-80027');
+  ficha('p-80027', '2026-10-23T02:00:00.000Z', 'juicio_valor');
+  // La rectificación quita la memoria, pero manda la ficha hasta que Hermes la regenera.
+  version(t, 'p-80027', { hora: '05:00', criterios: [PRECIO] });
+  assert.equal(avisa('p-80027', '04:00'), false, 'la ficha de las 2:00 aún dice que hay memoria');
+
+  ficha('p-80027', '2026-10-23T08:00:00.000Z', 'formula');
+  assert.equal(avisa('p-80027', '06:00'), true, 'la etiqueta es de las 8:00, no de las 5:00');
+  assert.equal(avisa('p-80027', '09:00'), false);
+});
+
+test('should_not_tell_again_when_the_placsp_takes_the_label_away_and_gives_it_back', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  version(t, 'p-80028', { hora: '00:30', criterios: [PRECIO] });
+  entra('p-80028');
+  assert.equal(avisa('p-80028', '00:00'), true, 'se sabía al entrar');
+  version(t, 'p-80028', { hora: '05:00', criterios: CON_MEMORIA });
+  assert.equal(avisa('p-80028', '00:00'), false);
+
+  version(t, 'p-80028', { hora: '08:00', criterios: [PRECIO] });
+  assert.equal(avisa('p-80028', '07:00'), false, 'ya se avisó al entrar');
+  assert.equal(avisa('p-80028', '00:00'), true);
+});
+
+test('should_tell_when_the_label_was_lost_before_entering_the_list', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  version(t, 'p-80029', { hora: '00:30', criterios: [PRECIO] });
+  entra('p-80029');
+  const pon = (campos: string) =>
+    db.prepare(`UPDATE oportunidades SET ${campos} WHERE licitacion_id = 'p-80029'`).run();
+  pon("estado = 'candidata'");
+  version(t, 'p-80029', { hora: '02:00', criterios: CON_MEMORIA });
+  pon("estado = 'nueva', reaparecida_en = '2026-10-23T03:00:00.000Z'"); // la criba
+
+  version(t, 'p-80029', { hora: '08:00', criterios: [PRECIO] });
+  assert.equal(avisa('p-80029', '07:00'), true, 'en la lista nunca se había visto con la etiqueta');
+});

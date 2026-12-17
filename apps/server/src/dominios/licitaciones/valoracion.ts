@@ -109,6 +109,7 @@ function conMarcas(marcas: Marca[], origen: Valoracion['origen']): Valoracion | 
 }
 
 function valoracionPlacsp(f: FilaLotes, criterios: CriterioPlacsp[]): Valoracion | null {
+  if (!criterios.length) return null; // Sin leer los lotes, que es lo que más cuesta.
   const { lotes, presentacion, ambito } = lotesDeFila(f);
   const ids = lotes.map((l) => l.id);
   // Un criterio de un lote que el contrato no lista: datos incoherentes, no se etiqueta.
@@ -165,10 +166,10 @@ export function cumpleValoracion(v: Valoracion | null, filtro: readonly TipoValo
   return filtro.some((tipo) => (tipo === 'sin_memoria' ? v.marcas.length > 0 : v.marcas.some((m) => m.tipo === tipo)));
 }
 
-/** Los tipos que el contrato no cumplía con la versión anterior de la PLACSP y cumple con la nueva, sin mirar la ficha. */
-export function tiposNuevos(antes: FilaLotes, despues: FilaLotes): TipoValoracion[] {
-  const [previa, nueva] = [valoracionDe(antes), valoracionDe(despues)];
-  return TIPOS_VALORACION.filter((tipo) => !cumpleValoracion(previa, [tipo]) && cumpleValoracion(nueva, [tipo]));
+/** Los filtros que cumple el contrato con lo que dice la PLACSP, sin mirar la ficha. */
+export function tiposPlacsp(f: FilaLotes): TipoValoracion[] {
+  const valoracion = valoracionDe(f);
+  return TIPOS_VALORACION.filter((tipo) => cumpleValoracion(valoracion, [tipo]));
 }
 
 // oportunidades.solo_precio_en y sin_memoria_en: cuándo lo dijo una versión posterior de la PLACSP (store.ts).
@@ -178,19 +179,27 @@ type FilaValorable = FilaLotes & FechasPlacsp & { id: string; creada_en: string 
 type ValoracionLeida = { valoracion: Valoracion | null; desde: string | null };
 type FichaLeida = { criterios: string | null; regla: string | null; creada_en: string };
 
-/** Cuándo dio la etiqueta la primera ficha que la dio, con sus propios criterios y no con lo que publica hoy la PLACSP. */
-function primeraFicha(nuevasPrimero: FichaLeida[], filtro: readonly TipoValoracion[]): string | null {
-  return (
-    nuevasPrimero.filter((x) => cumpleValoracion(valoracionDe({ datos: '{}' }, x.criterios), filtro)).at(-1)
-      ?.creada_en ?? null
-  );
+/**
+ * El primer momento, desde la entrada en la lista, en que la valoración que valía entonces cumplía el tipo. Manda la
+ * última ficha que ya había, y lo que publica hoy la PLACSP solo se conoce desde la fecha de su columna (null: desde
+ * siempre); antes, la ficha va sola. fichas: de la más antigua a la más nueva.
+ */
+function cumpleDesde(f: FilaValorable, entrada: string, fichas: FichaLeida[], tipo: TipoValoracion): string {
+  const publicada = f[`${tipo}_en`];
+  const cumplia = (momento: string): boolean => {
+    const ficha = fichas.filter((x) => x.creada_en <= momento).at(-1);
+    const conocida = publicada === null || momento >= publicada;
+    const datos = conocida ? { ...f, regla_ficha: ficha?.regla ?? null } : { datos: '{}' };
+    return cumpleValoracion(valoracionDe(datos, ficha?.criterios), [tipo]);
+  };
+  const primero = [publicada ?? entrada, ...fichas.map((x) => x.creada_en)].sort().find(cumplia);
+  return primero && primero > entrada ? primero : entrada;
 }
 
 /**
  * Lee la valoración de cada fila con sus fichas aprobadas. La vigente es la última (la de id mayor). `desde` es la
- * entrada en la lista (creada_en de la fila) o, si la etiqueta se supo después, lo primero que la dio: una versión de
- * la PLACSP o una ficha. Así la licitación es nueva para quien filtra cuando llega la etiqueta, y no otra vez cuando la
- * ficha se regenera o la PLACSP la confirma.
+ * entrada en la lista (creada_en de la fila) o, si la etiqueta se supo después, cuándo se supo. Así la licitación es
+ * nueva para quien filtra cuando llega la etiqueta, y no otra vez cuando la ficha se regenera o la PLACSP la confirma.
  */
 export function lectorValoracion(
   db: Db,
@@ -203,18 +212,14 @@ export function lectorValoracion(
   return (f) => {
     const vigente = fichas.get(f.id) as FichaLeida | undefined;
     const valoracion = valoracionDe({ ...f, regla_ficha: vigente?.regla ?? null }, vigente?.criterios);
-    if (!cumpleValoracion(valoracion, filtro)) return { valoracion, desde: null };
-    const dePlacsp = vigente ? valoracionDe({ ...f, regla_ficha: null }) : valoracion;
-    const fechas = filtro.filter((tipo) => cumpleValoracion(dePlacsp, [tipo])).map((tipo) => f[`${tipo}_en`]);
-    // Ya se sabía al entrar. Las demás fichas solo se leen si la fecha depende de ellas: cada una pesa decenas de KB.
-    if (!filtro.length || fechas.includes(null)) return { valoracion, desde: f.creada_en };
-    const deFicha = vigente ? primeraFicha(fichas.all(f.id) as FichaLeida[], filtro) : null;
-    const seSupo = [...fechas, deFicha].filter((x) => x !== null).sort()[0] ?? null;
-    const desde =
-      [f.creada_en, seSupo]
-        .filter((x) => x !== null)
-        .sort()
-        .at(-1) ?? null;
-    return { valoracion, desde };
+    const entrada = f.creada_en;
+    if (entrada === null || !cumpleValoracion(valoracion, filtro)) return { valoracion, desde: null };
+    const tipos = filtro.filter((tipo) => cumpleValoracion(valoracion, [tipo]));
+    // Si al entrar ya valía lo mismo que hoy, no hace falta la historia de fichas: cada una pesa decenas de KB.
+    const yaEntonces = (x: string | null | undefined) => !x || x <= entrada;
+    if (!tipos.length || (yaEntonces(vigente?.creada_en) && tipos.some((tipo) => yaEntonces(f[`${tipo}_en`]))))
+      return { valoracion, desde: entrada };
+    const historia = vigente ? (fichas.all(f.id) as FichaLeida[]).reverse() : [];
+    return { valoracion, desde: tipos.map((tipo) => cumpleDesde(f, entrada, historia, tipo)).sort()[0] ?? entrada };
   };
 }
