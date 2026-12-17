@@ -23,10 +23,21 @@ test('should_save_the_list_query_without_tab_or_page', () => {
   });
 });
 
+test('should_save_what_scores_with_the_search', () => {
+  const c = consultaParaGuardar({ filtros: { ...FILTROS, valoracion: ['sin_memoria'] } });
+  assert.equal(c.valoracion, 'sin_memoria');
+  assert.equal('valoracion' in consultaParaGuardar({ filtros: FILTROS }), false);
+});
+
 test('should_open_a_saved_search_back_as_the_same_list_filters', () => {
   const vuelta = deConsulta(consultaParaGuardar({ texto: 'formación', pliegos: true, filtros: FILTROS }));
   assert.deepEqual(vuelta, { texto: 'formación', pliegos: true, filtros: FILTROS });
   assert.deepEqual(deConsulta({}).filtros.opinion, ['interesa', 'revisar', 'descartar'], 'sin opinión guardada, todas');
+  assert.deepEqual(deConsulta({}).filtros.valoracion, [], 'sin etiqueta guardada, sin filtro');
+  assert.deepEqual(deConsulta({ valoracion: 'solo_precio,sin_memoria' }).filtros.valoracion, [
+    'solo_precio',
+    'sin_memoria',
+  ]);
 });
 
 test('should_suggest_a_name_from_the_text_or_the_cpvs', () => {

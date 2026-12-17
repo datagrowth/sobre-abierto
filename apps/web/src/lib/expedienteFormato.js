@@ -24,6 +24,11 @@ function lotesDe(item) {
   return nombrados.length === 1 ? nombrados : [];
 }
 
+/** El criterio con su lote si lo trae («Lote 2: Precio»): los de la PLACSP lo traen; los de la ficha, no. */
+export function textoCriterio(c) {
+  return c?.lote != null && c.lote !== '' ? `Lote ${c.lote}: ${c.descripcion}` : c.descripcion;
+}
+
 /** Los ids de los lotes de interés de una licitación («lotes_interes» de la web). */
 export function idsInteres(f) {
   return (f?.lotes_interes ?? []).map((l) => String(l?.id ?? l)).filter(Boolean);

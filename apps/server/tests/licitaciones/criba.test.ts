@@ -16,6 +16,7 @@ import {
   tocaCribar,
 } from '../../src/dominios/licitaciones/criba.js';
 import { colaCriba } from '../../src/dominios/licitaciones/programado.js';
+import { nuevasDeBusqueda } from '../../src/dominios/licitaciones/busquedasGuardadas.js';
 import {
   descartarPorIdioma,
   FILTROS_INICIALES,
@@ -525,4 +526,26 @@ test('should_compare_deadlines_with_the_time_in_spain_and_not_with_utc', () => {
     1,
     'la nueva se lista aunque haya cerrado',
   );
+});
+
+test('should_count_a_tender_as_new_from_the_criba_and_not_from_when_it_was_found', () => {
+  const caso = (titulo: string) => ({ titulo, publicada: '2026-10-01', limite: '2026-12-01T14:00:00' });
+  const { db, ids } = conCandidatas([caso('Analítica de datos'), caso('Analítica de ruido')]);
+  db.prepare("UPDATE oportunidades SET creada_en = '2026-10-04T06:00:00.000Z'").run();
+  const lote = crearLotes(db, 40)[0]!;
+  const v = (id: string, veredicto: 'interesa' | 'descartar') => ({
+    id,
+    veredicto,
+    motivo: 'Encaja con el perfil',
+    confianza: 0.9,
+  });
+  assert.equal(aplicarCriba(db, { lote, veredictos: [v(ids[0]!, 'interesa'), v(ids[1]!, 'descartar')] }).error, null);
+  // El correo de las 8:00 salió antes de la criba: la que pasó le toca al siguiente.
+  const nuevas = nuevasDeBusqueda(db, { consulta: {} }, '2026-10-04T08:00:00.000Z', AHORA);
+  assert.deepEqual(
+    nuevas.items.map((x) => x.id),
+    [ids[0]],
+  );
+  const fecha = db.prepare('SELECT reaparecida_en AS r FROM oportunidades WHERE licitacion_id = ?');
+  assert.deepEqual(fecha.get(ids[1]), { r: null }, 'la descartada no entra en Por revisar');
 });

@@ -18,7 +18,7 @@ Algunas acciones concretas:
 
 | Acción | Quién |
 |---|---|
-| Marca, Empresa, Usuarios, Avisos (resumen semanal), Drive, Hermes e Integraciones en Ajustes | `admin` ([Configuración](../empezar/configuracion.md#en-la-web-ajustes)) |
+| Marca, Empresa, Usuarios, Avisos (resumen por correo), Drive, Hermes e Integraciones en Ajustes | `admin` ([Configuración](../empezar/configuracion.md#en-la-web-ajustes)) |
 | Fuentes y filtros en Ajustes | `editor` y `admin` |
 | Abrir la Consola de Hermes | `admin` ([La instalación en producción](../operar/produccion.md#dominios)) |
 | Crear tokens de la API de lectura para BI | `admin` ([Administración](../guia/administracion.md#api-de-lectura-para-bi)) |

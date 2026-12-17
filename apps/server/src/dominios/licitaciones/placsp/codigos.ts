@@ -71,6 +71,9 @@ export const PRESENTACION_LOTES: Record<string, string> = {
 // Resultados con adjudicatario e importe: los que cuentan para bajas y competidores.
 export const RESULTADOS_ADJUDICADOS = new Set(['1', '2', '8', '9']);
 
+// Resultados que dicen que nadie se queda el contrato: desierto, y desierto provisional o definitivo.
+export const RESULTADOS_DESIERTOS = new Set(['3', '6', '7']);
+
 // Estados en los que aún se puede presentar oferta.
 export const ESTADOS_ABIERTOS = new Set(['PRE', 'PUB']);
 

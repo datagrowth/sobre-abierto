@@ -38,7 +38,9 @@ El rango de importe vale también para lo ya cribado: lo que pasó sin importe p
   (`Conocimiento/Empresa/perfil-licitaciones.md`): interesa, revisar o descartar, con
   motivo y confianza (interesa y revisar entran igual en **Nuevas**; el veredicto se ve en la fila) y, en licitaciones con lotes, los **lotes de interés** con el motivo
   de cada uno (se comprueba que existan, que no pasen del máximo, uno solo si la regla es
-  «a un solo lote» y ninguno suelto si hay que ir a todos). Cada candidata lleva el
+  «a un solo lote» y ninguno suelto si hay que ir a todos). Hermes recibe los criterios del
+  contrato y los de los lotes que encajan en el prefiltro (todos si no encaja ninguno), hasta 10 en total y cada uno
+  con su lote. Cada candidata lleva el
   **nivel de indicios** de licitación con nombre (ver **Antecedentes**), el adjudicatario
   anterior y los indicios principales: con nivel alto Hermes lo dice en el motivo y baja
   la confianza, sin descartar solo por eso. Las **formaciones** (cursos, planes de
@@ -87,7 +89,7 @@ solvencia tiene otra norma para las **empresas de nueva creación** (menos de ci
 90.4 LCSP) y la empresa lo es según su fecha de constitución, la fila enseña directamente esa
 norma, con su página, y la regla general debajo en pequeño), **Resumen** (datos, lotes con su regla de presentación y
 lo que eligió la criba, una sola lista de criterios —los de la ficha o, sin
-ella, los de la PLACSP— con, debajo, los topes que fija el guion de la oferta para los criterios
+ella, los de la PLACSP, cada uno con su lote si lo tiene— con, debajo, los topes que fija el guion de la oferta para los criterios
 automáticos y el **precio máximo por lote** que trae el guion («Lote 2: máx. 115,50 € por
 alumno» o, si no consta, «Lote 2: no consta el máximo por alumno (presupuesto del lote
 6.352,50 €)»; un «precio máximo 0» escrito en un criterio se lee «precio máximo: no consta (ver

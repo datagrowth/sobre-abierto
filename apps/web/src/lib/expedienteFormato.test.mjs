@@ -7,6 +7,7 @@ import {
   filtrarPorLotes,
   idsInteres,
   resumenExcluyentes,
+  textoCriterio,
 } from './expedienteFormato.js';
 import { requisitosALaVista, requisitosDeFicha } from './licitacionesFormato.js';
 import { rutaComprobaciones } from './rutas.js';
@@ -157,4 +158,31 @@ test('should_not_warn_when_only_quality_is_known', () => {
   // Assert
   assert.deepEqual(linea, { texto: 'Fiabilidad de la ficha: calidad 91/100.', avisa: false });
   assert.equal(sinFicha, null);
+});
+
+test('should_name_the_lot_of_a_criterion_only_when_it_has_one', () => {
+  assert.equal(textoCriterio({ descripcion: 'Precio', lote: '2' }), 'Lote 2: Precio');
+  assert.equal(textoCriterio({ descripcion: 'Precio' }), 'Precio');
+  assert.equal(textoCriterio({ descripcion: 'Precio', lote: null }), 'Precio');
+});
+
+test('should_keep_filtering_criteria_by_the_lot_they_now_carry', () => {
+  // Arrange: la PLACSP ya manda el lote de cada criterio; los de la ficha siguen diciéndolo en el texto.
+  const criterios = [
+    { descripcion: 'Precio', lote: null },
+    { descripcion: 'Precio', lote: '1' },
+    { descripcion: 'Mejoras', lote: '2' },
+    { descripcion: 'Lote 1: Plazo de entrega' },
+  ];
+
+  // Act
+  const deInteres = filtrarPorLotes(criterios, ['2'], false);
+
+  // Assert
+  assert.deepEqual(
+    deInteres.map((c) => c.descripcion),
+    ['Precio', 'Mejoras'],
+  );
+  assert.equal(filtrarPorLotes(criterios, ['2'], true).length, 4, 'con «todos», no se quita nada');
+  assert.equal(filtrarPorLotes(criterios, [], false).length, 4, 'sin lotes de interés, no se quita nada');
 });

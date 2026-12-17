@@ -4,7 +4,7 @@ import type { Db } from './db.js';
 import { fail, ok, type Result } from './result.js';
 
 // Son plazo a 48 h con algo que impide, resoluciones, menciones, búsquedas guardadas y caducidades de la carpeta
-// Empresa. El resumen semanal no va aquí: a quién llega lo decide un admin (avisos.ts).
+// Empresa. El resumen por correo no va aquí: a quién llega lo decide un admin (avisos.ts).
 const AVISOS_PERSONALES = ['urgentes', 'resoluciones', 'menciones', 'busquedas', 'caducidades'] as const;
 export type AvisoPersonal = (typeof AVISOS_PERSONALES)[number];
 export type Preferencias = Record<AvisoPersonal, boolean>;
@@ -66,7 +66,7 @@ export function quienesQuieren(db: Db, aviso: AvisoPersonal): Destinatario[] {
     .map(({ id, nombre, email }) => ({ id, nombre, email }));
 }
 
-/** Las personas activas con email de una lista de ids (los destinatarios del resumen semanal). */
+/** Las personas activas con email de una lista de ids (los destinatarios del resumen por correo). */
 export function destinatariosDe(db: Db, ids: readonly number[]): Destinatario[] {
   if (!ids.length) return [];
   const filas = db

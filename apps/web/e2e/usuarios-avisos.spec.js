@@ -1,5 +1,5 @@
 // Usuarios, avisos e integraciones: un editor no ve la gestión de usuarios ni cambia el
-// resumen semanal; un admin da de alta con una contraseña temporal y elige el resumen; quien entra
+// resumen por correo; un admin da de alta con una contraseña temporal y elige el resumen; quien entra
 // con la temporal la cambia antes de nada; el enlace del calendario se ve una vez y se revoca; y
 // «Guardar búsqueda» guarda lo buscado. El servidor es quien autoriza (permisos.test.ts): aquí, lo que se enseña.
 import { test, expect } from '@playwright/test';
@@ -10,7 +10,7 @@ const json = (route, status, body) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const TEMPORAL = /^[a-km-zA-HJ-NP-Z2-9]{4}(-[a-km-zA-HJ-NP-Z2-9]{4}){3}$/;
 
-test('should_not_show_user_management_to_an_editor_nor_let_them_change_the_weekly_summary', async ({ page }) => {
+test('should_not_show_user_management_to_an_editor_nor_let_them_change_the_summary', async ({ page }) => {
   // Arrange
   await servirFixture(page, 'casoE');
   await entrarComo(page, ELISA);
@@ -29,7 +29,7 @@ test('should_not_show_user_management_to_an_editor_nor_let_them_change_the_weekl
   await expect(page.getByTestId('usuarios-mi-contrasena')).toContainText('elisa@ejemplo.es');
   expect(pedidas).not.toContain('/api/plataforma/usuarios');
   await page.getByRole('tab', { name: 'Avisos' }).click();
-  await expect(page.getByTestId('resumen-semanal')).toContainText('Lo eligen los admin. Tú no lo recibes.');
+  await expect(page.getByTestId('resumen-correo')).toContainText('Lo eligen los admin. Tú no lo recibes.');
   await expect(page.getByTestId('resumen-guardar')).toHaveCount(0);
   await expect(page.getByTestId('aviso-urgentes')).toBeChecked();
 });
@@ -95,16 +95,16 @@ test('should_ask_for_an_own_password_before_entering_with_the_temporary_one', as
   expect(enviada).toEqual({ actual: 'abcd-efgh-jkmn-pqrs', nueva: 'una frase que recuerdo bien' });
 });
 
-test('should_save_the_weekly_summary_day_recipients_and_sections', async ({ page }) => {
+test('should_save_the_summary_days_recipients_and_sections', async ({ page }) => {
   // Arrange
   await servirFixture(page, 'casoE');
   await page.goto('/#/ajustes/avisos');
-  const resumen = page.getByTestId('resumen-semanal');
+  const resumen = page.getByTestId('resumen-correo');
   await expect(resumen).toContainText('Los lunes a las 08:00 (hora de Canarias), a 1 persona');
   await expect(resumen).toContainText('no está configurado (SMTP)');
 
   // Act
-  await resumen.getByLabel('Día', { exact: true }).selectOption({ label: 'viernes' });
+  await page.getByTestId('dia-5').check();
   await page.getByTestId('destinatario-2').check();
   await resumen.getByLabel('Lecciones por revisar').uncheck();
   await page.getByTestId('resumen-guardar').click();
@@ -118,14 +118,42 @@ test('should_save_the_weekly_summary_day_recipients_and_sections', async ({ page
         ruta: '/api/plataforma/avisos/config',
         cuerpo: {
           destinatarios: [1, 2],
-          dia: 5,
+          dias: [1, 5],
           hora: 8,
-          secciones: { plazos: true, nuevas: true, novedades: true, lecciones: false },
+          secciones: { plazos: true, nuevas: true, solo_precio: true, novedades: true, lecciones: false },
         },
       },
     ]);
   await expect(resumen).toContainText('Guardado.');
   await expect(page.getByTestId('busqueda-1')).toContainText('Cada semana · 2 nuevas esta semana');
+});
+
+test('should_keep_the_last_summary_day_marked_and_say_why', async ({ page }) => {
+  // Arrange: el lunes es el único día.
+  await servirFixture(page, 'casoE');
+  await page.goto('/#/ajustes/avisos');
+  const dias = page.getByRole('group', { name: 'Qué días sale' });
+  const lunes = dias.getByRole('checkbox', { name: 'lunes' });
+  await expect(lunes).toBeChecked();
+
+  // Act: sin ratón, con el teclado.
+  await lunes.focus();
+  await page.keyboard.press('Space');
+
+  // Assert: sigue marcado y lo que lo explica está unido a la casilla, no en un title.
+  await expect(lunes).toBeChecked();
+  await expect(lunes).toHaveAccessibleDescription(
+    'Tiene que salir al menos un día: marca otro para poder quitar este.',
+  );
+
+  // Act: con otro día marcado ya se puede quitar el lunes.
+  await dias.getByRole('checkbox', { name: 'martes' }).check();
+  await lunes.uncheck();
+
+  // Assert: ahora el último es el martes, y es él quien lleva la explicación.
+  await expect(lunes).not.toBeChecked();
+  await expect(lunes).toHaveAccessibleDescription('');
+  await expect(dias.getByRole('checkbox', { name: 'martes' })).toHaveAccessibleDescription(/al menos un día/);
 });
 
 test('should_show_the_calendar_link_once_and_revoke_it', async ({ page }) => {

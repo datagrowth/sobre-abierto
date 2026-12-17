@@ -174,7 +174,7 @@ services:
       # Carpetas dentro de Conocimiento: lo que baja el radar y lo que hemos presentado.
       LICITACIONES_CARPETA_RADAR: ${LICITACIONES_CARPETA_RADAR:-Licitaciones/Radar}
       LICITACIONES_CARPETA_PRESENTADAS: ${LICITACIONES_CARPETA_PRESENTADAS:-Licitaciones/Presentadas}
-      # Avisos por email (resumen semanal, plazos, resoluciones, búsquedas guardadas): el SMTP del
+      # Avisos por email (resumen por correo, plazos, resoluciones, búsquedas guardadas): el SMTP del
       # correo de la empresa. Sin SMTP_HOST no sale ningún email (ver docs/operar/correo-calendario-api.md).
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PUERTO: ${SMTP_PUERTO:-587}
