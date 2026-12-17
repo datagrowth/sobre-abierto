@@ -6,6 +6,12 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Corregido
+
+- **Las licitaciones que Hermes criba después del correo no se avisaban nunca**: la novedad contaba desde que la
+  plataforma la encontraba, así que un correo que salía entre ese momento y la criba las dejaba fuera, tanto en las
+  búsquedas guardadas como en el resumen. Ahora cuentan desde la criba, cuando pasan a Por revisar.
+
 ### Cambiado
 
 - Dependencias al día, con avisos de seguridad corregidos: `vite` 8.3.7, `ws` 8.23.3, `engine.io` 6.6.13,
