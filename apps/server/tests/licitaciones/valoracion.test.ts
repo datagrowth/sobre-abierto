@@ -1,0 +1,158 @@
+// Etiquetas «Solo precio» y «Sin memoria técnica»: qué dice cada criterio de la PLACSP o de la ficha y cuándo
+// es mejor no decir nada.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  cumpleValoracion,
+  valoracionDe,
+  type TipoValoracion,
+  type Valoracion,
+} from '../../src/dominios/licitaciones/valoracion.js';
+import type { FilaLotes } from '../../src/dominios/licitaciones/lotes.js';
+
+const c = (
+  tipo: string | null,
+  subtipo: string | null,
+  descripcion: string,
+  peso: number | null,
+  lote: string | null = null,
+) => ({ tipo, subtipo, descripcion, peso, nota: null, lote });
+const precio = (peso: number | null = 100, lote?: string) => c('OBJ', '1', 'Valoración de la oferta', peso, lote);
+const plazo = (peso: number, lote?: string) => c('OBJ', '2', 'Reducción del plazo', peso, lote);
+const memoria = (peso: number, lote?: string) => c('SUBJ', '99', 'Memoria técnica', peso, lote);
+const fila = (criterios: unknown[], lotes: string[] = [], x: Partial<FilaLotes> = {}): FilaLotes => ({
+  datos: JSON.stringify({ criterios, lotes: lotes.map((id) => ({ id })) }),
+  ...x,
+});
+const interes = (id: string) => ({ lotes_interes: JSON.stringify([{ id, motivo: 'Encaja' }]) });
+const deFicha = (descripcion: string, tipo = 'formula', sub: string[] = []) => ({
+  descripcion,
+  peso: 50,
+  tipo,
+  pagina: 1,
+  subcriterios: sub.map((d) => ({ descripcion: d })),
+});
+const resumen = (v: Valoracion | null) => v && `${v.origen}: ${v.marcas.map((m) => m.texto).join(' + ')}`;
+
+const TRES = ['1', '2', '3'];
+const DOCE = Array.from({ length: 12 }, (_, i) => String(i + 1));
+// Lote 1, solo precio; lote 2, sin memoria; lote 3, con memoria.
+const MIXTO = [precio(100, '1'), precio(80, '2'), plazo(20, '2'), precio(60, '3'), memoria(40, '3')];
+
+const CASOS: [string, FilaLotes, unknown[] | null, string | null][] = [
+  // PLACSP, contrato entero
+  ['código oficial de precio', fila([precio()]), null, 'placsp: Solo precio'],
+  ['nombre exacto con otro código', fila([c('OBJ', '99', 'PRECIO.', 100)]), null, 'placsp: Solo precio'],
+  ['«Oferta económica» con otro código', fila([c('OBJ', '2', 'Oferta económica', 100)]), null, 'placsp: Solo precio'],
+  [
+    'una línea que agrupa varios',
+    fila([c('OBJ', '99', 'Oferta económica y otros', 100)]),
+    null,
+    'placsp: Sin memoria técnica',
+  ],
+  ['fórmulas además del precio', fila([precio(80), plazo(20)]), null, 'placsp: Sin memoria técnica'],
+  ['algún juicio de valor', fila([precio(60), memoria(40)]), null, null],
+  ['sin criterios publicados', fila([]), null, null],
+  ['criterio sin tipo', fila([c(null, null, 'Precio', 100)]), null, null],
+  ['faltan puntos por publicar', fila([precio(60)]), null, null],
+  ['pesos redondeados', fila([precio(66.66), precio(33.33)]), null, 'placsp: Solo precio'],
+  ['pesos en otra escala', fila([precio(10)]), null, 'placsp: Solo precio'],
+  ['pesos sin publicar', fila([precio(null)]), null, 'placsp: Solo precio'],
+  [
+    'guardado antes de leer el subtipo',
+    fila([{ tipo: 'OBJ', descripcion: 'Precio', peso: 100 }]),
+    null,
+    'placsp: Solo precio',
+  ],
+  // PLACSP, por lotes
+  ['una marca por etiqueta', fila(MIXTO, TRES), null, 'placsp: Solo precio · lote 1 + Sin memoria técnica · lote 2'],
+  ['solo el lote de interés', fila(MIXTO, TRES, interes('2')), null, 'placsp: Sin memoria técnica · lote 2'],
+  ['el lote de interés lleva memoria', fila(MIXTO, TRES, interes('3')), null, null],
+  [
+    'sin interés, los del prefiltro',
+    fila(MIXTO, TRES, { lotes_prefiltro: '["1","3"]' }),
+    null,
+    'placsp: Solo precio · lote 1',
+  ],
+  [
+    'iguales en todo el contrato',
+    fila(
+      TRES.map((l) => precio(100, l)),
+      TRES,
+      interes('2'),
+    ),
+    null,
+    'placsp: Solo precio',
+  ],
+  [
+    'dos lotes de tres',
+    fila([precio(100, '1'), precio(100, '2'), memoria(100, '3')], TRES),
+    null,
+    'placsp: Solo precio · lotes 1 y 2',
+  ],
+  [
+    'más de cinco, contados',
+    fila([...DOCE.map((l) => precio(100, l)), memoria(100, '13')], [...DOCE, '13']),
+    null,
+    'placsp: Solo precio · 12 lotes',
+  ],
+  [
+    'los del contrato valen en cada lote',
+    fila([precio(80), plazo(20, '1'), memoria(20, '2')], ['1', '2']),
+    null,
+    'placsp: Sin memoria técnica · lote 1',
+  ],
+  ['un lote sin criterios no se conoce', fila([precio(100, '1')], ['1', '2']), null, 'placsp: Solo precio · lote 1'],
+  ['todos obligatorios y uno con memoria', fila(MIXTO, TRES, { presentacion_lotes: '2' }), null, null],
+  [
+    'todos obligatorios y sin memoria',
+    fila(MIXTO.slice(0, 3), ['1', '2'], { presentacion_lotes: '2' }),
+    null,
+    'placsp: Sin memoria técnica',
+  ],
+  // Ficha de Hermes
+  ['la ficha manda', fila([precio()]), [deFicha('Oferta económica'), deFicha('Memoria', 'juicio_valor')], null],
+  ['la ficha solo ve el precio', fila([]), [deFicha('Precio del servicio')], 'ficha: Solo precio'],
+  [
+    'un subcriterio no es el precio',
+    fila([]),
+    [deFicha('Proposición económica', 'formula', ['Precio hora', 'Plazo'])],
+    'ficha: Sin memoria técnica',
+  ],
+  ['ficha sin criterios', fila([precio()]), [], 'placsp: Solo precio'],
+  [
+    'con criterios por lote manda la PLACSP',
+    fila(MIXTO, TRES, interes('1')),
+    [deFicha('Memoria', 'juicio_valor')],
+    'placsp: Solo precio · lote 1',
+  ],
+];
+for (const [caso, f, ficha, esperado] of CASOS)
+  test(`should_label_by_what_scores: ${caso}`, () => {
+    assert.equal(resumen(valoracionDe(f, ficha && JSON.stringify(ficha))), esperado);
+  });
+
+test('should_include_price_only_when_filtering_by_no_memoria', () => {
+  const todas = [valoracionDe(fila([precio()])), valoracionDe(fila([precio(80), plazo(20)])), null];
+  const pasan = (filtro: TipoValoracion[]) => todas.map((v) => cumpleValoracion(v, filtro));
+  assert.deepEqual(pasan(['solo_precio']), [true, false, false]);
+  assert.deepEqual(pasan(['sin_memoria']), [true, true, false]);
+  assert.deepEqual(pasan([]), [true, true, true], 'sin filtro pasa todo');
+});
+
+test('should_not_label_when_the_json_is_not_understood', () => {
+  assert.equal(valoracionDe({ datos: 'no es json' }), null);
+  assert.deepEqual(valoracionDe(fila([precio()]), 'tampoco'), valoracionDe(fila([precio()])));
+  assert.equal(valoracionDe(fila([precio(), { tipo: 'OBJ' }])), null, 'un criterio a medias descarta todos');
+});
+
+test('should_not_label_when_a_criterion_names_a_lot_the_contract_does_not_list', () => {
+  assert.equal(valoracionDe(fila([precio(100), memoria(100, '9')], ['1'])), null);
+  assert.equal(valoracionDe(fila([precio(100), memoria(100, '9')])), null);
+});
+
+test('should_list_up_to_five_lots_in_the_text', () => {
+  const lotes = ['1', '2', '3', '4', '5', '6'];
+  const criterios = [...lotes.slice(0, 4).map((l) => precio(100, l)), memoria(100, '5'), memoria(100, '6')];
+  assert.equal(resumen(valoracionDe(fila(criterios, lotes))), 'placsp: Solo precio · lotes 1, 2, 3 y 4');
+});
