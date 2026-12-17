@@ -21,6 +21,7 @@ import type { GuionBaseData } from './oferta/guion.js';
 import { lotesDeMemoria } from './oferta/memoriaLote.js';
 import { descartarSinAviso, descarteNoGo } from './gonogo.js';
 import { fichasDe } from './ficha.js';
+import { anotarValoracion } from './valoracion.js';
 import { SQL_TABLA_LECCIONES } from './oferta/libroLecciones.js';
 import { temaDeApartado } from './oferta/temasApartado.js';
 
@@ -266,8 +267,8 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // Columnas añadidas después de la primera versión del esquema. cambiada_a_mano: una
 // persona fijó el estado (el código ya no lo toca); descarte_automatico: la descartó el
 // código (un excluyente que la empresa no cumple), con el motivo en motivo_descarte.
-// reaparecida_en: cuándo volvió sola a Nuevas (p. ej. al publicar sus pliegos): para la
-// novedad cuenta esa fecha y no la de creación.
+// reaparecida_en: cuándo entró en Nuevas tras la criba (la hora de la criba, cuando Hermes la deja en Por revisar)
+// o cuándo volvió sola (p. ej. al publicar sus pliegos): para la novedad cuenta esa fecha y no la de creación.
 // origen: «feed» (en vivo) o «historico» (ZIP anual o mensual). Es solo un dato: el
 // prefiltro mira lo abierto y en plazo venga de donde venga.
 // adjudicaciones.organo_nif, cpvs, nuts y fecha_ref copian de la licitación lo que
@@ -287,6 +288,10 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // titulo_palabras: las palabras del objeto ya normalizadas (antecedentes/texto.ts).
 // oportunidades.error_proceso / error_detalle: por qué el proceso automático no la saca adelante
 // (errores.ts, pestaña «Errores»); se recalcula en cada vuelta.
+// oportunidades.solo_precio_en y sin_memoria_en: desde cuándo cumple ese filtro de «Qué puntúa» (valoracion.ts): la hora
+// de la versión de la PLACSP o de la elección de lotes que lo hizo cumplir; si ya lo daba una ficha, la de la ficha; y si
+// se sabía al entrar y otra versión lo quitó, la de la entrada. Null si se sabía al entrar, si aún no lo da nadie o si
+// solo lo ha dado una ficha desde la última versión. Una vez puestas no cambian.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
   oportunidades: {
@@ -300,6 +305,8 @@ const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
     error_detalle: 'TEXT',
     renovacion_de: 'TEXT',
     responsable_id: 'INTEGER',
+    solo_precio_en: 'TEXT',
+    sin_memoria_en: 'TEXT',
   },
   licitaciones: {
     origen: "TEXT NOT NULL DEFAULT 'feed'",
@@ -873,6 +880,12 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
     organo,
     mapper: VERSION_MAPPER,
   });
+  const reglaLotes = {
+    presentacion_lotes: presentacion.codigo,
+    max_lotes_oferta: presentacion.maximo_lotes,
+    max_lotes_adjudicacion: presentacion.maximo_adjudicables,
+  };
+  if (previa) anotarValoracion(db, l.id, { datos, ...reglaLotes });
   db.prepare(
     `INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, url, estado, actualizada_en, organo_nombre,
       organo_nif, tipo_contrato, procedimiento, presupuesto_sin_iva, valor_estimado, cpvs, nuts, lugar, fecha_limite, datos, vista_en, origen,
@@ -898,9 +911,7 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
     datos,
     vista_en: ahora(),
     origen,
-    presentacion_lotes: presentacion.codigo,
-    max_lotes_oferta: presentacion.maximo_lotes,
-    max_lotes_adjudicacion: presentacion.maximo_adjudicables,
+    ...reglaLotes,
     organo_dir3: organo.dir3,
     organo_norm: normalizarOrgano(organo.nombre, organo.superior ?? null),
     titulo_palabras: palabrasTexto(l.titulo),

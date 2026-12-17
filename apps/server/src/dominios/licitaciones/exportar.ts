@@ -9,8 +9,8 @@ import { listaRevision, type FiltroRevisionData, type ItemRevision } from './rev
 import type { Db } from './store.js';
 
 // Pipeline, Oportunidades, Presentadas, Competidores, Organismos y los comparables de un índice. Cada uno sale
-// de la misma función que su vista, entero (página a página hasta MAX_FILAS) y con las columnas que se ven. Los
-// plazos, en hora peninsular como los da la PLACSP.
+// de la misma función que su vista, entero (hasta MAX_FILAS) y con las columnas que se ven. Los plazos, en hora
+// peninsular como los da la PLACSP.
 const MAX_FILAS = 5000;
 const PAGINA = 100;
 
@@ -49,17 +49,13 @@ const DE_OPORTUNIDADES: Columna<ItemRevision>[] = [
   { titulo: 'Opinión de Hermes', valor: (x) => OPINION[x.opinion] ?? x.opinion },
   { titulo: 'Motivo', valor: (x) => x.motivo },
   { titulo: 'Encaje (0-100)', valor: (x) => x.encaje?.valor, tipo: 'numero' },
+  { titulo: 'Qué puntúa', valor: (x) => x.valoracion?.marcas.map((m) => m.texto).join(' / ') },
 ];
 
 /** La pestaña de Oportunidades con sus filtros, entera. */
 export function csvOportunidades(db: Db, f: FiltroRevisionData, ahoraMs = Date.now()): string {
-  const items: ItemRevision[] = [];
-  for (let pagina = 1; items.length < MAX_FILAS; pagina += 1) {
-    const r = listaRevision(db, { ...f, pagina, limite: PAGINA }, ahoraMs);
-    items.push(...r.items);
-    if (r.items.length < PAGINA || items.length >= r.total) break;
-  }
-  return aCsv(DE_OPORTUNIDADES, items.slice(0, MAX_FILAS));
+  // De una vez: cada llamada filtra la lista entera, y página a página el servidor se pararía una vez por cada una.
+  return aCsv(DE_OPORTUNIDADES, listaRevision(db, { ...f, pagina: 1, limite: MAX_FILAS }, ahoraMs).items);
 }
 
 const RESULTADO_PROPUESTA: Record<string, string> = {

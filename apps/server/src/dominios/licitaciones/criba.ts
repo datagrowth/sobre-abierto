@@ -194,9 +194,12 @@ function lotesCompactos(l: FilaCandidata): Record<string, unknown> {
 
 function compacta(l: FilaCandidata): Record<string, unknown> {
   const datos = JSON.parse(l.datos) as {
-    criterios?: { descripcion: string; peso: number | null }[];
+    criterios?: { descripcion: string; peso: number | null; lote?: string | null }[];
     requisitos?: { clase: string; descripcion: string; lote?: string | null }[];
   };
+  // Los del contrato y los de los lotes que encajaron en el prefiltro (todos si ninguno encajó).
+  const encajan = new Set(leerIds(l.lotes_prefiltro));
+  const criterios = (datos.criterios ?? []).filter((c) => !c.lote || encajan.size === 0 || encajan.has(c.lote));
   return {
     id: l.id,
     titulo: l.titulo,
@@ -210,9 +213,12 @@ function compacta(l: FilaCandidata): Record<string, unknown> {
     plazo: l.fecha_limite,
     motivo_prefiltro: l.motivo_prefiltro,
     idioma_titulo: idiomaDelTexto(l.titulo),
-    criterios: (datos.criterios ?? [])
+    criterios: criterios
       .slice(0, 10)
-      .map((c) => `${c.descripcion.slice(0, 120)}${c.peso !== null ? ` (${c.peso})` : ''}`),
+      .map(
+        (c) =>
+          `${c.lote ? `[lote ${c.lote}] ` : ''}${c.descripcion.slice(0, 120)}${c.peso !== null ? ` (${c.peso})` : ''}`,
+      ),
     requisitos: (datos.requisitos ?? [])
       .filter((r) => r.clase !== 'declaracion')
       .slice(0, 6)
@@ -368,16 +374,27 @@ export function aplicarCriba(db: Db, criba: CribaData): Result<Record<'interesa'
   if (problema) return fail('invalid_input', problema);
   const cuenta = { interesa: 0, revisar: 0, descartar: 0 };
   const ts = new Date().toISOString();
+  // Desde la criba cuenta como nueva para los correos: la licitación no llega a Por revisar antes.
   const actualizar =
-    db.prepare(`UPDATE oportunidades SET estado = ?, veredicto_ia = ?, motivo_ia = ?, confianza_ia = ?, lotes_interes = ?, actualizada_en = ?
+    db.prepare(`UPDATE oportunidades SET estado = ?, veredicto_ia = ?, motivo_ia = ?, confianza_ia = ?, lotes_interes = ?, actualizada_en = ?,
+    reaparecida_en = COALESCE(?, reaparecida_en)
     WHERE licitacion_id = ? AND estado = 'candidata'`);
   db.transaction(() => {
     for (const v of criba.veredictos) {
       const lotes = v.lotes?.length ? JSON.stringify(v.lotes) : null;
+      const reaparecida = v.veredicto === 'descartar' ? null : ts;
       // Lo que una persona ya sacó de candidata no cambia: ni cuenta ni baja pliegos.
       if (
-        actualizar.run(ESTADO_POR_VEREDICTO[v.veredicto], v.veredicto, v.motivo, v.confianza, lotes, ts, v.id)
-          .changes === 0
+        actualizar.run(
+          ESTADO_POR_VEREDICTO[v.veredicto],
+          v.veredicto,
+          v.motivo,
+          v.confianza,
+          lotes,
+          ts,
+          reaparecida,
+          v.id,
+        ).changes === 0
       )
         continue;
       cuenta[v.veredicto] += 1;

@@ -109,6 +109,27 @@ test('should_map_lots_and_award_results_with_winner_tax_id', () => {
   assert.equal(lote2.pyme, true);
 });
 
+test('should_read_the_official_price_code_and_the_lot_of_each_award_criterion', () => {
+  const porLotes = mapear('perfiles-pagina1.atom', 'p-18431943').criterios;
+  assert.equal(porLotes.length, 12, 'solo los publica dentro de sus 4 lotes');
+  assert.deepEqual(
+    porLotes.filter((c) => c.lote === '1').map((c) => [c.tipo, c.subtipo, c.peso]),
+    [
+      ['SUBJ', '99', 45],
+      ['OBJ', '2', 25],
+      ['OBJ', '1', 30],
+    ],
+  );
+  assert.deepEqual(
+    mapear('requisitos.atom', 'p-20305225').criterios.map((c) => [c.subtipo, c.peso, c.lote]),
+    [
+      ['1', 80, null],
+      ['2', 20, null],
+    ],
+    'tiene lotes, pero los criterios son del contrato',
+  );
+});
+
 test('should_map_a_prior_notice_without_deadline_and_with_dir3', () => {
   const l = mapear('perfiles-pagina2.atom', 'p-20602993');
   assert.equal(l.estado, 'PRE');
