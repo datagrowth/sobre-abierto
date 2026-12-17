@@ -161,7 +161,10 @@ type Fila = {
   renovacion_de: string | null;
 };
 
-function filtrosDe(f: FiltroRevisionData): FiltrosData {
+// Los filtros de la web como los del prefiltro; `comunidad` no entra (cada lista la aplica a su manera).
+export function filtrosDe(
+  f: Pick<FiltroRevisionData, 'cpv' | 'palabras' | 'excluir' | 'importe_min' | 'importe_max' | 'tipos' | 'idiomas'>,
+): FiltrosData {
   return {
     cpv_prefijos: f.cpv ?? [],
     palabras: f.palabras ?? [],

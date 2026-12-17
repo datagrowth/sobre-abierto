@@ -13,6 +13,7 @@ import { SQL_ACTAS_MERCADO } from './actasMercadoTabla.js';
 import { SQL_PREGUNTAS_PLIEGO } from './preguntasPliegoTabla.js';
 import { finContrato, guardarContratos, rellenarContratos, SQL_CONTRATOS } from './contratos.js';
 import { SQL_INDICES, SQL_RENOVACIONES } from './indices/tabla.js';
+import { condicionDesierta, SQL_DESIERTAS } from './desiertas/tabla.js';
 import { detectarIncidencias, rellenarIncidencias, SQL_CALIDAD } from './calidad.js';
 import { rellenarParticipaciones, sembrarParticipaciones, SQL_PARTICIPACIONES } from './participaciones.js';
 import { RESULTADOS_ADJUDICADOS, RESULTADOS_DESIERTOS } from './placsp/codigos.js';
@@ -253,13 +254,15 @@ CREATE TABLE IF NOT EXISTS oferta_hilo (
   id INTEGER PRIMARY KEY, licitacion_id TEXT NOT NULL, pregunta TEXT, autor TEXT NOT NULL, tipo TEXT NOT NULL,
   texto TEXT NOT NULL, datos TEXT, estado TEXT, creado_en TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS oferta_hilo_licitacion ON oferta_hilo(licitacion_id, id);
-${SQL_CLASIFICACION}${SQL_BUSCADOR}${SQL_BUSQUEDAS}${SQL_PARTICIPACIONES}${SQL_ACTAS_MERCADO}${SQL_CONTRATOS}${SQL_INDICES}${SQL_CALIDAD}${SQL_RENOVACIONES}${SQL_PREGUNTAS_PLIEGO}`;
+${SQL_CLASIFICACION}${SQL_BUSCADOR}${SQL_BUSQUEDAS}${SQL_PARTICIPACIONES}${SQL_ACTAS_MERCADO}${SQL_CONTRATOS}${SQL_INDICES}${SQL_CALIDAD}${SQL_RENOVACIONES}${SQL_DESIERTAS}${SQL_PREGUNTAS_PLIEGO}`;
 
 // Índices sobre columnas que añade la migración: van después de ella.
 // licitaciones_organo_norm y _dir3: antecedentes y comparables del mismo órgano cuando no
 // hay NIF (las plataformas agregadas no lo publican).
 // Con la fecha detrás: las ediciones de un órgano grande se leen de la más reciente hacia atrás.
+// adjudicaciones_desiertas: solo los resultados desiertos, por fecha (desiertas/lista.ts).
 const INDICES_MIGRADOS = `CREATE INDEX IF NOT EXISTS adjudicaciones_organo ON adjudicaciones(organo_nif);
+CREATE INDEX IF NOT EXISTS adjudicaciones_desiertas ON adjudicaciones(fecha_ref) WHERE ${condicionDesierta()};
 CREATE INDEX IF NOT EXISTS licitaciones_organo_fecha ON licitaciones(organo_nif, actualizada_en);
 CREATE INDEX IF NOT EXISTS licitaciones_organo_norm ON licitaciones(organo_norm, actualizada_en);
 CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3, actualizada_en);`;

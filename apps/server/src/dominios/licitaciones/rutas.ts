@@ -8,6 +8,7 @@ import { conQuien, quienDe, usuarioDe } from '../../nucleo/permisos.js';
 import { conId, conNumero } from './http.js';
 import { rutasCompetencia } from './competencia/rutas.js';
 import { rutasIndices } from './indices/rutas.js';
+import { rutasDesiertas } from './desiertas/rutas.js';
 import { rutasCalidad } from './calidadRutas.js';
 import { rutasPropuestas } from './propuestas/rutas.js';
 import { rutasOferta } from './oferta/rutas.js';
@@ -470,6 +471,7 @@ export function rutasLicitaciones(): Router {
   });
   rutasCompetencia(r);
   rutasIndices(r);
+  rutasDesiertas(r);
   rutasCalidad(r);
   rutasPropuestas(r);
   rutasOferta(r);
