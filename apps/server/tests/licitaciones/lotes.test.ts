@@ -329,6 +329,10 @@ test('should_give_hermes_the_rule_maximums_and_lots_of_each_candidate', () => {
       encaja_prefiltro: false,
     },
   ]);
+  const criterios = varios['criterios'] as string[];
+  assert.equal(criterios.length, 7, 'solo los del lote que encajó en el prefiltro');
+  assert.ok(criterios.every((c) => c.startsWith('[lote 2] ')));
+  assert.ok(criterios.includes('[lote 2] precio - Asistencia social (30)'));
   const agregada = candidatas.find((c) => c['id'] === AGREGADA)!;
   assert.equal((agregada['presentacion'] as { codigo: string | null }).codigo, null);
   assert.equal(agregada['lotes_total'], 4);

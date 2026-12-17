@@ -42,7 +42,16 @@ const parser = new XMLParser({
 const Num = z.number().finite().nonnegative().nullable();
 const Txt = z.string().nullable();
 
-const Criterio = z.object({ tipo: Txt, descripcion: z.string(), peso: Num, nota: Txt });
+// subtipo: AwardingCriteriaSubTypeCode (1 precio, 2 coste, 99 otros); lote: null si es del contrato. Los dos son
+// opcionales porque lo guardado antes no los trae.
+const Criterio = z.object({
+  tipo: Txt,
+  subtipo: Txt.optional(),
+  descripcion: z.string(),
+  peso: Num,
+  nota: Txt,
+  lote: Txt.optional(),
+});
 // umbral: ThresholdQuantity (euros, o personas en plantilla); lote: null si vale para todo el contrato.
 const Requisito = z.object({
   clase: z.enum(['tecnica', 'financiera', 'declaracion', 'clasificacion', 'habilitacion']),
@@ -195,13 +204,23 @@ function organo(cfs: Nodo): LicitacionData['organo'] {
   };
 }
 
-function criterios(terms: Nodo): LicitacionData['criterios'] {
+function criteriosDe(terms: Nodo, lote: string | null): LicitacionData['criterios'] {
   return lista(nodo(terms?.['AwardingTerms'])?.['AwardingCriteria']).map((c) => ({
     tipo: txt(c['AwardingCriteriaTypeCode']),
+    subtipo: txt(c['AwardingCriteriaSubTypeCode']),
     descripcion: txt(c['Description']) ?? '(sin descripción)',
     peso: num(c['WeightNumeric']),
     nota: txt(c['Note']),
+    lote,
   }));
+}
+
+// Los del contrato y, en contratos por lotes, los que cada lote fija aparte.
+function criterios(cfs: Nodo): LicitacionData['criterios'] {
+  return [
+    ...criteriosDe(nodo(cfs?.['TenderingTerms']), null),
+    ...lista(cfs?.['ProcurementProjectLot']).flatMap((l) => criteriosDe(nodo(l['TenderingTerms']), txt(l['ID']))),
+  ];
 }
 
 type Req = LicitacionData['requisitos'][number];
@@ -449,7 +468,7 @@ function construir(fuente: FuenteId, entry: Record<string, unknown>): unknown {
     publicada_en: publicadaEn(cfs),
     fecha_limite: plazo(nodo(cfs?.['TenderingProcess'])),
     fecha_solicitud: plazo(nodo(cfs?.['TenderingProcess']), 'ParticipationRequestReceptionPeriod'),
-    criterios: criterios(nodo(cfs?.['TenderingTerms'])),
+    criterios: criterios(cfs),
     requisitos: requisitos(cfs),
     garantias: garantias(nodo(cfs?.['TenderingTerms'])),
     documentos: documentos(cfs),
