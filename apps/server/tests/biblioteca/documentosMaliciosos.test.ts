@@ -42,26 +42,42 @@ function write(rel: string, content: string | Buffer): string {
   return abs;
 }
 
-// ZIP cuyas entradas declaran `declarado` bytes descomprimidos (en la cabecera local y en
-// el directorio central, que es el que lee fflate) aunque ocupen muy poco.
-function zipDeclarando(files: Record<string, string>, declarado: number): Buffer {
-  const buf = Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)]))));
-  for (let i = 0; i + 4 <= buf.length; i++) {
-    const firma = buf.readUInt32LE(i);
-    if (firma === 0x04034b50) buf.writeUInt32LE(declarado, i + 22);
-    if (firma === 0x02014b50) buf.writeUInt32LE(declarado, i + 24);
-  }
+// DOCX de una entrada que declara otro tamaño descomprimido en ambas cabeceras.
+// Localizamos el directorio central desde su registro final para no tocar datos comprimidos.
+function docxDeclarando(contenido: Uint8Array, declarado: number): Buffer {
+  const buf = Buffer.from(zipSync({ 'word/document.xml': contenido }));
+  const central = buf.readUInt32LE(buf.length - 22 + 16);
+  buf.writeUInt32LE(declarado, 22);
+  buf.writeUInt32LE(declarado, central + 24);
   return buf;
 }
 
 test('should_reject_a_docx_whose_entry_declares_a_huge_size', async () => {
   const abs = write(
     'bomba.docx',
-    zipDeclarando({ 'word/document.xml': '<w:document><w:p><w:t>Hola</w:t></w:p></w:document>' }, 60 * 1024 * 1024),
+    docxDeclarando(strToU8('<w:document><w:p><w:t>Hola</w:t></w:p></w:document>'), 60 * 1024 * 1024),
   );
   const { data, error } = await extraerDocumento(abs);
   assert.equal(data, null);
-  assert.match(error ?? '', /demasiado grande/);
+  // El ratio imposible se puede rechazar antes del filtro de tamaño de la aplicación.
+  assert.match(error ?? '', /^(demasiado grande al descomprimir|invalid zip data)$/);
+});
+
+test('should_reject_a_docx_above_the_size_limit_with_a_plausible_compression_ratio', async () => {
+  // Datos poco compresibles y deterministas: el tamaño declarado supera nuestro límite,
+  // pero el ratio es plausible y no necesitamos reservar 60 MiB para probar el filtro.
+  const contenido = new Uint8Array(128 * 1024);
+  let estado = 0x5eed;
+  for (let i = 0; i < contenido.length; i++) {
+    estado ^= estado << 13;
+    estado ^= estado >>> 17;
+    estado ^= estado << 5;
+    contenido[i] = estado & 0xff;
+  }
+  const abs = write('bomba-limite.docx', docxDeclarando(contenido, 60 * 1024 * 1024));
+  const { data, error } = await extraerDocumento(abs);
+  assert.equal(data, null);
+  assert.equal(error, 'demasiado grande al descomprimir');
 });
 
 test('should_still_read_a_normal_docx', async () => {
