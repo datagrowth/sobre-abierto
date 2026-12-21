@@ -1,6 +1,6 @@
 # Sincronizador con Google Drive (rclone): carpetas de contenido en ambos
 # sentidos y copia de seguridad diaria (desactivable) de los datos de Hermes.
-FROM rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+FROM rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
 
 # Etiquetas OCI. El release sustituye `version` por la del tag (metadata-action).
 ARG VERSION=dev
