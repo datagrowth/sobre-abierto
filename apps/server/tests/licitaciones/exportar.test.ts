@@ -125,3 +125,27 @@ test('should_serve_the_csv_as_an_attachment_and_reject_a_bad_filter', async () =
   assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'el BOM llega en los bytes (text() lo quitaría)');
   assert.match(bytes.toString('utf8'), /^\uFEFFNIF;Empresa;Contratos ganados/);
 });
+
+test('should_export_what_scores_in_the_last_column', () => {
+  // Arrange
+  const id = oportunidad('Suministro de monitores', 'nueva');
+  db.prepare("UPDATE licitaciones SET datos = json_set(datos, '$.criterios', json(?)) WHERE id = ?").run(
+    JSON.stringify([{ tipo: 'OBJ', subtipo: '1', descripcion: 'Precio', peso: 100 }]),
+    id,
+  );
+
+  // Act
+  const lineas = filas(csvOportunidades(db, FiltroRevision.parse({}), AHORA));
+
+  // Assert
+  assert.match(lineas[0]!, /;Encaje \(0-100\);Qué puntúa$/);
+  assert.match(
+    lineas.find((l) => l.includes('Suministro de monitores'))!,
+    /;Solo precio$/,
+  );
+  assert.match(
+    lineas.find((l) => l.includes('Formación en datos número 7;'))!,
+    /;$/,
+    'sin etiqueta, vacía',
+  );
+});

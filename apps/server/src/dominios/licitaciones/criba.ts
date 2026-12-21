@@ -194,9 +194,12 @@ function lotesCompactos(l: FilaCandidata): Record<string, unknown> {
 
 function compacta(l: FilaCandidata): Record<string, unknown> {
   const datos = JSON.parse(l.datos) as {
-    criterios?: { descripcion: string; peso: number | null }[];
+    criterios?: { descripcion: string; peso: number | null; lote?: string | null }[];
     requisitos?: { clase: string; descripcion: string; lote?: string | null }[];
   };
+  // Los del contrato y los de los lotes que encajaron en el prefiltro (todos si ninguno encajó).
+  const encajan = new Set(leerIds(l.lotes_prefiltro));
+  const criterios = (datos.criterios ?? []).filter((c) => !c.lote || encajan.size === 0 || encajan.has(c.lote));
   return {
     id: l.id,
     titulo: l.titulo,
@@ -210,9 +213,12 @@ function compacta(l: FilaCandidata): Record<string, unknown> {
     plazo: l.fecha_limite,
     motivo_prefiltro: l.motivo_prefiltro,
     idioma_titulo: idiomaDelTexto(l.titulo),
-    criterios: (datos.criterios ?? [])
+    criterios: criterios
       .slice(0, 10)
-      .map((c) => `${c.descripcion.slice(0, 120)}${c.peso !== null ? ` (${c.peso})` : ''}`),
+      .map(
+        (c) =>
+          `${c.lote ? `[lote ${c.lote}] ` : ''}${c.descripcion.slice(0, 120)}${c.peso !== null ? ` (${c.peso})` : ''}`,
+      ),
     requisitos: (datos.requisitos ?? [])
       .filter((r) => r.clase !== 'declaracion')
       .slice(0, 6)

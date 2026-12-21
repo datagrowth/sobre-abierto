@@ -37,7 +37,10 @@ const ITEMS = [
     estado: 'descartada',
     fecha_limite: '2026-10-27T23:59:00',
   }),
-  fila(CASO_E, { titulo_corto: 'Formación FFI' }),
+  fila(CASO_E, {
+    titulo_corto: 'Formación FFI',
+    valoracion: { origen: 'placsp', marcas: [{ tipo: 'solo_precio', lotes: ['2'], texto: 'Solo precio · lote 2' }] },
+  }),
   fila('p-3', { opinion: 'revisar' }),
 ];
 const CUENTAS = { por_revisar: 3, sin_cribar: 2, errores: 1, descartadas: 31 };
@@ -79,6 +82,25 @@ test('should_show_the_four_tabs_and_dim_what_hermes_discarded', async ({ page })
   await expect(page.locator(`tr[data-fila="${CASO_E}"]`)).not.toHaveAttribute('data-apagada', 'true');
   await expect(page.getByTestId('aplicar-p-1')).toBeVisible();
   await expect(page.getByTestId('lista-pie')).toHaveText('3 oportunidades');
+});
+
+test('should_show_and_filter_what_scores_only_the_price', async ({ page }) => {
+  // Arrange
+  const consultas = await servirLista(page);
+  await page.goto(LISTA);
+
+  // Assert
+  const etiqueta = page.getByTestId(`valoracion-${CASO_E}-solo_precio`);
+  await expect(etiqueta).toHaveText('Solo precio · lote 2');
+  await expect(etiqueta).toHaveAttribute('title', /Según los criterios publicados en la PLACSP/);
+  await expect(page.locator('[data-testid^="valoracion-"]')).toHaveCount(1);
+  await expect(page.getByText('El pliego puede pedir una memoria aunque no la puntúe.')).toBeVisible();
+
+  // Act
+  await page.getByLabel('Solo precio', { exact: true }).check();
+
+  // Assert
+  await expect.poll(() => consultas.at(-1).get('valoracion')).toBe('solo_precio');
 });
 
 test('should_apply_an_opportunity_and_send_it_to_the_pipeline', async ({ page }) => {

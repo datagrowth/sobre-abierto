@@ -165,7 +165,7 @@ const encaje = (valor, tematica, solvencia) => ({
   ],
 });
 
-const oportunidad = (id, expediente, titulo, organo, importe, fecha_limite, opinion, motivo, valor) => ({
+const oportunidad = (id, expediente, titulo, organo, importe, fecha_limite, opinion, motivo, valor, valoracion) => ({
   id,
   expediente,
   titulo,
@@ -185,6 +185,7 @@ const oportunidad = (id, expediente, titulo, organo, importe, fecha_limite, opin
   error_proceso: null,
   creada_en: '2027-10-12T08:00:00.000Z',
   encaje: valor === null ? null : encaje(valor, valor + 6, valor - 8),
+  ...(valoracion && { valoracion }),
 });
 
 export const REVISION = {
@@ -203,6 +204,7 @@ export const REVISION = {
       'interesa',
       'Cuadros de mando y datos ambientales: lo que hacemos',
       74,
+      { origen: 'placsp', marcas: [{ tipo: 'solo_precio', lotes: null, texto: 'Solo precio' }] },
     ),
     oportunidad(
       'p-91001102',

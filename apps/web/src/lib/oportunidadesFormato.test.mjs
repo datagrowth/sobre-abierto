@@ -12,6 +12,7 @@ import {
   leerImporte,
   textoOpinion,
   textoPieOportunidades,
+  tituloValoracion,
 } from './oportunidadesFormato.js';
 
 const PREFILTRO = {
@@ -40,6 +41,7 @@ test('should_start_the_visible_filters_from_the_prefilter', () => {
     excluir: ['obra'],
     tipos: ['2'],
     idiomas: ['eu'],
+    valoracion: [],
   });
   assert.deepEqual(filtrosIniciales(null).cpv, [], 'sin prefiltro, sin filtros');
 });
@@ -142,4 +144,26 @@ test('should_say_where_the_text_appears_in_the_pliegos', () => {
     'En el PPT, pág. 2: «…uso de inteligencia artificial…»',
   );
   assert.equal(textoEnPliego({ clase: 'raro', pagina: null, texto: 'x' }), 'En un pliego: «x»');
+});
+
+test('should_send_what_scores_only_if_some_is_ticked_and_survive_old_session_filters', () => {
+  // Arrange
+  const manda = (filtros) => new URLSearchParams(consultaRevision({ filtros })).get('valoracion');
+  const deAntes = filtrosIniciales(null);
+  delete deAntes.valoracion;
+
+  // Assert
+  assert.equal(manda({ ...filtrosIniciales(null), valoracion: ['solo_precio'] }), 'solo_precio');
+  assert.equal(
+    manda({ ...filtrosIniciales(null), valoracion: ['solo_precio', 'sin_memoria'] }),
+    'solo_precio,sin_memoria',
+  );
+  assert.equal(manda(filtrosIniciales(null)), null, 'sin marcar, no filtra');
+  assert.equal(manda(deAntes), null, 'los filtros de una sesión anterior no la traen');
+});
+
+test('should_say_where_the_label_comes_from_and_that_a_memory_may_still_be_asked', () => {
+  const PUEDE = ' El pliego puede pedir una memoria aunque no la puntúe.';
+  assert.equal(tituloValoracion({ origen: 'placsp' }), `Según los criterios publicados en la PLACSP.${PUEDE}`);
+  assert.equal(tituloValoracion({ origen: 'ficha' }), `Según la ficha de Hermes, que ha leído el pliego.${PUEDE}`);
 });

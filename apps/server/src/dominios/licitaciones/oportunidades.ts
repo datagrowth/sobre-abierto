@@ -27,6 +27,7 @@ import {
   type LoteDatos,
   type Presentacion,
 } from './lotes.js';
+import { anotarValoracion } from './valoracion.js';
 import { horaLocalEspana, isoConZonaEspana, type ZonaHoraria } from '../../nucleo/fechas.js';
 import { textoPlazo } from './oferta/plazo.js';
 import { abrirIndiceLectura } from '../../biblioteca/motor/documentos/servicioIndice.js';
@@ -1031,9 +1032,11 @@ function guardarEleccion(
   e: { elegidos: { id: string; motivo: string }[]; autor: string; cambia: boolean },
 ): void {
   const ts = new Date().toISOString();
+  const elegidos = JSON.stringify(e.elegidos);
   db.transaction(() => {
+    anotarValoracion(db, id, { lotes_interes: elegidos });
     db.prepare('UPDATE oportunidades SET lotes_interes = ?, actualizada_en = ? WHERE licitacion_id = ?').run(
-      JSON.stringify(e.elegidos),
+      elegidos,
       ts,
       id,
     );
