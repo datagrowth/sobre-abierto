@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { licitacion } from '../helpers/sinteticas.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'estado-operacion-'));
 process.env.PLATAFORMA_DATA_DIR = path.join(tmp, 'datos');
@@ -14,8 +15,10 @@ process.env.LICITACIONES_ACTIVO = '0';
 process.env.NODE_ENV = 'test';
 
 const { abrirNucleo } = await import('../../src/nucleo/db.js');
-const { abrirLicitaciones, guardarSyncEstado } = await import('../../src/dominios/licitaciones/store.js');
-const { alDiaHasta, alertasOperacion } = await import('../../src/dominios/licitaciones/index.js');
+const { abrirLicitaciones, guardarLicitacion, guardarSyncEstado, syncEstado } =
+  await import('../../src/dominios/licitaciones/store.js');
+const { encolarEfectoIngesta } = await import('../../src/dominios/licitaciones/efectosIngesta.js');
+const { alDiaHasta, alertasOperacion, estadoPublicoIngesta } = await import('../../src/dominios/licitaciones/index.js');
 
 abrirNucleo(tmp).close();
 const db = abrirLicitaciones(tmp);
@@ -28,8 +31,12 @@ after(() => {
 
 const sync = (fuente: string, hasta: string | null) =>
   guardarSyncEstado(db, {
+    ...syncEstado(db, fuente),
     fuente,
     hasta,
+    hasta_observado: hasta,
+    cobertura_desde: null,
+    recuperacion: null,
     ultima_vuelta: '2026-10-15T09:55:00Z',
     last_modified: null,
     ultimo_error: null,
@@ -40,6 +47,98 @@ const lote = (estado: string, creado: string) =>
 
 const PERFILES = 'Perfiles de contratante (Estado y organismos adheridos)';
 const AGREGADAS = 'Plataformas agregadas (comunidades autónomas y entidades locales)';
+
+test('should_show_a_missing_source_even_when_the_other_one_is_fresh', () => {
+  sync('perfiles', '2026-10-15T09:30:00Z');
+  assert.equal(alDiaHasta(db), null);
+  assert.deepEqual(alertasOperacion(db, true, AHORA), [
+    { motivo: 'ingesta_sin_carga', fuente: 'agregadas', nombre: AGREGADAS },
+  ]);
+});
+
+test('should_report_the_gap_without_exposing_the_cursor_even_with_fresh_news', () => {
+  sync('perfiles', '2026-10-12T10:00:00Z');
+  sync('agregadas', '2026-10-15T09:30:00Z');
+  const desde = '2026-10-12T10:00:00Z';
+  const objetivo = '2026-10-15T09:30:00Z';
+  for (const estado of ['pendiente', 'bloqueada'] as const) {
+    guardarSyncEstado(db, {
+      ...syncEstado(db, 'perfiles'),
+      hasta: desde,
+      hasta_observado: objetivo,
+      recuperacion: {
+        desde,
+        objetivo,
+        estado,
+        motivo: 'Página incompleta',
+        siguiente: 'https://example.org/cursor',
+        ultimo_avance: null,
+        paginas: 1,
+        intentos: 1,
+        rechazadas: 0,
+      },
+    });
+    assert.deepEqual(alertasOperacion(db, true, AHORA), [
+      {
+        motivo: 'ingesta_recuperacion',
+        fuente: 'perfiles',
+        nombre: PERFILES,
+        desde,
+        objetivo,
+        estado,
+        detalle: 'Página incompleta',
+      },
+    ]);
+    assert.equal(alDiaHasta(db), '2026-10-12T10:00:00.000Z');
+    const publico = estadoPublicoIngesta(db);
+    assert.doesNotMatch(JSON.stringify(publico), /cursor|siguiente|last_modified/);
+    assert.equal(publico.fuentes?.perfiles?.hasta_observado, objetivo);
+    assert.equal(publico.fuentes?.perfiles?.recuperacion?.paginas, 1);
+  }
+});
+
+test('should_hide_private_error_details_in_legacy_state_and_alerts', () => {
+  const mensaje = 'HTTP 500: https://example.invalid/?cursor=solo-prueba contacto@example.invalid';
+  sync('perfiles', '2026-10-15T09:30:00Z');
+  sync('agregadas', '2026-10-15T09:30:00Z');
+  guardarSyncEstado(db, { ...syncEstado(db, 'perfiles'), ultimo_error: mensaje });
+  guardarSyncEstado(db, {
+    ...syncEstado(db, 'agregadas'),
+    recuperacion: {
+      desde: null,
+      objetivo: null,
+      siguiente: null,
+      ultimo_avance: null,
+      estado: 'bloqueada',
+      motivo: 'Error remoto ' + mensaje,
+      paginas: 1,
+      intentos: 3,
+      rechazadas: 1,
+    },
+  });
+  const alertas = alertasOperacion(db, true, AHORA);
+  const publico = estadoPublicoIngesta(db);
+  for (const salida of [publico, alertas]) {
+    assert.doesNotMatch(JSON.stringify(salida), /https|example|solo-prueba|contacto|Error remoto/);
+    assert.match(JSON.stringify(salida), /HTTP 500/);
+  }
+});
+
+test('should_distinguish_a_failed_query_from_a_quiet_source', () => {
+  sync('agregadas', '2026-10-15T09:30:00Z');
+  sync('perfiles', '2026-10-15T09:30:00Z');
+  guardarSyncEstado(db, { ...syncEstado(db, 'perfiles'), ultimo_error: 'HTTP 503' });
+  assert.deepEqual(alertasOperacion(db, true, AHORA), [
+    { motivo: 'ingesta_error', fuente: 'perfiles', nombre: PERFILES, detalle: 'HTTP 503' },
+  ]);
+});
+
+test('should_not_claim_common_coverage_when_confirmed_intervals_do_not_intersect', () => {
+  sync('agregadas', '2026-10-15T01:00:00Z');
+  sync('perfiles', '2026-10-15T09:30:00Z');
+  guardarSyncEstado(db, { ...syncEstado(db, 'perfiles'), cobertura_desde: '2026-10-15T08:00:00Z' });
+  assert.equal(alDiaHasta(db), null);
+});
 
 test('should_warn_per_source_when_perfiles_brings_nothing_for_24_hours_even_if_agregadas_published', () => {
   // Arrange: la última vuelta es de hace 5 min; perfiles no trae nada desde el lunes por la tarde
@@ -52,7 +151,7 @@ test('should_warn_per_source_when_perfiles_brings_nothing_for_24_hours_even_if_a
   const parada = alertasOperacion(db, false, AHORA);
 
   // Assert: con la ingesta parada ya lo dice otro aviso.
-  assert.equal(alDiaHasta(db), '2026-10-15T01:00:00.000Z');
+  assert.equal(alDiaHasta(db), '2026-10-13T18:08:00.000Z');
   assert.deepEqual(activa, [
     {
       motivo: 'ingesta_sin_novedades',
@@ -86,6 +185,22 @@ test('should_give_agregadas_a_day_before_warning_because_it_publishes_once_at_ni
 test('should_not_warn_when_every_source_brought_news_recently', () => {
   sync('agregadas', '2026-10-15T07:30:00Z');
   assert.deepEqual(alertasOperacion(db, true, AHORA), []);
+});
+
+test('should_warn_about_pending_prefilter_work_after_the_worker_returns_to_waiting', (t) => {
+  sync('perfiles', '2026-10-15T09:30:00Z');
+  sync('agregadas', '2026-10-15T09:30:00Z');
+  const l = licitacion({ titulo: 'Servicio de datos', publicada: '2026-10-15' });
+  guardarLicitacion(db, l);
+  encolarEfectoIngesta(db, l.id);
+  t.after(() => {
+    db.prepare('DELETE FROM ingesta_efectos_pendientes WHERE licitacion_id = ?').run(l.id);
+  });
+  assert.equal(estadoPublicoIngesta(db).fuentes?.perfiles?.pendientes_prefiltro, 1);
+  assert.deepEqual(alertasOperacion(db, true, AHORA, null, undefined, false), []);
+  assert.deepEqual(alertasOperacion(db, true, AHORA), [
+    { motivo: 'ingesta_prefiltro_pendiente', fuente: 'perfiles', nombre: PERFILES, pendientes: 1 },
+  ]);
 });
 
 test('should_warn_when_screening_failures_exceed_20_percent', () => {

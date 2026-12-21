@@ -1,10 +1,12 @@
 // Hilo de ingesta de licitaciones: sincroniza las fuentes PLACSP, pasa el prefiltro a lo nuevo y cuenta su estado.
 import { parentPort, workerData } from 'node:worker_threads';
+import { setImmediate } from 'node:timers/promises';
 import { FUENTES, type FuenteId } from './placsp/fuentes.js';
 import { abrirLicitaciones, contarLicitaciones, syncEstado } from './store.js';
 import { abrirNucleo } from '../../nucleo/db.js';
 import { sincronizarFuente } from './sincronizar.js';
-import { prefiltrar, reevaluarCandidatas, reprocesarLotes, revisarTodosLosLotes } from './prefiltro.js';
+import { prefiltrar, reevaluarCandidatas, reprocesarLotes } from './prefiltro.js';
+import { aplicarEfectosIngesta, causaFalloPrefiltro } from './efectosIngesta.js';
 import { cargarHistorico } from './historicoCarga.js';
 import { logger } from '../../nucleo/log.js';
 import type { DatosIngesta, DesdeIngesta, EstadoIngesta, HaciaIngesta, ResumenVuelta } from './protocolo.js';
@@ -32,8 +34,31 @@ function estado(): EstadoIngesta {
   return { fase, fuentes, contadores: contarLicitaciones(db) };
 }
 
-async function vuelta(): Promise<void> {
+async function despacharPendientes(): Promise<void> {
   let candidatas = 0;
+  let omitidas = 0;
+  for (;;) {
+    const r = aplicarEfectosIngesta(db, Date.now(), omitidas);
+    if (r.error) {
+      logIngesta.error('prefiltro y revisión de lotes pendientes de reintento', { error: r.error.message });
+      break;
+    }
+    candidatas += r.data.candidatas;
+    if (r.data.fallo) {
+      // Siguen al principio de la cola y solo se omiten hasta el próximo despacho.
+      omitidas += r.data.fallo.cantidad;
+      logIngesta.error('tanda de prefiltro con pendientes de reintento', r.data.fallo);
+    }
+    if (!r.data.quedan) break;
+    await setImmediate();
+  }
+  // El servidor también consulta las candidatas sin lote cada minuto si se pierde el mensaje.
+  if (candidatas > 0) post({ type: 'candidatas', nuevas: candidatas });
+}
+
+async function vuelta(): Promise<void> {
+  // Una caída tras guardar la página puede dejar trabajo incluso si ahora solo hay 304.
+  await despacharPendientes();
   for (const f of datos.fuentes) {
     fase = `sincronizando ${f}`;
     post({ type: 'estado', estado: estado() });
@@ -46,12 +71,10 @@ async function vuelta(): Promise<void> {
       cambiadas: r.cambiadas.length,
       error: r.error,
     };
-    candidatas += prefiltrar(db, r.cambiadas);
-    revisarTodosLosLotes(db, r.cambiadas);
+    await despacharPendientes();
   }
   fase = 'esperando';
   post({ type: 'estado', estado: estado() });
-  if (candidatas > 0) post({ type: 'candidatas', nuevas: candidatas });
 }
 
 function dormir(ms: number): Promise<void> {
@@ -98,14 +121,12 @@ parentPort?.on('message', (msg: HaciaIngesta) => {
 
 // Lo guardado con una versión anterior del prefiltro se pone al día antes de la primera
 // vuelta; las candidatas nuevas se avisan como las de cualquier vuelta. Si falla, la
-// ingesta sigue: se reintenta en el siguiente arranque o al guardar Filtros.
+// ingesta sigue y cada vuelta recupera el trabajo pendiente de las páginas confirmadas.
 try {
   const reprocesadas = reprocesarLotes(db);
   if (reprocesadas > 0) post({ type: 'candidatas', nuevas: reprocesadas });
 } catch (err) {
-  logIngesta.error('reproceso del prefiltro por lote fallido', {
-    error: err instanceof Error ? err.message : String(err),
-  });
+  logIngesta.error('reproceso del prefiltro por lote fallido', { error: causaFalloPrefiltro(err) });
 }
 // Lo que quedó a medias en el arranque anterior se reanuda solo.
 lanzarHistorico();

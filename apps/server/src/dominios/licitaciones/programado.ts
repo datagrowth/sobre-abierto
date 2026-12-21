@@ -5,6 +5,7 @@ import { frenadoHasta } from '../../nucleo/colaFrenos.js';
 import type { Db } from './store.js';
 import { dbLicitaciones } from './db.js';
 import { estadoIngesta } from './ingesta.js';
+import { errorPublicoIngesta } from './erroresIngesta.js';
 import { AVISO_SIN_PERFIL, hayPerfilCriba, TIPO_CRIBA } from './criba.js';
 import { raicesActuales } from '../../nucleo/salidas.js';
 import { resumenRegeneracion } from './fichaRegeneracion.js';
@@ -36,7 +37,7 @@ function ingesta(): Automatismo {
     ultima,
     proxima: activo && e.activa ? siguiente(ultima, syncMinutos * 60_000) : null,
     estado: activo && e.activa ? 'activo' : 'parado',
-    detalle: !activo ? 'Desactivada (LICITACIONES_ACTIVO=0).' : error,
+    detalle: !activo ? 'Desactivada (LICITACIONES_ACTIVO=0).' : errorPublicoIngesta(error),
   };
 }
 

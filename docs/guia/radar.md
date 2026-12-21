@@ -73,8 +73,24 @@ que impide que llegue trabajo (ingesta apagada o con error, Hermes sin conectar 
 frenado) salen en todas las vistas, plegados en una línea. Cada fuente de la PLACSP se
 vigila por separado y a su ritmo: si **perfiles de contratante** lleva más de 24 h sin
 entradas nuevas, o **plataformas agregadas** (que publica un lote de madrugada) más de
-30 h, el aviso nombra la fuente y, si la otra sigue al día, dice que es la PLACSP y no
-nuestra ingesta. La lista va ordenada por
+30 h, el aviso identifica la fuente y la última novedad observada. La actividad de
+otra fuente no permite determinar la causa.
+
+En **Ajustes › Fuentes y filtros**, cada fuente muestra la última consulta correcta,
+la novedad más reciente y la fecha hasta la que se han comprobado las páginas sin saltos.
+La cobertura común llega hasta la menor de las fechas confirmadas. Si los intervalos
+no coinciden en ningún tramo o falta la primera carga de alguna fuente, aún no hay
+cobertura común. Las referencias anteriores a la
+actualización se muestran por separado porque pueden contener huecos.
+
+Durante una recuperación pueden aparecer licitaciones recientes mientras falta parte
+del intervalo indicado. Consulta el último avance, las páginas procesadas, las entradas
+rechazadas y las licitaciones pendientes de prefiltro. Si al terminar la vuelta sigue
+habiendo trabajo pendiente, el Radar muestra **prefiltro pendiente** y la ingesta lo
+reintenta en la siguiente vuelta. Si la recuperación se bloquea,
+revisa el motivo y comprueba directamente en la fuente las publicaciones del intervalo.
+
+La lista va ordenada por
 plazo con lo que sigue abierto primero y lo vencido al final. Una fila abre la ficha en su
 propia página (ver **Ficha de la licitación**). La ficha lleva arriba, fija al
 desplazarse y compacta, la decisión en una fila: estado, semáforo de requisitos, opinión

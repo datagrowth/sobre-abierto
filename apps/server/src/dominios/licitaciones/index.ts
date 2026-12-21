@@ -56,6 +56,7 @@ import { revisarExpedientes } from './pliegosExpediente.js';
 import { revisarErrores } from './errores.js';
 import { pliegosIlegibles } from './pliegosIndice.js';
 import { estadoIngesta, iniciarIngesta } from './ingesta.js';
+import { errorPublicoIngesta } from './erroresIngesta.js';
 import { herramientasLicitaciones } from './tools.js';
 import { revisarRequisitos } from './gonogo.js';
 import { resumenHistorico } from './historico.js';
@@ -159,7 +160,7 @@ import { crearPropuesta } from '../../biblioteca/motor/bandeja.js';
 import { registrarSincronizacionDocumentos } from './oferta/documentosSync.js';
 import { registrarEventosComprobaciones } from './oferta/comprobacionesEventos.js';
 import type { Db as DbNucleo } from '../../nucleo/db.js';
-import type { Db } from './store.js';
+import { syncEstado, type Db } from './store.js';
 import { FUENTES, type FuenteId } from './placsp/fuentes.js';
 
 // En cada vuelta: descartes automáticos, criba, carpetas de Conocimiento, pliegos, fichas, guiones y memorias de
@@ -225,6 +226,18 @@ const SEMANA_MS = 7 * 86_400_000;
 const MAX_FALLO_CRIBA = 0.2;
 
 export type AlertaOperacion =
+  | { motivo: 'ingesta_prefiltro_pendiente'; fuente: FuenteId; nombre: string; pendientes: number }
+  | { motivo: 'ingesta_sin_carga'; fuente: FuenteId; nombre: string }
+  | { motivo: 'ingesta_error'; fuente: FuenteId; nombre: string; detalle: string }
+  | {
+      motivo: 'ingesta_recuperacion';
+      fuente: FuenteId;
+      nombre: string;
+      desde: string | null;
+      objetivo: string | null;
+      estado: 'pendiente' | 'bloqueada';
+      detalle: string | null;
+    }
   | {
       motivo: 'ingesta_sin_novedades';
       desde: string;
@@ -235,11 +248,27 @@ export type AlertaOperacion =
     }
   | { motivo: 'criba_con_fallos'; fallidos: number; total: number };
 
-/** La entrada más reciente que ha traído la ingesta (la marca `hasta` de sus fuentes); null si nunca trajo nada. */
-export function alDiaHasta(db: Db): string | null {
-  const filas = db.prepare('SELECT hasta FROM sync_estado WHERE hasta IS NOT NULL').all() as { hasta: string }[];
-  const ms = filas.map((f) => Date.parse(f.hasta)).filter(Number.isFinite);
-  return ms.length ? new Date(Math.max(...ms)).toISOString() : null;
+const fuentesIngesta = Object.values(FUENTES).map((f) => f.id);
+
+function leerFuentes(db: Db) {
+  const pendientes = db
+    .prepare(
+      `SELECT l.fuente, COUNT(*) AS n FROM ingesta_efectos_pendientes p
+    JOIN licitaciones l ON l.id = p.licitacion_id GROUP BY l.fuente`,
+    )
+    .all() as { fuente: string; n: number }[];
+  return fuentesIngesta.map((fuente) => ({
+    ...syncEstado(db, fuente),
+    fuente,
+    pendientes_prefiltro: pendientes.find((p) => p.fuente === fuente)?.n ?? 0,
+  }));
+}
+
+/** La cobertura común solo llega hasta la menor marca confirmada de todas las fuentes. */
+export function alDiaHasta(db: Db, fuentes = leerFuentes(db)): string | null {
+  const ms = Math.min(...fuentes.map((f) => Date.parse(f.hasta ?? '')));
+  if (!Number.isFinite(ms) || fuentes.some((f) => f.cobertura_desde && Date.parse(f.cobertura_desde) > ms)) return null;
+  return new Date(ms).toISOString();
 }
 
 // Cuenta los lotes que terminaron en los últimos 7 días y después del último «Cribar ahora»: quien
@@ -257,24 +286,31 @@ function cribaConFallos(db: Db, ahoraMs: number, pedidaEn: string | null): Alert
   return f.total > 0 && f.fallidos / f.total > MAX_FALLO_CRIBA ? { motivo: 'criba_con_fallos', ...f } : null;
 }
 
-type HastaFuente = { fuente: FuenteId; hasta: string; parada: boolean };
-
-// Lo más nuevo que trajo cada fuente conocida y si lleva más de su umbral sin traer nada.
-function fuentesSinNovedades(db: Db, ahoraMs: number): HastaFuente[] {
-  const filas = db.prepare('SELECT fuente, hasta FROM sync_estado WHERE hasta IS NOT NULL').all() as {
-    fuente: string;
-    hasta: string;
-  }[];
-  return filas
-    .filter(
-      (f): f is { fuente: FuenteId; hasta: string } => f.fuente in FUENTES && Number.isFinite(Date.parse(f.hasta)),
-    )
-    .map((f) => ({ ...f, parada: ahoraMs - Date.parse(f.hasta) > FUENTES[f.fuente].sinNovedadesHoras * HORA_MS }));
+function alertaFuente(f: ReturnType<typeof leerFuentes>[number], ahoraMs: number): AlertaOperacion | null {
+  const { corto: nombre, sinNovedadesHoras: horas } = FUENTES[f.fuente];
+  const origen = { fuente: f.fuente, nombre };
+  if (f.recuperacion) {
+    const { desde, objetivo, estado, motivo } = f.recuperacion;
+    return {
+      motivo: 'ingesta_recuperacion',
+      ...origen,
+      desde,
+      objetivo,
+      estado,
+      detalle: errorPublicoIngesta(motivo ?? f.ultimo_error),
+    };
+  }
+  const detalle = errorPublicoIngesta(f.ultimo_error);
+  if (detalle) return { motivo: 'ingesta_error', ...origen, detalle };
+  if (!Number.isFinite(Date.parse(f.hasta ?? ''))) return { motivo: 'ingesta_sin_carga', ...origen };
+  const ultima = Date.parse(f.hasta_observado ?? f.hasta ?? '');
+  if (ahoraMs - ultima > horas * HORA_MS)
+    return { motivo: 'ingesta_sin_novedades', ...origen, desde: new Date(ultima).toISOString(), horas, al_dia: [] };
+  return null;
 }
 
 /**
- * Avisos de operación: cada fuente de la ingesta en marcha que lleva más de su umbral sin
- * novedades (con las que siguen al día, para ver que es la PLACSP) y más de un 20 % de lotes
+ * Avisos de operación: salud de cada fuente y más de un 20 % de lotes
  * de criba fallidos en 7 días (desde el último «Cribar ahora», `cribaPedidaEn`, si es posterior).
  */
 export function alertasOperacion(
@@ -282,19 +318,27 @@ export function alertasOperacion(
   ingestaActiva: boolean,
   ahoraMs = Date.now(),
   cribaPedidaEn: string | null = null,
+  fuentes = leerFuentes(db),
+  esperando = true,
 ): AlertaOperacion[] {
-  const fuentes = ingestaActiva ? fuentesSinNovedades(db, ahoraMs) : [];
-  const alDia = fuentes.filter((f) => !f.parada).map((f) => FUENTES[f.fuente].corto);
-  const out: AlertaOperacion[] = fuentes
-    .filter((f) => f.parada)
-    .map((f) => ({
-      motivo: 'ingesta_sin_novedades',
-      desde: new Date(Date.parse(f.hasta)).toISOString(),
-      fuente: f.fuente,
-      nombre: FUENTES[f.fuente].corto,
-      horas: FUENTES[f.fuente].sinNovedadesHoras,
-      al_dia: alDia,
-    }));
+  const out: AlertaOperacion[] = [];
+  const alDia: string[] = [];
+  if (ingestaActiva) {
+    for (const f of fuentes) {
+      const alerta = alertaFuente(f, ahoraMs);
+      if (alerta) out.push(alerta);
+      const nombre = FUENTES[f.fuente].corto;
+      if (esperando && f.pendientes_prefiltro > 0) {
+        out.push({
+          motivo: 'ingesta_prefiltro_pendiente',
+          fuente: f.fuente,
+          nombre,
+          pendientes: f.pendientes_prefiltro,
+        });
+      } else if (!alerta) alDia.push(nombre);
+    }
+    for (const alerta of out) if (alerta.motivo === 'ingesta_sin_novedades') alerta.al_dia = alDia;
+  }
   const criba = cribaConFallos(db, ahoraMs, cribaPedidaEn);
   return criba ? [...out, criba] : out;
 }
@@ -310,8 +354,56 @@ function estadoCarpetas(): Record<string, unknown> {
   return { ...carpetasLicitaciones(), reorganizacion, carpetas_presentadas: contarPresentadas(dbLicitaciones()) };
 }
 
+// El cursor y los validadores HTTP se quedan en el servidor, incluso al reanudar tras una caída.
+export function estadoPublicoIngesta(db: Db, fuentes = leerFuentes(db)) {
+  const { activa, error, estado } = estadoIngesta();
+  const publicas = Object.fromEntries(
+    fuentes.map((f) => {
+      const r = f.recuperacion;
+      const ultima = estado?.fuentes[f.fuente]?.ultima;
+      return [
+        f.fuente,
+        {
+          fuente: f.fuente,
+          hasta: f.hasta,
+          cobertura_desde: f.cobertura_desde,
+          hasta_observado: f.hasta_observado,
+          hasta_heredado: f.hasta_heredado,
+          ultima_consulta_exitosa: f.ultima_consulta_exitosa,
+          ultima_vuelta: f.ultima_vuelta,
+          ultimo_error: errorPublicoIngesta(f.ultimo_error),
+          entradas: f.entradas,
+          ultima: ultima ? { ...ultima, error: errorPublicoIngesta(ultima.error) } : null,
+          pendientes_prefiltro: f.pendientes_prefiltro,
+          recuperacion: r
+            ? {
+                desde: r.desde,
+                objetivo: r.objetivo,
+                estado: r.estado,
+                motivo: errorPublicoIngesta(r.motivo),
+                ultimo_avance: r.ultimo_avance,
+                paginas: r.paginas,
+                intentos: r.intentos,
+                rechazadas: r.rechazadas,
+              }
+            : null,
+        },
+      ] as const;
+    }),
+  );
+  return {
+    activa,
+    error: errorPublicoIngesta(error),
+    estado: estado ? { ...estado, fuentes: publicas } : null,
+    fuentes: estado ? undefined : publicas,
+  };
+}
+
 export function estadoLicitaciones(): Record<string, unknown> {
   const { config } = nucleo();
+  const db = dbLicitaciones();
+  const fuentes = leerFuentes(db);
+  const ingesta = estadoPublicoIngesta(db, fuentes);
   return {
     activo: config.licitaciones.activo,
     hermes: config.hermesLicitaciones
@@ -322,13 +414,15 @@ export function estadoLicitaciones(): Record<string, unknown> {
     // La web lo avisa en todas las vistas de Licitaciones.
     aviso_hermes: hayPerfilCriba(raicesActuales().conocimiento) ? null : AVISO_SIN_PERFIL,
     alertas_ia: alertasIa(nucleo().db, 'licitaciones'),
-    ingesta: estadoIngesta(),
-    al_dia_hasta: alDiaHasta(dbLicitaciones()),
+    ingesta,
+    al_dia_hasta: alDiaHasta(db, fuentes),
     alertas_operacion: alertasOperacion(
-      dbLicitaciones(),
-      config.licitaciones.activo && estadoIngesta().activa,
+      db,
+      config.licitaciones.activo && ingesta.activa,
       Date.now(),
       reactivadoEn(nucleo().db, TIPO_CRIBA),
+      fuentes,
+      ingesta.estado?.fase === 'esperando',
     ),
     oportunidades: contar('SELECT estado AS k, COUNT(*) AS n FROM oportunidades GROUP BY estado'),
     pliegos: contar('SELECT estado AS k, COUNT(*) AS n FROM pliegos GROUP BY estado'),
@@ -846,12 +940,9 @@ export function iniciarLicitaciones(): void {
     return;
   }
   const { maxPaginas, syncMinutos, historicoTodo } = config.licitaciones;
-  iniciarIngesta(
-    { dataDir: config.dataDir, fuentes: ['perfiles', 'agregadas'], maxPaginas, syncMinutos, historicoTodo },
-    () => {
-      programarCriba();
-    },
-  );
+  iniciarIngesta({ dataDir: config.dataDir, fuentes: fuentesIngesta, maxPaginas, syncMinutos, historicoTodo }, () => {
+    programarCriba();
+  });
   setInterval(() => {
     vuelta().catch((err: unknown) => log.error('vuelta fallida', { error: errorMessage(err) }));
   }, VUELTA_MS).unref();

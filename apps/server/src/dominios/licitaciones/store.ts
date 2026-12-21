@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS licitaciones (
 CREATE INDEX IF NOT EXISTS licitaciones_estado ON licitaciones(estado, fecha_limite);
 CREATE INDEX IF NOT EXISTS licitaciones_organo ON licitaciones(organo_nif);
 CREATE INDEX IF NOT EXISTS licitaciones_sector ON licitaciones(actualizada_en, organo_nif, presupuesto_sin_iva, cpvs);
+-- El id Atom es único entre los feeds. Una retirada puede llegar antes que su entrada.
+CREATE TABLE IF NOT EXISTS licitaciones_bajas (
+  atom_id TEXT PRIMARY KEY, cuando TEXT NOT NULL, motivo TEXT);
 CREATE TABLE IF NOT EXISTS adjudicaciones (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL, resultado TEXT, fecha TEXT, ofertas REAL,
   oferta_min REAL, oferta_max REAL, adjudicatario_nif TEXT, adjudicatario_nombre TEXT,
@@ -87,6 +90,12 @@ CREATE TABLE IF NOT EXISTS fichas (
 CREATE INDEX IF NOT EXISTS fichas_licitacion ON fichas(licitacion_id, estado);
 CREATE TABLE IF NOT EXISTS sync_estado (
   fuente TEXT PRIMARY KEY, hasta TEXT, ultima_vuelta TEXT, last_modified TEXT, ultimo_error TEXT, entradas INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sync_paginas (
+  fuente TEXT NOT NULL, url TEXT NOT NULL, huella TEXT NOT NULL, last_modified TEXT, mas_antigua INTEGER NOT NULL,
+  PRIMARY KEY (fuente, url));
+CREATE TABLE IF NOT EXISTS sync_rechazos (
+  fuente TEXT NOT NULL, huella TEXT NOT NULL, PRIMARY KEY (fuente, huella));
+CREATE TABLE IF NOT EXISTS ingesta_efectos_pendientes (licitacion_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS historico_estado (
   fuente TEXT NOT NULL, anio INTEGER NOT NULL, estado TEXT NOT NULL, piezas_total INTEGER NOT NULL,
   piezas_hechas INTEGER NOT NULL DEFAULT 0, atoms_hechos INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
@@ -306,6 +315,13 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // marca, ningún descarte automático la mueve.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
+  sync_estado: {
+    hasta_observado: 'TEXT',
+    hasta_heredado: 'TEXT',
+    cobertura_desde: 'TEXT',
+    ultima_consulta_exitosa: 'TEXT',
+    recuperacion: 'TEXT',
+  },
   oportunidades: {
     cambiada_a_mano: 'INTEGER NOT NULL DEFAULT 0',
     lotes_prefiltro: 'TEXT',
@@ -450,6 +466,10 @@ const nifNormalizado = (columna: string) => `upper(replace(replace(replace(${col
 // licitación los datos copiados (los CPV del contrato: los del lote no se guardaban) y
 // el NIF del adjudicatario queda normalizado como en nucleo.organizaciones.
 const RELLENOS: Record<string, string> = {
+  // La versión anterior avanzaba incluso al agotar el presupuesto. Conservamos la referencia para
+  // solaparla, pero su validador no acredita que se llegara a recorrer todo el intervalo.
+  'sync_estado.hasta_heredado':
+    'UPDATE sync_estado SET hasta_heredado = hasta, hasta_observado = hasta, hasta = NULL, last_modified = NULL',
   // Las decisiones guardadas antes de las comprobaciones arrancan su historial en la versión 1.
   'decisiones_oferta.version': `INSERT OR IGNORE INTO decisiones_historial (licitacion_id, version, guion_id, datos, secciones, autor, creada_en)
     SELECT licitacion_id, 1, guion_id, datos, '[]', 'migración', actualizada_en FROM decisiones_oferta`,
@@ -951,11 +971,55 @@ function guardarAdjudicaciones(db: Db, l: LicitacionData, origen: Origen): void 
 export type Guardado = 'nueva' | 'actualizada' | 'igual';
 export type Origen = 'feed' | 'historico';
 
+type Baja = { cuando: string; motivo: string | null };
+
+function bajaMasReciente(a: Baja | undefined, b: Baja | undefined): Baja | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return Date.parse(b.cuando) > Date.parse(a.cuando) ? b : a;
+}
+
+function bajaGuardada(db: Db, atomId: string): Baja | undefined {
+  return db.prepare('SELECT cuando, motivo FROM licitaciones_bajas WHERE atom_id = ?').get(atomId) as Baja | undefined;
+}
+
+type VersionGuardada = Record<string, unknown> & {
+  actualizada_en: string;
+  borrada_en: string | null;
+  borrada_motivo: string | null;
+};
+
+// Compara la proyección efectiva, no los metadatos de lectura (p. ej. vista_en).
+// Un mismo updated puede traer una corrección, o venir con otro huso horario.
+function versionGuardada(db: Db, id: string): VersionGuardada | undefined {
+  return db
+    .prepare(
+      `SELECT actualizada_en, titulo, url, estado, organo_nombre, organo_nif, tipo_contrato,
+    procedimiento, presupuesto_sin_iva, valor_estimado, cpvs, nuts, lugar, fecha_limite, datos,
+    borrada_en, borrada_motivo, presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion,
+    organo_dir3, organo_norm, publicada_en, titulo_palabras, fecha_solicitud
+    FROM licitaciones WHERE id = ?`,
+    )
+    .get(id) as VersionGuardada | undefined;
+}
+
+function comparable(v: VersionGuardada): string {
+  return JSON.stringify({
+    ...v,
+    actualizada_en: Date.parse(v.actualizada_en),
+    borrada_en: v.borrada_en ? Date.parse(v.borrada_en) : null,
+  });
+}
+
 /** Inserta o actualiza una licitación si lo que llega es igual o más reciente. */
 export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'feed'): Guardado {
-  const previa = db.prepare('SELECT actualizada_en FROM licitaciones WHERE id = ?').get(l.id) as
-    { actualizada_en: string } | undefined;
+  const previa = versionGuardada(db, l.id);
   if (previa && Date.parse(previa.actualizada_en) > Date.parse(l.actualizada_en)) return 'igual';
+  const baja = bajaMasReciente(
+    bajaGuardada(db, l.atom_id),
+    previa?.borrada_en ? { cuando: previa.borrada_en, motivo: previa.borrada_motivo } : undefined,
+  );
+  const retirada = baja && Date.parse(baja.cuando) >= Date.parse(l.actualizada_en) ? baja : null;
   const {
     criterios,
     requisitos,
@@ -992,16 +1056,18 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
   db.prepare(
     `INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, url, estado, actualizada_en, organo_nombre,
       organo_nif, tipo_contrato, procedimiento, presupuesto_sin_iva, valor_estimado, cpvs, nuts, lugar, fecha_limite, datos, vista_en, origen,
-      presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion, organo_dir3, organo_norm, publicada_en, publicada_vista_en, titulo_palabras, fecha_solicitud)
+      presentacion_lotes, max_lotes_oferta, max_lotes_adjudicacion, organo_dir3, organo_norm, publicada_en, publicada_vista_en, titulo_palabras, fecha_solicitud,
+      borrada_en, borrada_motivo)
     VALUES (@id, @atom_id, @fuente, @expediente, @titulo, @url, @estado, @actualizada_en, @organo_nombre, @organo_nif,
       @tipo_contrato, @procedimiento, @presupuesto_sin_iva, @valor_estimado, @cpvs, @nuts, @lugar, @fecha_limite, @datos, @vista_en, @origen,
-      @presentacion_lotes, @max_lotes_oferta, @max_lotes_adjudicacion, @organo_dir3, @organo_norm, @publicada_en, @publicada_vista_en, @titulo_palabras, @fecha_solicitud)
+      @presentacion_lotes, @max_lotes_oferta, @max_lotes_adjudicacion, @organo_dir3, @organo_norm, @publicada_en, @publicada_vista_en, @titulo_palabras, @fecha_solicitud,
+      @borrada_en, @borrada_motivo)
     ON CONFLICT(id) DO UPDATE SET titulo = excluded.titulo, url = excluded.url, estado = excluded.estado,
       origen = CASE WHEN licitaciones.origen = 'feed' THEN 'feed' ELSE excluded.origen END,
       actualizada_en = excluded.actualizada_en, organo_nombre = excluded.organo_nombre, organo_nif = excluded.organo_nif,
       tipo_contrato = excluded.tipo_contrato, procedimiento = excluded.procedimiento, presupuesto_sin_iva = excluded.presupuesto_sin_iva,
       valor_estimado = excluded.valor_estimado, cpvs = excluded.cpvs, nuts = excluded.nuts, lugar = excluded.lugar,
-      fecha_limite = excluded.fecha_limite, datos = excluded.datos, borrada_en = NULL, borrada_motivo = NULL,
+      fecha_limite = excluded.fecha_limite, datos = excluded.datos, borrada_en = excluded.borrada_en, borrada_motivo = excluded.borrada_motivo,
       presentacion_lotes = excluded.presentacion_lotes, max_lotes_oferta = excluded.max_lotes_oferta,
       max_lotes_adjudicacion = excluded.max_lotes_adjudicacion, organo_dir3 = excluded.organo_dir3, organo_norm = excluded.organo_norm,
       publicada_vista_en = CASE
@@ -1026,6 +1092,8 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
     titulo_palabras: palabrasTexto(l.titulo),
     fecha_solicitud: l.fecha_solicitud ?? null,
     publicada_vista_en: origen === 'feed' && l.publicada_en ? ahora() : null,
+    borrada_en: retirada?.cuando ?? null,
+    borrada_motivo: retirada?.motivo ?? null,
   });
   guardarAdjudicaciones(db, l, origen);
   sembrarParticipaciones(db, l.id);
@@ -1034,16 +1102,44 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
   detectarIncidencias(db, l.id);
   indexarTexto(db, l);
   if (!previa) return 'nueva';
-  return previa.actualizada_en === l.actualizada_en ? 'igual' : 'actualizada';
+  const posterior = versionGuardada(db, l.id);
+  return posterior && comparable(previa) === comparable(posterior) ? 'igual' : 'actualizada';
 }
 
-export function marcarBorrada(db: Db, atomId: string, cuando: string, motivo: string | null): void {
-  db.prepare(
-    'UPDATE licitaciones SET borrada_en = ?, borrada_motivo = ? WHERE atom_id = ? AND (borrada_en IS NULL OR borrada_en < ?)',
-  ).run(cuando, motivo, atomId, cuando);
+/** Persiste la baja aunque aún no exista el alta. Devuelve el id si cambió la fila efectiva. */
+export function marcarBorrada(db: Db, atomId: string, cuando: string, motivo: string | null): string | null {
+  if (!Number.isFinite(Date.parse(cuando))) return null;
+  return db.transaction(() => {
+    const fila = db
+      .prepare('SELECT id, actualizada_en, borrada_en, borrada_motivo FROM licitaciones WHERE atom_id = ?')
+      .get(atomId) as
+      { id: string; actualizada_en: string; borrada_en: string | null; borrada_motivo: string | null } | undefined;
+    const anterior = bajaMasReciente(
+      bajaGuardada(db, atomId),
+      fila?.borrada_en ? { cuando: fila.borrada_en, motivo: fila.borrada_motivo } : undefined,
+    );
+    const baja = bajaMasReciente(anterior, { cuando, motivo })!;
+    db.prepare(
+      `INSERT INTO licitaciones_bajas (atom_id, cuando, motivo) VALUES (?, ?, ?)
+      ON CONFLICT(atom_id) DO UPDATE SET cuando = excluded.cuando, motivo = excluded.motivo`,
+    ).run(atomId, baja.cuando, baja.motivo);
+    if (!fila || Date.parse(fila.actualizada_en) > Date.parse(baja.cuando)) return null;
+    if (
+      fila.borrada_en &&
+      Date.parse(fila.borrada_en) === Date.parse(baja.cuando) &&
+      fila.borrada_motivo === baja.motivo
+    )
+      return null;
+    db.prepare('UPDATE licitaciones SET borrada_en = ?, borrada_motivo = ? WHERE id = ?').run(
+      baja.cuando,
+      baja.motivo,
+      fila.id,
+    );
+    return fila.id;
+  })();
 }
 
-export type SyncEstado = {
+type EstadoBasico = {
   fuente: string;
   hasta: string | null;
   ultima_vuelta: string | null;
@@ -1052,18 +1148,66 @@ export type SyncEstado = {
   entradas: number;
 };
 
+export type Recuperacion = {
+  desde: string | null;
+  objetivo: string | null;
+  siguiente: string | null;
+  ultimo_avance: string | null;
+  estado: 'pendiente' | 'bloqueada';
+  motivo: string | null;
+  paginas: number;
+  intentos: number;
+  rechazadas: number;
+};
+
+type Cobertura = {
+  hasta_observado: string | null;
+  hasta_heredado: string | null;
+  cobertura_desde: string | null;
+  ultima_consulta_exitosa: string | null;
+  recuperacion: Recuperacion | null;
+};
+
+export type SyncEstado = EstadoBasico & Cobertura;
+
 export function syncEstado(db: Db, fuente: string): SyncEstado {
-  const row = db.prepare('SELECT * FROM sync_estado WHERE fuente = ?').get(fuente) as SyncEstado | undefined;
-  return row ?? { fuente, hasta: null, ultima_vuelta: null, last_modified: null, ultimo_error: null, entradas: 0 };
+  const row = db.prepare('SELECT * FROM sync_estado WHERE fuente = ?').get(fuente) as
+    (Omit<SyncEstado, 'recuperacion'> & { recuperacion: string | null }) | undefined;
+  if (row) return { ...row, recuperacion: row.recuperacion ? JSON.parse(row.recuperacion) : null };
+  return {
+    fuente,
+    hasta: null,
+    ultima_vuelta: null,
+    last_modified: null,
+    ultimo_error: null,
+    entradas: 0,
+    hasta_observado: null,
+    hasta_heredado: null,
+    cobertura_desde: null,
+    ultima_consulta_exitosa: null,
+    recuperacion: null,
+  };
 }
 
-export function guardarSyncEstado(db: Db, s: SyncEstado): void {
+export function guardarSyncEstado(db: Db, s: EstadoBasico & Partial<Cobertura>): void {
   db.prepare(
-    `INSERT INTO sync_estado (fuente, hasta, ultima_vuelta, last_modified, ultimo_error, entradas)
-    VALUES (@fuente, @hasta, @ultima_vuelta, @last_modified, @ultimo_error, @entradas)
+    `INSERT INTO sync_estado (fuente, hasta, ultima_vuelta, last_modified, ultimo_error, entradas,
+      hasta_observado, hasta_heredado, cobertura_desde, ultima_consulta_exitosa, recuperacion)
+    VALUES (@fuente, @hasta, @ultima_vuelta, @last_modified, @ultimo_error, @entradas,
+      @hasta_observado, @hasta_heredado, @cobertura_desde, @ultima_consulta_exitosa, @recuperacion)
     ON CONFLICT(fuente) DO UPDATE SET hasta = excluded.hasta, ultima_vuelta = excluded.ultima_vuelta,
-      last_modified = excluded.last_modified, ultimo_error = excluded.ultimo_error, entradas = excluded.entradas`,
-  ).run(s);
+      last_modified = excluded.last_modified, ultimo_error = excluded.ultimo_error, entradas = excluded.entradas,
+      hasta_observado = excluded.hasta_observado, hasta_heredado = excluded.hasta_heredado,
+      cobertura_desde = excluded.cobertura_desde, ultima_consulta_exitosa = excluded.ultima_consulta_exitosa,
+      recuperacion = excluded.recuperacion`,
+  ).run({
+    hasta_observado: s.hasta,
+    hasta_heredado: null,
+    cobertura_desde: null,
+    ultima_consulta_exitosa: null,
+    ...s,
+    recuperacion: s.recuperacion ? JSON.stringify(s.recuperacion) : null,
+  });
 }
 
 export type FilaLicitacion = {

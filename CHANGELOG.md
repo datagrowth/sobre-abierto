@@ -6,6 +6,17 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Corregido
+
+- **Recuperación de la ingesta PLACSP por fuente**: el límite de páginas ya no da por cubierto un tramo
+  pendiente. La marca confirmada y la última novedad observada se separan; la recuperación y sus errores
+  quedan guardados y se reanudan tras un reinicio. Las marcas de versiones anteriores se muestran como
+  referencias sin verificar: no acreditan huecos anteriores. Estado indica la cobertura confirmada y lo
+  pendiente de recuperar, incluso si la cabecera del feed responde con un 304.
+- Los cambios de las páginas quedan en una cola de prefiltro y revisión de lotes persistente, para que
+  un fallo transitorio no deje licitaciones sin procesar. Las retiradas se conservan aunque lleguen antes
+  del alta; una versión más antigua no puede reabrirlas ni generar avisos de cambio de estado.
+
 ## [0.2.0] - 2026-12-21
 
 ### Añadido

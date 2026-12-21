@@ -103,17 +103,18 @@ test('should_compute_the_price_drop_per_lot_against_its_own_budget', () => {
   assert.equal(filas[1]?.baja, Math.round((1 - 76258.04 / 118782) * 10_000) / 10_000);
 });
 
-test('should_stop_at_already_seen_entries_and_use_if_modified_since', async () => {
+test('should_verify_the_boundary_before_stopping_and_use_if_modified_since', async () => {
   const { descargar, pedidas } = descargasDe({ [P1]: null });
   const r = await sincronizarFuente(db, FUENTES.perfiles, 5, descargar);
   assert.equal(r.paginas, 0);
   assert.equal(pedidas[0]?.desde, 'Thu, 01 Oct 2026 20:00:00 GMT');
-  // La entrada más antigua de la página 1 ya es anterior a lo visto menos una hora: no hace falta la 2.
+  // La página 1 cruza el corte: verificar también la página 2 antes de acreditar el solape.
   const otra = descargasDe({ [P1]: pagina('perfiles-pagina1.atom'), [P2]: pagina('perfiles-pagina2.atom') });
-  await sincronizarFuente(db, FUENTES.perfiles, 5, otra.descargar);
+  const comprobada = await sincronizarFuente(db, FUENTES.perfiles, 5, otra.descargar);
+  assert.equal(comprobada.error, null);
   assert.deepEqual(
     otra.pedidas.map((p) => p.url),
-    [P1],
+    [P1, P2],
   );
 });
 

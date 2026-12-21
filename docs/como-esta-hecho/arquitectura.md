@@ -75,7 +75,7 @@ por MCP.
 ```mermaid
 flowchart TD
     A[Feed Atom de la PLACSP<br/>cada 15 min] --> B[Ingesta y mapeo<br/>lotes · CPV · criterios · documentos]
-    B --> C[Prefiltro por código<br/>CPV · importe · región · plazo]
+    B --> C[Cola persistente y prefiltro por código<br/>CPV · importe · región · plazo]
     C --> D[Criba por IA en lotes<br/>encaje con el perfil de la empresa]
     D --> E[Oportunidades]
     E -->|interesa| F[Descarga de pliegos<br/>y lectura por temas y páginas]
@@ -96,7 +96,18 @@ flowchart TD
     Q -.->|alimentan| K
 ```
 
-- **Prefiltro amplio, criba precisa.** El código no pierde nada (busca recall); la IA decide con el perfil de la
+- **Continuidad del radar.** Cada fuente conserva una marca de cobertura confirmada distinta de la última novedad
+  observada. La página aplicada, su cursor de recuperación y los IDs por prefiltrar se guardan juntos en SQLite.
+  Agotar el presupuesto de páginas, recibir una respuesta errónea o reiniciar no acredita cobertura. El hilo reanuda el
+  tramo pendiente y despacha los IDs de forma idempotente. Las retiradas, incluso las recibidas antes del alta,
+  prevalecen frente a versiones iguales o anteriores. El histórico ordinario no es por sí solo evidencia de cobertura
+  completa de un hueco previo ni de todas las publicaciones del proveedor.
+  Antes de cerrar por solape se comprueba la página siguiente, y se rechazan fechas futuras con una tolerancia de
+  cinco minutos. Una fuente que no permite reconstruir el tramo queda bloqueada explícitamente: todavía requiere
+  reconciliación externa. La recuperación probada es frente a reinicios del proceso; los eventos del núcleo se
+  escriben en otra base adjunta y SQLite en modo WAL no garantiza confirmación física atómica entre ambos
+  archivos ante una caída del host.
+- **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige
   el «cumple» y deja a la vista lo que había dicho el modelo. Donde no hay dato, decide Hermes y cita la página.

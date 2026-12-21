@@ -76,7 +76,7 @@ test('should_warn_when_ingestion_brings_nothing_for_6_hours', () => {
   assert.match(a[0].texto, /2026/);
 });
 
-test('should_name_the_stopped_source_and_say_it_is_the_placsp_when_another_is_up_to_date', () => {
+test('should_name_the_quiet_source_without_assuming_the_cause', () => {
   // Arrange: perfiles parada desde el lunes por la tarde y agregadas al día (19-21/10/2026).
   const parada = {
     motivo: 'ingesta_sin_novedades',
@@ -97,13 +97,42 @@ test('should_name_the_stopped_source_and_say_it_is_the_placsp_when_another_is_up
   const [sola] = alertasDeEstado(estado([]));
 
   // Assert
-  assert.match(
-    conOtra.texto,
-    /^Perfiles de contratante \(Estado y organismos adheridos\): la PLACSP no publica nada nuevo desde hace más de 6 h/,
-  );
-  assert.match(conOtra.texto, /Plataformas agregadas .* sigue al día: la ingesta funciona, es la PLACSP/);
+  assert.match(conOtra.texto, /^Perfiles de contratante \(Estado y organismos adheridos\).*más de 6 h/);
+  assert.match(conOtra.texto, /Plataformas agregadas/);
+  assert.doesNotMatch(conOtra.texto, /es la PLACSP|la PLACSP no publica/);
   assert.match(sola.texto, /Prueba «Sincronizar ahora»/);
   assert.doesNotMatch(sola.texto, /sigue al día/);
+});
+
+test('should_explain_source_health_and_the_unconfirmed_interval', () => {
+  const fuente = { fuente: 'perfiles', nombre: 'Perfiles' };
+  const hueco = {
+    ...fuente,
+    motivo: 'ingesta_recuperacion',
+    desde: '2025-12-20T00:00:00Z',
+    objetivo: '2026-01-03T08:00:00Z',
+  };
+  const avisos = alertasDeEstado({
+    hermes: 'configurado',
+    alertas_operacion: [
+      { ...fuente, motivo: 'ingesta_sin_carga' },
+      { ...fuente, motivo: 'ingesta_error', detalle: 'HTTP 503' },
+      { ...hueco, estado: 'pendiente' },
+      { ...hueco, estado: 'bloqueada', detalle: 'Página incompleta' },
+    ],
+  });
+  assert.match(avisos[0].texto, /Perfiles.*primera carga/);
+  assert.match(avisos[1].texto, /Perfiles.*HTTP 503/);
+  assert.match(avisos[2].texto, /Perfiles.*recuperando.*2025.*2026/);
+  assert.match(avisos[3].texto, /Perfiles.*bloqueada.*2025.*2026.*Página incompleta/);
+});
+
+test('should_name_the_source_and_pending_prefilter_count', () => {
+  const [aviso] = alertasDeEstado({
+    hermes: 'configurado',
+    alertas_operacion: [{ motivo: 'ingesta_prefiltro_pendiente', nombre: 'Perfiles', pendientes: 8 }],
+  });
+  assert.match(aviso.texto, /Perfiles.*8.*prefiltro/);
 });
 
 test('should_warn_when_screening_failures_exceed_20_percent', () => {
