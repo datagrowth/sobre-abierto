@@ -20,10 +20,12 @@ import { enHoraLocal, horaLocalEspana, instanteDeHoraEspana, type ZonaHoraria } 
 import { logger } from '../../nucleo/log.js';
 import { errorMessage } from '../../nucleo/result.js';
 import { busquedasDe, marcarAvisadas, nuevasDeBusqueda, type BusquedaGuardada } from './busquedasGuardadas.js';
+import { desiertasQuePasan } from './desiertas/lista.js';
 import { comprobacionesDe } from './oferta/comprobaciones.js';
 import type { Bloqueo } from './oferta/comprobacionesTipos.js';
 import { pendientesAprendizaje } from './oferta/aprendizajeVista.js';
 import { licitacionesEnPreparacion, textoPlazo } from './oferta/plazo.js';
+import { abiertaOSinPlazo, leerFiltros } from './prefiltro.js';
 import { FiltroRevision, listaRevision, type ItemRevision } from './revision.js';
 import { sqlConocida, type Db } from './store.js';
 import { tituloCorto } from './tituloCorto.js';
@@ -37,6 +39,7 @@ const DIA_MS = 86_400_000;
 const HORAS_URGENTE = 48;
 const NUEVAS_EN_RESUMEN = 5;
 const SOLO_PRECIO_EN_RESUMEN = 10;
+const DESIERTAS_EN_RESUMEN = 10;
 const POR_BUSQUEDA = 10;
 
 const enlaceFicha = (id: string) => `#/licitacion/${id}`;
@@ -125,6 +128,77 @@ function soloPrecio(db: Db, desdeMs: number, ahoraMs: number): BloqueCorreo {
   };
 }
 
+const fechaCorta = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
+
+type Vuelve = { desierta: string[]; fila: FilaCorreo };
+
+// Lo que alguien seguía y ha vuelto a salir desde el último resumen (`encontrada_en`: cuándo se encontró esa licitación,
+// que no cambia con sus versiones ni con una recarga del histórico), si la nueva sigue abierta. Una fila por licitación
+// nueva aunque la encuentren dos desiertas (dos lotes), con la fecha de la desierta más reciente. Sin plazo publicado
+// vale, como en «Avisarme».
+function vuelvenASalir(db: Db, desdeMs: number, ahoraMs: number): Vuelve[] {
+  const hoy = horaLocalEspana(ahoraMs);
+  const filas = db
+    .prepare(
+      `SELECT s.licitacion_id, s.lote, s.desierta_en, s.encontrada_id AS id, l.titulo, l.estado, l.fecha_limite, l.borrada_en
+    FROM desiertas_seguidas s JOIN licitaciones l ON l.id = s.encontrada_id
+    WHERE s.encontrada_en >= ? ORDER BY s.encontrada_en DESC, s.licitacion_id, s.lote`,
+    )
+    .all(new Date(desdeMs).toISOString()) as {
+    licitacion_id: string;
+    lote: string;
+    desierta_en: string;
+    id: string;
+    titulo: string;
+    estado: string;
+    fecha_limite: string | null;
+    borrada_en: string | null;
+  }[];
+  const porNueva = new Map<string, Vuelve & { desierta_en: string }>();
+  for (const f of filas.filter((x) => abiertaOSinPlazo(x, hoy))) {
+    const antes = porNueva.get(f.id);
+    const desierta_en = antes && antes.desierta_en > f.desierta_en ? antes.desierta_en : f.desierta_en;
+    porNueva.set(f.id, {
+      desierta: [...(antes?.desierta ?? []), `${f.licitacion_id}|${f.lote}`],
+      desierta_en,
+      fila: {
+        texto: `Vuelve a salir: ${tituloCorto(f.titulo)}`,
+        detalle: [
+          `quedó desierta el ${fechaCorta(desierta_en)}`,
+          f.fecha_limite ? cierre(f.fecha_limite, zonaEmpresa(db)) : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        enlace: enlaceFicha(f.id),
+      },
+    });
+  }
+  return [...porNueva.values()];
+}
+
+// Primero lo que vuelve a salir y después las desiertas nuevas del sector (las que pasan los filtros de la empresa y se
+// han conocido desde el último resumen), sin repetir las que ya salen arriba.
+function desiertas(db: Db, desdeMs: number, ahoraMs: number): BloqueCorreo {
+  const vuelven = vuelvenASalir(db, desdeMs, ahoraMs);
+  const yaSalen = new Set(vuelven.flatMap((v) => v.desierta));
+  const delSector = desiertasQuePasan(db, leerFiltros(db), { ahoraMs, conocidaDesde: new Date(desdeMs).toISOString() })
+    .filter((x) => !yaSalen.has(x.id))
+    .map((x): FilaCorreo => ({
+      texto: x.lote ? `${x.titulo_corto} · lote ${x.lote}` : x.titulo_corto,
+      detalle: `${x.organo} · ${x.que_paso}`,
+      enlace: enlaceFicha(x.licitacion_id),
+    }));
+  const filas = [...vuelven.map((v) => v.fila), ...delSector];
+  const mostradas = filas.slice(0, DESIERTAS_EN_RESUMEN);
+  if (filas.length > mostradas.length)
+    mostradas.push({ texto: `y ${filas.length - mostradas.length} más`, enlace: '#/oportunidades/desiertas' });
+  return {
+    titulo: 'Desiertas',
+    filas: mostradas,
+    vacio: 'Ninguna desierta nueva de tu sector desde el último resumen.',
+  };
+}
+
 const RESULTADO: Record<string, string> = {
   ganada: 'Ganada',
   perdida: 'Perdida',
@@ -188,13 +262,28 @@ function lecciones(db: Db): BloqueCorreo {
   return { titulo: 'Lecciones por revisar', filas, vacio: 'Ninguna lección espera revisión.' };
 }
 
+// El error sin su mensaje, que puede citar lo que se estaba leyendo (el de JSON.parse lleva un trozo).
+const claseDeError = (err: unknown): string =>
+  err instanceof Error ? ((err as NodeJS.ErrnoException).code ?? err.name) : 'desconocido';
+
+// Cada sección va aparte: si una falla, el correo lo dice en su sitio y las demás salen igual.
+function seccion(clave: SeccionResumen['clave'], titulo: string, preparar: () => BloqueCorreo): SeccionResumen {
+  try {
+    return { clave, bloque: preparar() };
+  } catch (err) {
+    log.error('resumen sin una sección', { seccion: clave, error: claseDeError(err) });
+    return { clave, bloque: { titulo, filas: [], vacio: 'Esta sección no se ha podido preparar esta vez.' } };
+  }
+}
+
 function seccionesResumen(db: Db, desdeMs: number, ahoraMs: number): SeccionResumen[] {
   return [
-    { clave: 'plazos', bloque: plazos(db, ahoraMs) },
-    { clave: 'nuevas', bloque: nuevas(db, desdeMs, ahoraMs) },
-    { clave: 'solo_precio', bloque: soloPrecio(db, desdeMs, ahoraMs) },
-    { clave: 'novedades', bloque: novedades(db, desdeMs) },
-    { clave: 'lecciones', bloque: lecciones(db) },
+    seccion('plazos', 'Cierran en los próximos 7 días', () => plazos(db, ahoraMs)),
+    seccion('nuevas', 'Nuevas por revisar', () => nuevas(db, desdeMs, ahoraMs)),
+    seccion('solo_precio', 'Solo precio', () => soloPrecio(db, desdeMs, ahoraMs)),
+    seccion('desiertas', 'Desiertas', () => desiertas(db, desdeMs, ahoraMs)),
+    seccion('novedades', 'Novedades', () => novedades(db, desdeMs)),
+    seccion('lecciones', 'Lecciones por revisar', () => lecciones(db)),
   ];
 }
 

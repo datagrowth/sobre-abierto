@@ -102,6 +102,7 @@ test('should_save_the_summary_days_recipients_and_sections', async ({ page }) =>
   const resumen = page.getByTestId('resumen-correo');
   await expect(resumen).toContainText('Los lunes a las 08:00 (hora de Canarias), a 1 persona');
   await expect(resumen).toContainText('no está configurado (SMTP)');
+  await expect(resumen.getByLabel('Desiertas: las de tu sector y las que vuelven a salir')).toBeChecked();
 
   // Act
   await page.getByTestId('dia-5').check();
@@ -120,7 +121,14 @@ test('should_save_the_summary_days_recipients_and_sections', async ({ page }) =>
           destinatarios: [1, 2],
           dias: [1, 5],
           hora: 8,
-          secciones: { plazos: true, nuevas: true, solo_precio: true, novedades: true, lecciones: false },
+          secciones: {
+            plazos: true,
+            nuevas: true,
+            solo_precio: true,
+            desiertas: true,
+            novedades: true,
+            lecciones: false,
+          },
         },
       },
     ]);

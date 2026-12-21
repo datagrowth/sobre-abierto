@@ -18,7 +18,7 @@ const log = logger('avisos');
 // búsquedas guardadas, caducidades) son personales y los registra cada dominio. Cada aviso se envía una vez
 // (avisos_enviados) aunque la vuelta pase cada minuto, y sin SMTP queda apuntado como no enviado. Ningún aviso
 // lleva precios, costes ni datos de CV.
-const SECCIONES_RESUMEN = ['plazos', 'nuevas', 'solo_precio', 'novedades', 'lecciones'] as const;
+const SECCIONES_RESUMEN = ['plazos', 'nuevas', 'solo_precio', 'desiertas', 'novedades', 'lecciones'] as const;
 type SeccionResumenClave = (typeof SECCIONES_RESUMEN)[number];
 // Las que conoce la versión 0.1.4, que descarta la configuración entera (destinatarios incluidos) si ve otra en
 // `secciones`: las demás se guardan en `secciones_nuevas`, para que se pueda volver a ella.

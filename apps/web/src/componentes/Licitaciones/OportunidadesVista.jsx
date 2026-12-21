@@ -21,6 +21,7 @@ import {
   VALORACIONES,
   anadirEtiqueta,
   conPagina,
+  consultaDesiertas,
   consultaRevision,
   filtrosIniciales,
   etiquetaCpv,
@@ -40,6 +41,7 @@ import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Tabla, Vacio
 import DescarteTipificado from './DescarteTipificado';
 import GuardarBusqueda from './GuardarBusqueda';
 import DescargarCsv from '../comun/DescargarCsv';
+import DesiertasVista from './DesiertasVista';
 
 function useFiltros() {
   const [filtros, setFiltros] = usePersistente('oportunidades.filtros.v2', null);
@@ -337,19 +339,21 @@ function Filtros({ f, pestana, opiniones }) {
           />
         </Grupo>
       )}
-      <Grupo titulo="Qué puntúa">
-        <Casillas
-          opciones={VALORACIONES}
-          valores={filtros.valoracion ?? []}
-          onChange={(v) => cambiar('valoracion', v)}
-        />
-        <small className="grid gap-1 text-leyenda text-tinta-2">
-          <span>{PUEDE_PEDIR_MEMORIA}</span>
-          <span>
-            Las plataformas autonómicas no publican los criterios: la etiqueta sale cuando Hermes lee el pliego.
-          </span>
-        </small>
-      </Grupo>
+      {pestana !== 'desiertas' && (
+        <Grupo titulo="Qué puntúa">
+          <Casillas
+            opciones={VALORACIONES}
+            valores={filtros.valoracion ?? []}
+            onChange={(v) => cambiar('valoracion', v)}
+          />
+          <small className="grid gap-1 text-leyenda text-tinta-2">
+            <span>{PUEDE_PEDIR_MEMORIA}</span>
+            <span>
+              Las plataformas autonómicas no publican los criterios: la etiqueta sale cuando Hermes lee el pliego.
+            </span>
+          </small>
+        </Grupo>
+      )}
       <Grupo titulo="Comunidad autónoma">
         <div className="max-h-[220px] overflow-y-auto pr-1" data-testid="filtro-comunidades">
           <Casillas
@@ -525,6 +529,13 @@ function columnas(pestana, accion) {
               </Chip>
             </span>
           )}
+          {f.desierta_de && (
+            <span className="mt-0.5">
+              <Chip tono="ok" testid={`desierta-${f.id}`} title="La pediste en Oportunidades › Desiertas">
+                quedó desierta antes
+              </Chip>
+            </span>
+          )}
           {f.en_pliego && (
             <span data-testid={`en-pliego-${f.id}`} className="text-leyenda text-tinta mt-0.5">
               {textoEnPliego(f.en_pliego)}
@@ -578,8 +589,15 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
     const t = setTimeout(() => setBusqueda(texto), 300);
     return () => clearTimeout(t);
   }, [texto]);
+  // En Desiertas se sigue pidiendo Por revisar: da las cuentas de las demás pestañas (y no se vuelve a pedir al volver).
+  const deDesiertas = pestana === 'desiertas';
   const { carga, cargar, verMas } = useRevision(
-    consultaRevision({ pestana, texto: busqueda, pliegos: enPliegos, filtros: f.filtros }),
+    consultaRevision({
+      pestana: deDesiertas ? PESTANA_INICIAL : pestana,
+      texto: busqueda,
+      pliegos: enPliegos,
+      filtros: f.filtros,
+    }),
     version,
     f.listos,
   );
@@ -599,30 +617,32 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
           aria-label="Buscar oportunidades"
           className="rounded-full px-4"
         />
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4">
-          <label className="inline-flex items-center gap-1.5 text-leyenda text-tinta-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={enPliegos}
-              onChange={(e) => setEnPliegos(e.target.checked)}
-              className="accent-tinta"
-              data-testid="buscar-en-pliegos"
-            />
-            Buscar también en los pliegos descargados
-          </label>
-          <span className="inline-flex flex-wrap gap-2">
-            <DescargarCsv
-              pequeno
-              url={licitacionesApi.csv.oportunidades(
-                consultaRevision({ pestana, texto: busqueda, pliegos: enPliegos, filtros: f.filtros }),
-              )}
-              testid="oportunidades-csv"
-            />
-            <Boton tamano="pequeno" onClick={() => setGuardando(true)} testid="guardar-busqueda">
-              Guardar búsqueda
-            </Boton>
-          </span>
-        </div>
+        {!deDesiertas && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4">
+            <label className="inline-flex items-center gap-1.5 text-leyenda text-tinta-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enPliegos}
+                onChange={(e) => setEnPliegos(e.target.checked)}
+                className="accent-tinta"
+                data-testid="buscar-en-pliegos"
+              />
+              Buscar también en los pliegos descargados
+            </label>
+            <span className="inline-flex flex-wrap gap-2">
+              <DescargarCsv
+                pequeno
+                url={licitacionesApi.csv.oportunidades(
+                  consultaRevision({ pestana, texto: busqueda, pliegos: enPliegos, filtros: f.filtros }),
+                )}
+                testid="oportunidades-csv"
+              />
+              <Boton tamano="pequeno" onClick={() => setGuardando(true)} testid="guardar-busqueda">
+                Guardar búsqueda
+              </Boton>
+            </span>
+          </div>
+        )}
       </div>
       <GuardarBusqueda
         abierto={guardando}
@@ -648,7 +668,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
         etiqueta="Pestañas de Oportunidades"
         prefijo="oportunidades-pestana"
       />
-      {datos?.orden === 'encaje' && (
+      {!deDesiertas && datos?.orden === 'encaje' && (
         <p data-testid="orden-encaje" className="m-0 text-leyenda text-tinta-2">
           Ordenadas por encaje: la calibración dice que ordena como decidís. Sin ella, por fecha de cierre.
         </p>
@@ -676,9 +696,19 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
           filtros
         )}
         <div className="grid gap-1.5 min-w-0">
-          {carga.kind === 'loading' && <Esqueleto lineas={5} etiqueta="Cargando oportunidades…" />}
           {carga.kind === 'error' && <Aviso tono="error">{carga.message}</Aviso>}
-          {datos && datos.total === 0 && (
+          {deDesiertas &&
+            (f.listos ? (
+              <DesiertasVista
+                consulta={consultaDesiertas({ texto: busqueda, filtros: f.filtros })}
+                version={version}
+                onVerLicitacion={onAbrir}
+              />
+            ) : (
+              <Esqueleto lineas={5} etiqueta="Cargando desiertas…" />
+            ))}
+          {!deDesiertas && carga.kind === 'loading' && <Esqueleto lineas={5} etiqueta="Cargando oportunidades…" />}
+          {!deDesiertas && datos && datos.total === 0 && (
             <Vacio
               titulo="Aún no hay oportunidades aquí"
               texto="Con estos filtros no queda ninguna. Quita algún filtro o ajusta tus CPV, importes y regiones en Ajustes: las nuevas llegan solas cada pocos minutos y las criba Hermes."
@@ -689,7 +719,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               }
             />
           )}
-          {datos && datos.total > 0 && (
+          {!deDesiertas && datos && datos.total > 0 && (
             <>
               <Tabla
                 columnas={columnas(pestana, { ...aplicar, onDescartar: setDescartando })}

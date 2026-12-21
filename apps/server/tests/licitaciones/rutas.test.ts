@@ -8,6 +8,7 @@ import path from 'node:path';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { licitacionSintetica, resultadoSintetico } from '../helpers/licitacion.js';
 import { escucharLocal } from '../helpers/servidorLocal.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rutas-lic-'));
@@ -21,6 +22,7 @@ const express = (await import('express')).default;
 const { iniciarNucleo, cerrarNucleo } = await import('../../src/nucleo/contexto.js');
 const { rutasLicitaciones } = await import('../../src/dominios/licitaciones/rutas.js');
 const { dbLicitaciones, cerrarDbLicitaciones } = await import('../../src/dominios/licitaciones/db.js');
+const { guardarLicitacion } = await import('../../src/dominios/licitaciones/store.js');
 const { procesarPagina } = await import('../../src/dominios/licitaciones/sincronizar.js');
 const { FUENTES } = await import('../../src/dominios/licitaciones/placsp/fuentes.js');
 const {
@@ -417,4 +419,39 @@ test('should_return_409_when_company_data_is_missing_for_the_deuc', async () => 
     400,
     'clave no válida',
   );
+});
+
+test('should_validate_who_asks_to_follow_a_deserted_contract', async () => {
+  const haceDias = (dias: number) => new Date(Date.now() - dias * 86_400_000).toISOString().slice(0, 10);
+  const resuelta = (id: string, codigo: string, dias: number, organo = 'Cabildo de Isla Ejemplo') =>
+    guardarLicitacion(
+      dbLicitaciones(),
+      licitacionSintetica({
+        id,
+        organo: { nombre: organo, nif: organo ? 'P0000002F' : null, dir3: null, ciudad: null },
+        resultados: [resultadoSintetico({ codigo, fecha: haceDias(dias), ofertas: 0 })],
+      }),
+    );
+  resuelta('p-desierta', '3', 30);
+  resuelta('p-antigua', '3', 400);
+  resuelta('p-adjudicada', '8', 30);
+  resuelta('p-sin-organo', '3', 30, '');
+  const avisar = async (method: string, cuerpo: unknown) => {
+    const res = await fetch(`${base}/desiertas/avisar`, { method, headers: json, body: JSON.stringify(cuerpo) });
+    return { status: res.status, cuerpo: (await res.json()) as Record<string, unknown> };
+  };
+  const de = (licitacion_id: string, lote = '') => ({ licitacion_id, lote });
+
+  for (const mala of [{}, de('../etc'), { ...de('p-desierta'), de_mas: 1 }, { licitacion_id: 'p-desierta', lote: 3 }])
+    assert.equal((await avisar('POST', mala)).status, 400, JSON.stringify(mala));
+  for (const no of [de('p-nada'), de('p-antigua'), de('p-adjudicada'), de('p-desierta', '1')])
+    assert.equal((await avisar('POST', no)).status, 404, JSON.stringify(no));
+  const sinOrgano = await avisar('POST', de('p-sin-organo'));
+  assert.equal(sinOrgano.status, 400);
+  assert.match(String(sinOrgano.cuerpo['message']), /no identifica al órgano/);
+
+  assert.deepEqual(await avisar('POST', { licitacion_id: 'p-desierta' }), { status: 200, cuerpo: { seguida: true } });
+  assert.deepEqual(await avisar('DELETE', de('p-desierta')), { status: 200, cuerpo: { seguida: false } });
+  assert.equal((await avisar('DELETE', de('p-desierta'))).status, 404);
+  assert.equal((await avisar('DELETE', {})).status, 400);
 });

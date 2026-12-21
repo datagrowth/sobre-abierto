@@ -13,7 +13,7 @@ import { logger } from '../../nucleo/log.js';
 import { errorMessage } from '../../nucleo/result.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 import { ESTADOS, PROCEDIMIENTOS, nombreDe } from './placsp/codigos.js';
-import { evaluarConLotes, pasaSinTema, type FiltrosData } from './prefiltro.js';
+import { abiertaOSinPlazo, evaluarConLotes, pasaSinTema, type FiltrosData } from './prefiltro.js';
 import { leerLotesInteres } from './lotes.js';
 import { SQL_CON_ERROR, tituloCorto } from './pipeline.js';
 import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion } from './valoracion.js';
@@ -100,6 +100,8 @@ export type ItemRevision = {
   valoracion: Valoracion | null;
   // El contrato que vencía y que alguien seguía (Mercado › Vencimientos): «renovación que seguías».
   renovacion_de: string | null;
+  // La desierta que alguien seguía (Oportunidades › Desiertas) y a la que se parece: «quedó desierta antes».
+  desierta_de: string | null;
 };
 export type ListaRevision = {
   total: number;
@@ -110,8 +112,10 @@ export type ListaRevision = {
   orden: 'plazo' | 'encaje';
 };
 
-// Lo que descartó Hermes (y una persona no tocó): la criba o la ficha «No go».
-const DE_HERMES = "(o.cambiada_a_mano = 0 AND (o.veredicto_ia = 'descartar' OR o.descarte_automatico = 1))";
+// Lo que descartó Hermes (y una persona no tocó): la criba o la ficha «No go». Lo que se parece a una desierta que
+// alguien sigue no cuenta como descartado: lo pidió una persona.
+const DE_HERMES =
+  "(o.cambiada_a_mano = 0 AND o.desierta_de IS NULL AND (o.veredicto_ia = 'descartar' OR o.descarte_automatico = 1))";
 const FICHA = "EXISTS (SELECT 1 FROM fichas fi WHERE fi.licitacion_id = o.licitacion_id AND fi.estado = 'aprobada')";
 const PESTANA_SQL = `CASE
   WHEN o.estado = 'candidata' THEN 'sin_cribar'
@@ -159,9 +163,13 @@ type Fila = {
   sin_memoria_en: string | null;
   pestana: PestanaRevision;
   renovacion_de: string | null;
+  desierta_de: string | null;
 };
 
-function filtrosDe(f: FiltroRevisionData): FiltrosData {
+// Los filtros de la web como los del prefiltro; `comunidad` no entra (cada lista la aplica a su manera).
+export function filtrosDe(
+  f: Pick<FiltroRevisionData, 'cpv' | 'palabras' | 'excluir' | 'importe_min' | 'importe_max' | 'tipos' | 'idiomas'>,
+): FiltrosData {
   return {
     cpv_prefijos: f.cpv ?? [],
     palabras: f.palabras ?? [],
@@ -182,6 +190,13 @@ function pasaFiltros(f: FiltrosData, l: Parameters<typeof evaluarConLotes>[1], a
   if (!f.cpv_prefijos.length && !f.palabras.length) return pasaSinTema(f, l, ahoraMs);
   return evaluarConLotes(f, l, ahoraMs) !== null;
 }
+
+// Lo que alguien pidió que le avisaran (una renovación o una desierta que vuelve a salir), mientras se pueda ir.
+const pedidaYAbierta = (r: Fila, ahora: string): boolean =>
+  (r.renovacion_de !== null || r.desierta_de !== null) && abiertaOSinPlazo(r, ahora);
+
+// Lo que se compara con el plazo cuando no lo hay: detrás de cualquier fecha.
+const SIN_PLAZO = '9999';
 
 const opinionDe = (r: Fila): Opinion =>
   opinionQueManda({ de_hermes: Boolean(r.de_hermes), decision_ficha: r.decision_ficha, veredicto_ia: r.veredicto_ia });
@@ -214,12 +229,13 @@ function aItem(r: Fila, enPliego: EnPliego | null, encaje: Encaje | null, valora
     encaje,
     valoracion,
     renovacion_de: r.renovacion_de,
+    desierta_de: r.desierta_de,
   };
 }
 
 // Por el próximo plazo: la solicitud de participación mientras siga abierta; si no, la oferta.
 function proximoPlazo(r: Fila, ahora: string): string {
-  return (r.fecha_solicitud && r.fecha_solicitud >= ahora ? r.fecha_solicitud : r.fecha_limite) ?? '9999';
+  return (r.fecha_solicitud && r.fecha_solicitud >= ahora ? r.fecha_solicitud : r.fecha_limite) ?? SIN_PLAZO;
 }
 
 function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
@@ -247,7 +263,7 @@ function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
     .prepare(
       `SELECT l.rowid, l.id, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
       l.fecha_solicitud, l.cpvs, l.tipo_contrato, l.nuts, l.borrada_en, l.datos, l.presentacion_lotes, l.max_lotes_oferta,
-      o.estado AS op_estado, o.veredicto_ia, o.motivo_ia, o.motivo_descarte, o.lotes_interes, o.error_proceso, o.renovacion_de,
+      o.estado AS op_estado, o.veredicto_ia, o.motivo_ia, o.motivo_descarte, o.lotes_interes, o.error_proceso, o.renovacion_de, o.desierta_de,
       o.solo_precio_en, o.sin_memoria_en,
       COALESCE(o.reaparecida_en, o.creada_en) AS creada_en, ${DE_HERMES} AS de_hermes, ${FICHA} AS con_ficha,
       ${ULTIMA_FICHA('$.recomendacion.decision')} AS decision_ficha, ${ULTIMA_FICHA('$.recomendacion.motivo')} AS motivo_ficha,
@@ -284,23 +300,32 @@ function valoracionesDe(
 }
 
 /** La lista de una pestaña, afinada con los filtros, por fecha de cierre, con las cuentas de cada pestaña y opinión. */
-/** porEncaje: ordenar por encaje (por defecto, lo que diga la calibración); si no, por fecha de cierre. */
+/**
+ * porEncaje: ordenar por encaje (por defecto, lo que diga la calibración); si no, por fecha de cierre.
+ * pedidasSiempre: lo que alguien pidió que le avisaran sale aunque no pase los filtros (la lista). Con false (las
+ * búsquedas guardadas) tiene que pasarlos, aunque no tenga plazo publicado.
+ */
 export function listaRevision(
   db: Db,
   f: FiltroRevisionData,
   ahoraMs = Date.now(),
   idx: indice.BaseDatos | null = null,
   porEncaje = encajeOrdena(db, ahoraMs),
+  pedidasSiempre = true,
 ): ListaRevision {
   const ahora = horaLocalEspana(ahoraMs);
   const filtros = filtrosDe(f);
   const candidatas = filasCandidatas(db, f);
   const texto = coincidencias(db, f, candidatas, idx);
   const valoraciones = valoracionesDe(db, f);
+  const cumple = (r: Fila): boolean => {
+    if (!pedidaYAbierta(r, ahora)) return pasaFiltros(filtros, r, ahoraMs);
+    return pedidasSiempre || pasaFiltros(filtros, { ...r, fecha_limite: r.fecha_limite ?? SIN_PLAZO }, ahoraMs);
+  };
   const pasan = candidatas.filter(
     (r) =>
       (!texto || texto.titulo.has(r.rowid) || texto.pliego.has(r.id)) &&
-      (r.renovacion_de !== null || pasaFiltros(filtros, r, ahoraMs)) &&
+      cumple(r) &&
       // La última: lee las fichas y los criterios de cada fila.
       valoraciones.pasa(r),
   );

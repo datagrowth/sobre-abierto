@@ -7,7 +7,8 @@ import type { Db } from './store.js';
 
 // Le llegan las nuevas que la cumplen (el envío es de avisos.ts). Nadie ve ni cambia las de otro. La consulta se
 // guarda con la forma de GET /revision y se resuelve con la misma lista, así que «nuevas» es lo mismo que vería
-// en Por revisar con esos filtros.
+// en Por revisar con esos filtros, salvo lo que alguien pidió que le avisaran (renovaciones y desiertas que vuelven a
+// salir): en la lista sale siempre, y aquí solo si cumple la búsqueda.
 const FRECUENCIAS = ['diaria', 'semanal'] as const;
 type Frecuencia = (typeof FRECUENCIAS)[number];
 
@@ -133,7 +134,7 @@ export function nuevasDeBusqueda(
   idx: indice.BaseDatos | null = null,
 ): Nuevas {
   const f = FiltroRevision.parse({ ...b.consulta, pestana: 'por_revisar', limite: 100, creada_desde: desde });
-  const r = listaRevision(db, f, ahoraMs, idx);
+  const r = listaRevision(db, f, ahoraMs, idx, undefined, false);
   return { total: r.total, items: r.items };
 }
 

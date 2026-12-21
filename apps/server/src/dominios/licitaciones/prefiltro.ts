@@ -75,6 +75,16 @@ export function normalizar(t: string): string {
   return t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
+// Las listas de palabras de los filtros ya normalizadas, por lista: se comparan con cada fila (miles, y hasta 200
+// palabras), y normalizarlas en cada una paraba el servidor varios segundos.
+const listasNormalizadas = new WeakMap<readonly string[], string[]>();
+
+function normalizadas(palabras: readonly string[]): string[] {
+  const hechas = listasNormalizadas.get(palabras) ?? palabras.map(normalizar);
+  listasNormalizadas.set(palabras, hechas);
+  return hechas;
+}
+
 type Candidata = Pick<
   FilaLicitacion,
   'titulo' | 'estado' | 'cpvs' | 'presupuesto_sin_iva' | 'tipo_contrato' | 'nuts' | 'fecha_limite' | 'borrada_en'
@@ -97,21 +107,38 @@ export function sigueAbierta(
   return l.fecha_limite > horaLocalEspana(ahoraMs);
 }
 
-function admisible(f: FiltrosData, l: Candidata, ahoraMs: number): boolean {
-  if (!sigueAbierta(l, ahoraMs)) return false;
+/**
+ * Como sigueAbierta, pero sin plazo publicado también vale (un anuncio previo no lo trae): para lo que alguien pidió que
+ * le avisaran. `ahora`, en hora peninsular, como el plazo.
+ */
+export function abiertaOSinPlazo(
+  l: Pick<FilaLicitacion, 'estado' | 'fecha_limite' | 'borrada_en'>,
+  ahora: string,
+): boolean {
+  return ESTADOS_ABIERTOS.has(l.estado) && !l.borrada_en && (!l.fecha_limite || l.fecha_limite > ahora);
+}
+
+// Las reglas que no dependen del plazo: tipo, territorio, palabras que descartan e idioma.
+function cumpleReglas(f: FiltrosData, l: Pick<FilaLicitacion, 'titulo' | 'tipo_contrato' | 'nuts'>): boolean {
   if (f.tipos_contrato.length && !f.tipos_contrato.includes(l.tipo_contrato ?? '')) return false;
   if (f.nuts_prefijos.length && !f.nuts_prefijos.some((p) => (l.nuts ?? '').startsWith(p))) return false;
   const titulo = normalizar(l.titulo);
-  if (f.excluir_palabras.some((p) => titulo.includes(normalizar(p)))) return false;
+  if (normalizadas(f.excluir_palabras).some((p) => titulo.includes(p))) return false;
   const idioma = f.excluir_idiomas.length ? idiomaDelTexto(l.titulo) : null;
   return !(idioma && (f.excluir_idiomas as string[]).includes(idioma));
+}
+
+function admisible(f: FiltrosData, l: Candidata, ahoraMs: number): boolean {
+  return sigueAbierta(l, ahoraMs) && cumpleReglas(f, l);
 }
 
 // Por CPV (prefijo sobre «,cpv,cpv,») o por palabra clave en alguno de los textos.
 function encaje(f: FiltrosData, cpvs: string, textos: string[]): string | null {
   const normalizados = textos.map(normalizar);
+  const palabras = normalizadas(f.palabras);
   const cpv = f.cpv_prefijos.find((p) => cpvs.includes(`,${p}`));
-  const palabra = f.palabras.find((p) => normalizados.some((t) => t.includes(normalizar(p))));
+  // El motivo enseña la palabra como se escribió en los filtros.
+  const palabra = f.palabras.find((_, i) => normalizados.some((t) => t.includes(palabras[i]!)));
   if (!cpv && !palabra) return null;
   return [cpv ? `CPV ${cpv}…` : null, palabra ? `palabra «${palabra}»` : null].filter(Boolean).join(' · ');
 }
@@ -195,6 +222,26 @@ export function pasaSinTema(f: FiltrosData, l: Candidata, ahoraMs = Date.now()):
   const total = l.presupuesto_sin_iva ?? null;
   if (!lotes.length || l.presentacion_lotes === TODOS_LOS_LOTES) return dentroDeImporte(f, total);
   return lotes.some((lote) => loteEnRango(f, lote, total)) || (cabenTodos(l, lotes) && dentroDeImporte(f, total));
+}
+
+/**
+ * Las reglas del prefiltro de algo ya resuelto (una desierta): sin exigir plazo. `importe` y `cpvs` son los del lote y
+ * `nombre_lote` también cuenta para las palabras. Sin CPV ni palabras, vale cualquier tema.
+ */
+export function pasaResuelto(
+  f: FiltrosData,
+  x: {
+    titulo: string;
+    nombre_lote: string | null;
+    tipo_contrato: string | null;
+    nuts: string | null;
+    cpvs: string;
+    importe: number | null;
+  },
+): boolean {
+  if (!cumpleReglas(f, x) || !dentroDeImporte(f, x.importe)) return false;
+  if (!f.cpv_prefijos.length && !f.palabras.length) return true;
+  return encaje(f, x.cpvs, [x.titulo, x.nombre_lote ?? '']) !== null;
 }
 
 /** Motivo por el que pasa el prefiltro, o null si no pasa. */

@@ -17,7 +17,7 @@ import {
 export type Semaforo = { color: 'verde' | 'ambar' | 'rojo'; motivo: string; bloqueos: string[] };
 
 // Nunca pisa lo que haya decidido una persona: solo mueve oportunidades candidata o nueva que nadie haya
-// cambiado a mano.
+// cambiado a mano ni haya pedido ver (desierta_de: se parece a una desierta que alguien sigue).
 const ESTADOS_AUTOMATICOS = ['candidata', 'nueva'] as const;
 export const EVENTO_DESCARTE = 'licitacion.descarte_automatico';
 
@@ -117,8 +117,9 @@ export function descartarTipificada(db: Db, id: string, d: DescarteSolo): boolea
  */
 export function descartarSinAviso(db: Db, id: string, d: DescarteSolo): string | null {
   const estados = d.estados ?? ESTADOS_AUTOMATICOS;
-  const op = db.prepare('SELECT estado FROM oportunidades WHERE licitacion_id = ? AND cambiada_a_mano = 0').get(id) as
-    { estado: string } | undefined;
+  const op = db
+    .prepare('SELECT estado FROM oportunidades WHERE licitacion_id = ? AND cambiada_a_mano = 0 AND desierta_de IS NULL')
+    .get(id) as { estado: string } | undefined;
   if (!op || !estados.includes(op.estado)) return null;
   const texto = d.motivo.slice(0, 600);
   const ts = new Date().toISOString();
@@ -127,7 +128,7 @@ export function descartarSinAviso(db: Db, id: string, d: DescarteSolo): string |
     const r = db
       .prepare(
         `UPDATE oportunidades SET estado = 'descartada', motivo_descarte = ?, descarte_automatico = 1, actualizada_en = ?
-      WHERE licitacion_id = ? AND estado = ? AND cambiada_a_mano = 0`,
+      WHERE licitacion_id = ? AND estado = ? AND cambiada_a_mano = 0 AND desierta_de IS NULL`,
       )
       .run(texto, ts, id, op.estado);
     if (r.changes > 0)

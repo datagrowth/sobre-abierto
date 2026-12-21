@@ -14,6 +14,7 @@ import { leerPerfilEmpresa, zonaEmpresa, type PerfilEmpresaData } from '../../nu
 import { idiomaDelTexto } from '../../nucleo/idioma.js';
 import { evaluacionesDeFicha, fichasDe, goNoGo, TIPO_FICHA, type FichaGuardada, type GoNoGo } from './ficha.js';
 import { anotarDescarte, CATEGORIA_NO_GO } from './gonogo.js';
+import { sinContactoOrgano } from './contactoOrgano.js';
 import { fichaDeOtrosLotes } from './oferta/coherencia.js';
 import { guionDeOtrosLotes, guionVigente } from './oferta/guion.js';
 import { trabajoEnCurso, type EnCurso } from '../../nucleo/colaConsultas.js';
@@ -575,6 +576,7 @@ type FilaDetalle = FilaResumen & {
   cambiada_a_mano: number | null;
   motivo_descarte: string | null;
   descarte_automatico: number | null;
+  desierta_de: string | null;
 };
 
 // Cada pliego bajado dice si la Biblioteca lo puede leer (sin índice, solo lo de la descarga).
@@ -627,7 +629,8 @@ function sumarAlArchivo(archivo: PliegoArchivo, p: Record<string, unknown>): voi
 
 // Como en la lista de Oportunidades; sin criba ni ficha, ninguna (la temática sale solo de los CPV).
 function opinionDelDetalle(f: FilaDetalle, g: GoNoGo): Opinion | null {
-  const de_hermes = !f.cambiada_a_mano && (f.veredicto_ia === 'descartar' || Boolean(f.descarte_automatico));
+  const de_hermes =
+    !f.cambiada_a_mano && f.desierta_de === null && (f.veredicto_ia === 'descartar' || Boolean(f.descarte_automatico));
   const decision_ficha = g.ficha.aprobada?.datos.recomendacion.decision ?? null;
   return de_hermes || decision_ficha || f.veredicto_ia
     ? opinionQueManda({ de_hermes, decision_ficha, veredicto_ia: f.veredicto_ia })
@@ -645,7 +648,7 @@ export function detalle(
     .prepare(
       `SELECT l.*, COALESCE(o.estado, 'sin_oportunidad') AS op_estado, o.motivo_prefiltro, o.veredicto_ia, o.motivo_ia,
       o.confianza_ia, o.notas, o.rescatada, o.cambiada_a_mano, o.motivo_descarte, o.descarte_automatico, o.lotes_interes, o.lotes_prefiltro,
-      o.error_proceso, o.error_detalle FROM licitaciones l LEFT JOIN oportunidades o ON o.licitacion_id = l.id WHERE l.id = ?`,
+      o.error_proceso, o.error_detalle, o.desierta_de FROM licitaciones l LEFT JOIN oportunidades o ON o.licitacion_id = l.id WHERE l.id = ?`,
     )
     .get(id) as FilaDetalle | undefined;
   if (!f) return fail('not_found', `No hay ninguna licitación con id «${id}».`);
@@ -690,15 +693,21 @@ export function detalle(
 
 // Lo que un agente no necesita de los datos de la PLACSP: las URL de los documentos (ya
 // están bajados, con su ruta en «pliegos»), los resultados (van en «adjudicaciones») y los
-// lotes (van enteros en «lotes»). Los saltos de línea como entidad (&#xD;) son ruido.
+// lotes (van enteros en «lotes»). Los saltos de línea como entidad (&#xD;) son ruido. El contacto del órgano no sale
+// hacia Hermes (contactoOrgano.ts).
 function datosParaAgente(datos: Record<string, unknown>): Record<string, unknown> {
   const {
     documentos,
     resultados: _r,
     lotes: _l,
     ...resto
-  } = datos as { documentos?: { clase?: string; nombre?: string }[]; resultados?: unknown; lotes?: unknown };
-  const limpio = JSON.parse(JSON.stringify(resto).replace(/&#x?[dDaA];/g, '')) as Record<string, unknown>;
+  } = datos as {
+    documentos?: { clase?: string; nombre?: string }[];
+    resultados?: unknown;
+    lotes?: unknown;
+  };
+  const sinContacto = sinContactoOrgano(resto);
+  const limpio = JSON.parse(JSON.stringify(sinContacto).replace(/&#x?[dDaA];/g, '')) as Record<string, unknown>;
   return { ...limpio, documentos: (documentos ?? []).map((d) => ({ clase: d.clase, nombre: d.nombre })) };
 }
 

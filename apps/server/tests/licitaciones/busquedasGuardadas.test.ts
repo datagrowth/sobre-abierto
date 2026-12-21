@@ -16,6 +16,7 @@ const { iniciarNucleo, cerrarNucleo } = await import('../../src/nucleo/contexto.
 const { dbLicitaciones, cerrarDbLicitaciones } = await import('../../src/dominios/licitaciones/db.js');
 const { guardarLicitacion } = await import('../../src/dominios/licitaciones/store.js');
 const { elegirLotesInteres } = await import('../../src/dominios/licitaciones/oportunidades.js');
+const { FiltroRevision, listaRevision } = await import('../../src/dominios/licitaciones/revision.js');
 const b = await import('../../src/dominios/licitaciones/busquedasGuardadas.js');
 
 iniciarNucleo();
@@ -102,6 +103,27 @@ test('should_count_the_new_ones_of_each_search_in_the_last_days', () => {
   });
   const lista = b.busquedasConNuevas(db, PACO, 7, AHORA);
   assert.equal(lista.find((x) => x.id === r.data!.id)?.nuevas, 2, 'p-80002 y p-80003, de esta semana');
+});
+
+test('should_tell_a_marked_one_only_to_the_searches_it_meets', () => {
+  // Arrange: dos renovaciones y una desierta que alguien seguía; la tercera, un anuncio previo sin plazo.
+  llega('p-80005', 'Suministro de papel', '2026-10-22T10:00:00.000Z');
+  llega('p-80006', 'Cartografía de senderos', '2026-10-22T10:00:00.000Z');
+  llega('p-80007', 'Cartografía de costas', '2026-10-22T10:00:00.000Z');
+  db.prepare("UPDATE oportunidades SET renovacion_de = 'p-1' WHERE licitacion_id IN ('p-80005', 'p-80006')").run();
+  db.prepare("UPDATE oportunidades SET desierta_de = 'p-2' WHERE licitacion_id = 'p-80007'").run();
+  db.prepare("UPDATE licitaciones SET estado = 'PRE', fecha_limite = NULL WHERE id = 'p-80007'").run();
+  const consulta = { palabras: 'cartografía' };
+  const ids = (items: { id: string }[]) => items.map((x) => x.id).sort();
+  // Act
+  const nuevas = b.nuevasDeBusqueda(db, { consulta }, '2026-10-20T00:00:00.000Z', AHORA);
+  const lista = listaRevision(db, FiltroRevision.parse(consulta), AHORA);
+  // Assert
+  assert.deepEqual(ids(nuevas.items), ['p-80006', 'p-80007'], 'la de otro tema no es de esta búsqueda');
+  assert.equal(nuevas.total, 2);
+  assert.deepEqual(ids(lista.items), ['p-80005', 'p-80006', 'p-80007'], 'Por revisar las enseña todas');
+  // Los demás tests no las esperan.
+  db.prepare("DELETE FROM oportunidades WHERE licitacion_id IN ('p-80005', 'p-80006', 'p-80007')").run();
 });
 
 function ficha(id: string, creada: string, tipo: 'formula' | 'juicio_valor') {

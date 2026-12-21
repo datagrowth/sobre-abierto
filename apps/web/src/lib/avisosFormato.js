@@ -10,6 +10,7 @@ export const SECCIONES = [
     label: 'Las 5 nuevas por revisar (las que cierran antes, o las de más encaje cuando el encaje esté calibrado)',
   },
   { key: 'solo_precio', label: 'Solo precio: las nuevas en las que solo puntúa el precio' },
+  { key: 'desiertas', label: 'Desiertas: las de tu sector y las que vuelven a salir' },
   { key: 'novedades', label: 'Resoluciones, competidores que seguimos y órganos que seguimos' },
   { key: 'lecciones', label: 'Lecciones por revisar' },
 ];
