@@ -956,15 +956,28 @@ export function nombreTipoTrabajo(tipo) {
   return corto.charAt(0).toUpperCase() + corto.slice(1);
 }
 
-/**
- * El KPI de la ingesta: «al día» solo si de verdad trae novedades; si el servidor avisa de que
- * lleva más de 6 h sin traer nada, «sin novedades». La pista dice hasta cuándo está al día.
- */
+// Los huecos siguen visibles aunque el hilo esté consultando otra fuente.
 export function textoIngesta(estado) {
   const fase = estado?.ingesta?.estado?.fase;
-  const pista = estado?.al_dia_hasta ? `Al día hasta ${fechaHora(estado.al_dia_hasta)}` : null;
+  const fuentes = Object.values(estado?.ingesta?.estado?.fuentes ?? estado?.ingesta?.fuentes ?? {});
+  const conCobertura = fuentes.length > 0 && fuentes.every((f) => 'hasta_observado' in f);
+  const etiqueta = conCobertura ? 'Cobertura común hasta' : 'Última marca';
+  const pista = estado?.al_dia_hasta ? `${etiqueta} ${fechaHora(estado.al_dia_hasta)}` : null;
+  if (estado?.ingesta?.activa === false) return { valor: 'parada', pista };
+  const alertas = estado?.alertas_operacion ?? [];
+  const recuperaciones = alertas.filter((a) => a.motivo === 'ingesta_recuperacion');
+  if (recuperaciones.some((a) => a.estado === 'bloqueada')) return { valor: 'recuperación bloqueada', pista };
+  if (alertas.some((a) => a.motivo === 'ingesta_error')) return { valor: 'error de ingesta', pista };
+  if (recuperaciones.length) return { valor: 'recuperando', pista };
+  if (alertas.some((a) => a.motivo === 'ingesta_sin_carga')) return { valor: 'sin primera carga', pista };
+  if (alertas.some((a) => a.motivo === 'ingesta_sin_novedades')) return { valor: 'sin novedades', pista };
   if (!fase) return { valor: estado?.ingesta?.activa ? 'arrancando' : 'parada', pista };
   if (fase !== 'esperando') return { valor: `${fase}…`, pista };
-  const parada = (estado.alertas_operacion ?? []).some((a) => a.motivo === 'ingesta_sin_novedades');
-  return { valor: parada ? 'sin novedades' : 'al día', pista };
+  if (
+    fuentes.some((f) => f.pendientes_prefiltro > 0) ||
+    alertas.some((a) => a.motivo === 'ingesta_prefiltro_pendiente')
+  )
+    return { valor: 'prefiltro pendiente', pista };
+  if (!conCobertura) return { valor: 'cobertura sin verificar', pista };
+  return { valor: pista ? 'al día' : 'sin cobertura común', pista };
 }

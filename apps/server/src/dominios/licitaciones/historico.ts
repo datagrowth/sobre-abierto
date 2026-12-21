@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { leerPerfilEmpresa } from '../../nucleo/empresa.js';
 import { fail, ok, type Result } from '../../nucleo/result.js';
-import { borradas, entradas } from './placsp/atom.js';
+import { borradas, entradas, idAtomValido, instanteAtomValido } from './placsp/atom.js';
 import { ESTADOS_ABIERTOS } from './placsp/codigos.js';
 import { FUENTES, type Fuente, type FuenteId } from './placsp/fuentes.js';
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
@@ -159,7 +159,7 @@ export function procesarAtomHistorico(db: Db, fuente: Fuente, xml: string, secto
     for (const xmlEntrada of entradas(xml)) {
       c.entradas += 1;
       const m = mapearEntrada(fuente.id, xmlEntrada);
-      if (!m.data) {
+      if (!m.data || !idAtomValido(fuente.id, m.data.atom_id) || !instanteAtomValido(m.data.actualizada_en)) {
         c.errores += 1;
         continue;
       }
@@ -172,7 +172,13 @@ export function procesarAtomHistorico(db: Db, fuente: Fuente, xml: string, secto
       c.guardadas += 1;
       if (ESTADOS_ABIERTOS.has(m.data.estado)) c.abiertas.push(m.data.id);
     }
-    for (const b of borradas(xml)) marcarBorrada(db, b.atomId, b.cuando, b.motivo);
+    for (const b of borradas(xml)) {
+      if (!idAtomValido(fuente.id, b.atomId) || !instanteAtomValido(b.cuando)) {
+        c.errores += 1;
+        continue;
+      }
+      marcarBorrada(db, b.atomId, b.cuando, b.motivo);
+    }
   })();
   return c;
 }

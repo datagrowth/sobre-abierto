@@ -3,6 +3,7 @@
 import { Worker } from 'node:worker_threads';
 import type { DatosIngesta, DesdeIngesta, EstadoIngesta, HaciaIngesta } from './protocolo.js';
 import { logger } from '../../nucleo/log.js';
+import { errorPublicoIngesta } from './erroresIngesta.js';
 
 const REINICIO_MS = 30_000;
 const log = logger('licitaciones.ingesta');
@@ -20,7 +21,7 @@ function urlHilo(): URL {
 function alMensaje(msg: DesdeIngesta): void {
   if (msg.type === 'estado') ultimoEstado = msg.estado;
   else if (msg.type === 'candidatas') alHaberCandidatas(msg.nuevas);
-  else fallo = msg.error;
+  else fallo = errorPublicoIngesta(msg.error);
 }
 
 function arrancar(datos: DatosIngesta): void {
@@ -29,7 +30,7 @@ function arrancar(datos: DatosIngesta): void {
   fallo = null;
   w.on('message', alMensaje);
   w.on('error', (err) => {
-    fallo = err.message;
+    fallo = errorPublicoIngesta(err.message);
   });
   w.on('exit', (code) => {
     if (hilo !== w) return;

@@ -1,5 +1,10 @@
 // Lectura de una página Atom de la PLACSP sin cargar un DOM entero: una página
 // del feed de perfiles pesa ~13 MB y 500 entradas. Cada <entry> se parsea aparte.
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { z } from 'zod';
+import { fail, ok, type Result } from '../../../nucleo/result.js';
+import type { FuenteId } from './fuentes.js';
+
 export type Borrada = { atomId: string; cuando: string; motivo: string | null };
 
 const ENTRY = /<entry>[\s\S]*?<\/entry>/g;
@@ -43,4 +48,86 @@ export function borradas(xml: string): Borrada[] {
     if (atomId && cuando) out.push({ atomId: desescapar(atomId), cuando, motivo });
   }
   return out;
+}
+
+// Para certificar cobertura no basta extraer coincidencias: una entrada truncada, una baja sin
+// fecha o un «next» sin destino pasarían inadvertidos. El CODICE se deja sin expandir hasta el mapeo.
+const cabecera = new XMLParser({
+  ignoreAttributes: false,
+  parseTagValue: false,
+  stopNodes: ['feed.entry'],
+  isArray: (_, ruta) => ['feed.entry', 'feed.at:deleted-entry', 'feed.link'].includes(String(ruta)),
+});
+const Instante = z.iso.datetime({ offset: true }).refine((v) => {
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) && ms <= Date.now() + 5 * 60_000;
+});
+export function instanteAtomValido(fecha: string): boolean {
+  return Instante.safeParse(fecha).success;
+}
+const Atom = z.literal('http://www.w3.org/2005/Atom');
+const Bajas = z.literal('http://purl.org/atompub/tombstones/1.0');
+const Feed = z.looseObject({
+  '@_xmlns': Atom,
+  '@_xmlns:at': Bajas.optional(),
+  updated: Instante.optional(),
+  entry: z.array(z.string().min(1)).default([]),
+  link: z
+    .array(z.object({ '@_xmlns': Atom.optional(), '@_rel': z.string().optional(), '@_href': z.string().min(1) }))
+    .default([]),
+  'at:deleted-entry': z
+    .array(
+      z.object({
+        '@_xmlns:at': Bajas.optional(),
+        '@_ref': z.string().min(1),
+        '@_when': Instante,
+        'at:comment': z.object({ '@_type': z.string().optional() }).or(z.string()).optional(),
+      }),
+    )
+    .default([]),
+});
+
+export function idAtomValido(fuente: FuenteId, id: string): boolean {
+  const coleccion = fuente === 'perfiles' ? 'licitacionesPerfilContratante' : 'PlataformasAgregadasSinMenores';
+  return (
+    id.startsWith(`https://contrataciondelestado.es/sindicacion/${coleccion}/`) &&
+    /^https:\/\/[^/]+\/sindicacion\/[^/]+\/\d+$/.test(id)
+  );
+}
+
+type PaginaAtom = { entradas: string[]; bajas: Borrada[]; siguiente: string | null };
+
+export function leerPaginaAtom(fuente: FuenteId, xml: string): Result<PaginaAtom> {
+  const invalida = fail<PaginaAtom>(
+    'atom_invalido',
+    'El documento Atom está incompleto o tiene un formato inesperado.',
+  );
+  try {
+    if (/<!DOCTYPE/i.test(xml) || XMLValidator.validate(xml) !== true) return invalida;
+    const pagina = z.strictObject({ feed: Feed, '?xml': z.unknown().optional() }).safeParse(cabecera.parse(xml));
+    if (!pagina.success) return invalida;
+    const feed = pagina.data.feed;
+    // Un prefijo distinto no puede hacer que se omita una entrada, una baja o el enlace de continuación.
+    for (const nombre of Object.keys(feed)) {
+      if (/(^|:)(entry|link|deleted-entry)$/.test(nombre) && !['entry', 'link', 'at:deleted-entry'].includes(nombre))
+        return invalida;
+    }
+    if (feed['at:deleted-entry'].some((b) => !b['@_xmlns:at'] && !feed['@_xmlns:at'])) return invalida;
+    const enlaces = feed.link.filter((l) => l['@_rel'] === 'next');
+    if (enlaces.length > 1) return invalida;
+    const bajas = feed['at:deleted-entry'].map((b) => ({
+      atomId: b['@_ref'],
+      cuando: b['@_when'],
+      motivo: typeof b['at:comment'] === 'object' ? (b['at:comment']['@_type'] ?? null) : null,
+    }));
+    if (bajas.some((b) => !idAtomValido(fuente, b.atomId))) return invalida;
+    if (!feed.entry.length && !bajas.length) return fail('atom_vacio', 'La página no contiene entradas ni bajas.');
+    return ok({
+      entradas: feed.entry.map((contenido) => `<entry>${contenido}</entry>`),
+      bajas,
+      siguiente: enlaces[0]?.['@_href'] ?? null,
+    });
+  } catch {
+    return invalida;
+  }
 }

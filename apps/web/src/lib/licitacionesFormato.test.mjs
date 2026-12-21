@@ -943,17 +943,50 @@ test('should_label_old_hermes_agent_metrics_as_sin_metrica', async () => {
 test('should_say_al_dia_only_when_ingestion_brings_news', async () => {
   const { textoIngesta } = await import('./licitacionesFormato.js');
   const base = { ingesta: { activa: true, estado: { fase: 'esperando' } }, al_dia_hasta: '2026-10-13T18:08:00Z' };
-  assert.equal(textoIngesta({ ...base, alertas_operacion: [] }).valor, 'al día');
+  assert.equal(textoIngesta({ ...base, alertas_operacion: [] }).valor, 'cobertura sin verificar');
   assert.equal(
     textoIngesta({ ...base, alertas_operacion: [{ motivo: 'ingesta_sin_novedades', desde: base.al_dia_hasta }] }).valor,
     'sin novedades',
   );
-  assert.match(textoIngesta(base).pista, /^Al día hasta /);
+  assert.match(textoIngesta(base).pista, /^Última marca /);
+  const estado = {
+    fase: 'esperando',
+    fuentes: { perfiles: { hasta: base.al_dia_hasta, hasta_observado: base.al_dia_hasta } },
+  };
+  assert.equal(textoIngesta({ ...base, ingesta: { estado } }).valor, 'al día');
+  assert.match(textoIngesta({ ...base, ingesta: { estado } }).pista, /^Cobertura común hasta /);
+  assert.equal(textoIngesta({ ingesta: { estado } }).valor, 'sin cobertura común');
   assert.equal(textoIngesta({ ingesta: { activa: false } }).valor, 'parada');
   assert.equal(
     textoIngesta({ ingesta: { activa: true, estado: { fase: 'sincronizando perfiles' } } }).valor,
     'sincronizando perfiles…',
   );
+});
+
+test('should_never_claim_coverage_from_a_legacy_maximum_or_with_pending_prefilter_work', async () => {
+  const { textoIngesta } = await import('./licitacionesFormato.js');
+  const hasta = '2026-10-13T18:08:00Z';
+  const valor = (fuentes, alertas_operacion = []) =>
+    textoIngesta({
+      ingesta: { activa: true, estado: { fase: 'esperando', fuentes } },
+      al_dia_hasta: hasta,
+      alertas_operacion,
+    }).valor;
+  assert.equal(valor({ perfiles: { hasta }, agregadas: { hasta: null } }), 'cobertura sin verificar');
+  const sana = { hasta, hasta_observado: hasta };
+  assert.equal(valor({ perfiles: sana, agregadas: { ...sana, pendientes_prefiltro: 8 } }), 'prefiltro pendiente');
+  assert.equal(valor({ perfiles: sana }, [{ motivo: 'ingesta_prefiltro_pendiente' }]), 'prefiltro pendiente');
+});
+
+test('should_keep_coverage_warnings_visible_while_another_source_is_syncing', async () => {
+  const { textoIngesta } = await import('./licitacionesFormato.js');
+  const ingesta = { activa: true, estado: { fase: 'sincronizando perfiles' } };
+  const valor = (...alertas_operacion) => textoIngesta({ ingesta, alertas_operacion }).valor;
+  const pendiente = { motivo: 'ingesta_recuperacion', estado: 'pendiente' };
+  assert.equal(valor({ motivo: 'ingesta_sin_carga' }), 'sin primera carga');
+  assert.equal(valor({ motivo: 'ingesta_error' }), 'error de ingesta');
+  assert.equal(valor(pendiente), 'recuperando');
+  assert.equal(valor(pendiente, { ...pendiente, estado: 'bloqueada' }), 'recuperación bloqueada');
 });
 
 test('should_translate_queue_failure_codes', async () => {

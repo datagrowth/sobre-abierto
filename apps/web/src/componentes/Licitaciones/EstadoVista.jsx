@@ -14,6 +14,7 @@ import {
   tonoReorganizacion,
 } from '../../lib/licitacionesFormato';
 import { fechaHora } from '../../lib/formato';
+import { textoRecuperacion } from '../../lib/alertas';
 import { ESTADOS_HISTORICO, progresoHistorico } from '../../lib/preciosFormato';
 import { KPI, SectionCard } from '../Biblioteca/bibliotecaUi';
 import { Aviso, Boton, Chip } from '../ui';
@@ -147,20 +148,49 @@ function PliegosIlegibles({ filas = [] }) {
   );
 }
 
-function Fuente({ id, f }) {
+function Fuente({ id, f, activa }) {
   const u = f.ultima;
+  const r = f.recuperacion;
   return (
     <SectionCard title={NOMBRE_FUENTE[id] ?? id}>
       <div style={{ fontSize: 12.5, color: TINTA, lineHeight: 1.7 }}>
         <div>Última vuelta: {fechaHora(f.ultima_vuelta)}</div>
-        <div>Al día hasta: {fechaHora(f.hasta)}</div>
+        {'ultima_consulta_exitosa' in f && <div>Última consulta correcta: {fechaHora(f.ultima_consulta_exitosa)}</div>}
+        {'hasta_observado' in f && <div>Última novedad observada: {fechaHora(f.hasta_observado)}</div>}
+        {f.hasta && f.cobertura_desde ? (
+          <div>
+            Cobertura confirmada del {fechaHora(f.cobertura_desde)} al {fechaHora(f.hasta)}
+          </div>
+        ) : f.hasta ? (
+          <div>
+            {'hasta_observado' in f ? 'Cobertura confirmada hasta' : 'Última marca'}: {fechaHora(f.hasta)}
+          </div>
+        ) : (
+          <div style={{ color: RIESGO }}>Sin primera carga confirmada</div>
+        )}
+        {f.hasta_heredado && <div>Referencia anterior sin verificar: {fechaHora(f.hasta_heredado)}</div>}
+        {r && (
+          <div style={{ color: r.estado === 'bloqueada' ? IMPIDE : RIESGO, overflowWrap: 'anywhere' }}>
+            <div>
+              {textoRecuperacion(r)} {r.motivo}
+            </div>
+            <div>Último avance: {fechaHora(r.ultimo_avance)}</div>
+            <div>
+              {r.paginas} páginas · {r.rechazadas} entradas rechazadas · {r.intentos} intentos
+            </div>
+            {activa && r.estado === 'pendiente' && <div>Se reanuda en la próxima vuelta.</div>}
+          </div>
+        )}
+        {f.pendientes_prefiltro != null && <div>Pendientes de prefiltro: {f.pendientes_prefiltro}</div>}
         {u && (
           <div style={{ color: TINTA_2 }}>
             {u.paginas} páginas · {u.entradas} entradas · {u.cambiadas} nuevas o cambiadas
             {u.errores ? ` · ${u.errores} ilegibles` : ''}
           </div>
         )}
-        {f.ultimo_error && <div style={{ color: RIESGO }}>Último error: {f.ultimo_error}</div>}
+        {f.ultimo_error && f.ultimo_error !== r?.motivo && (
+          <div style={{ color: RIESGO }}>Último error: {f.ultimo_error}</div>
+        )}
       </div>
     </SectionCard>
   );
@@ -418,13 +448,13 @@ export function EstadoFuentes({ estado, onRecargar = () => {} }) {
             label="Ingesta"
             value={ingesta.valor}
             hint={ingesta.pista}
-            accent={ingesta.valor === 'sin novedades' ? RIESGO : undefined}
+            accent={estado.alertas_operacion?.some((a) => a.motivo.startsWith('ingesta_')) ? RIESGO : undefined}
           />
         </div>
       </div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        {Object.entries(ing?.fuentes ?? {}).map(([id, f]) => (
-          <Fuente key={id} id={id} f={f} />
+        {Object.entries(ing?.fuentes ?? estado.ingesta?.fuentes ?? {}).map(([id, f]) => (
+          <Fuente key={id} id={id} f={f} activa={estado.ingesta.activa} />
         ))}
       </div>
       <Historico h={estado.historico} onPedido={onRecargar} />
