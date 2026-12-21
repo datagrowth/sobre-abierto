@@ -4,6 +4,15 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto usa
 [versionado semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Cambiado
+
+- Dependencias al día, con avisos de seguridad corregidos: `vite` 8.3.7, `ws` 8.23.3, `engine.io` 6.6.13,
+  `engine.io-client` 6.6.9, `socket.io-adapter` 2.5.9, `fast-xml-parser` 5.12.1 y `semver` 7.8.6 (más `rolldown`
+  1.2.18, `fast-xml-builder` 1.3.2 y `@oxc-project/types` 0.156.0, que exigen los anteriores). Con ellos vuelve a
+  pasar la comprobación `npm audit` del CI.
+
 ## [0.1.4] - 2026-11-25
 
 ### Corregido
