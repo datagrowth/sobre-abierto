@@ -6,6 +6,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+## [0.2.0] - 2026-12-21
+
 ### Añadido
 
 - **Etiquetas «Solo precio» y «Sin memoria técnica» en Oportunidades**: cada fila dice qué puntúa el contrato.
@@ -67,10 +69,12 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ### Cambiado
 
-- Dependencias al día, con avisos de seguridad corregidos: `vite` 8.3.7, `ws` 8.23.3, `engine.io` 6.6.13,
+- Dependencias al día, con avisos de seguridad corregidos: `vite` 8.4.4, `ws` 8.23.3, `engine.io` 6.6.13,
   `engine.io-client` 6.6.9, `socket.io-adapter` 2.5.9, `fast-xml-parser` 5.12.1 y `semver` 7.8.6 (más `rolldown`
-  1.2.18, `fast-xml-builder` 1.3.2 y `@oxc-project/types` 0.156.0, que exigen los anteriores). Con ellos vuelve a
+  1.5.1, `fast-xml-builder` 1.3.2 y `@oxc-project/types` 0.163.0, que exigen los anteriores). Con ellos vuelve a
   pasar la comprobación `npm audit` del CI.
+- Actualización de un grupo de 23 dependencias, incluida `fflate` 0.8.4; se adaptan las pruebas de archivos
+  comprimidos maliciosos sin cambiar los límites de seguridad.
 - El CSV de Oportunidades se descarga mucho más rápido en listas largas.
 - La ficha enseña cada criterio de la PLACSP con su lote («Lote 2: Precio») cuando lo tiene.
 - El resumen por correo estrena asunto («Hermes: tu resumen del dd/mm/aaaa»), título («Qué hay de nuevo y qué cierra
@@ -87,7 +91,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   no se guardaban los criterios de cada lote; una sin lotes la lleva si los criterios guardados bastan para saberla.
 - Para que el contacto del órgano salga en las desiertas ya guardadas, recarga el histórico: lo guardado antes no lo
   trae y solo lo completa la siguiente versión de cada licitación en la PLACSP.
-- El primer arranque puede tardar unos segundos más: crea los índices que usa la lista de desiertas.
+- El primer arranque puede tardar unos segundos más: crea automáticamente las columnas e índices nuevos de la base de
+  datos, incluidos los que usa la lista de desiertas.
 - Si vuelves a la versión anterior, pausa antes las búsquedas guardadas con el filtro «Qué puntúa»: esa versión no lo
   conoce, lo ignora y avisaría de más.
 - Se conserva el día elegido del resumen: pasa a ser el único día marcado, y se pueden añadir más en Ajustes › Avisos.
