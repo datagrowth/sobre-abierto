@@ -6,7 +6,7 @@ lectura para BI. Cómo se configura cada una y cómo se prueba. Los comandos usa
 
 ## Correo (SMTP)
 
-Los avisos por email (plazos, resoluciones, búsquedas guardadas, resumen semanal) salen por tu
+Los avisos por email (plazos, resoluciones, búsquedas guardadas, resumen por correo) salen por tu
 SMTP. **Sin `SMTP_HOST` y `SMTP_REMITENTE` no sale ningún correo**; la plataforma funciona igual
 y los avisos quedan apuntados como no enviados.
 
@@ -21,7 +21,7 @@ APP_URL=https://plataforma.example.com   # enlaces de emails y calendario
 ```
 
 Recrea el monitor. En **Ajustes › Avisos**, cada persona elige sus avisos y un `admin` configura
-el resumen semanal con **Enviarme una prueba**. La contraseña no sale en la web ni en el log.
+el resumen por correo con **Enviarme una prueba**. La contraseña no sale en la web ni en el log.
 
 ```bash
 $DC logs $MON | grep -E 'aviso por email|email sin enviar' | tail -10
