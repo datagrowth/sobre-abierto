@@ -4,7 +4,7 @@ import { horaLocalEspana } from '../../../nucleo/fechas.js';
 import { ok } from '../../../nucleo/result.js';
 import { apuntarComparadas, hayComparadas, olvidarComparadas } from '../comparadas.js';
 import { descargarDeFuente, type RespuestaFuente } from '../descargaFuente.js';
-import { ultimaVersion } from '../observaciones.js';
+import { versionNueva } from '../observaciones.js';
 import { ESTADOS_ABIERTOS } from '../placsp/codigos.js';
 import type { LicitacionData } from '../placsp/mapper.js';
 import { aplicarPagina, type ResultadoSync } from '../sincronizar.js';
@@ -124,21 +124,6 @@ async function completar(lector: Lector, expedientes: Expedientes): Promise<Resp
     for (const [uuid, suyas] of enteros.expedientes) expedientes.set(uuid, suyas);
   }
   return ok(ilegibles);
-}
-
-/**
- * La versión que hay que guardar, o null si no ha cambiado nada. Lo que cambia sin una publicación nueva, como un plazo
- * ampliado, lleva la hora de la carga: con la de la publicación pasaría por lo que ya se tenía.
- */
-function versionNueva(db: Db, leida: LicitacionData, carga: string): LicitacionData | null {
-  const previa = ultimaVersion(db, leida);
-  if (!previa) return leida;
-  // Cada rectificación mueve la fecha del anuncio: la primera es la que se vio antes.
-  const publicada_en = [previa.publicada_en, leida.publicada_en].filter((x) => x !== null).sort()[0] ?? null;
-  const l = { ...leida, publicada_en };
-  const contenido = (x: LicitacionData) => JSON.stringify({ ...x, actualizada_en: null });
-  if (contenido(l) === contenido(previa)) return null;
-  return Date.parse(l.actualizada_en) > Date.parse(previa.actualizada_en) ? l : { ...l, actualizada_en: carga };
 }
 
 /** Lee la carga página a página y guarda lo que entiende. `data`: si había una nueva. */

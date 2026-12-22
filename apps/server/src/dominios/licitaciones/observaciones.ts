@@ -110,6 +110,22 @@ export function ultimaVersion(
   return datos ? (JSON.parse(datos) as LicitacionData) : null;
 }
 
+/**
+ * La versión que hay que guardar de una fuente que no da la hora de cada cambio, o null si no ha cambiado nada. Lo que
+ * cambia sin una publicación nueva, como un plazo ampliado, lleva la hora en que se supo (`cuando`): con la de la
+ * publicación pasaría por lo que ya se tenía.
+ */
+export function versionNueva(db: Db, leida: LicitacionData, cuando: string): LicitacionData | null {
+  const previa = ultimaVersion(db, leida);
+  if (!previa) return leida;
+  // Cada rectificación mueve la fecha del anuncio: la primera es la que se vio antes.
+  const publicada_en = [previa.publicada_en, leida.publicada_en].filter((x) => x !== null).sort()[0] ?? null;
+  const l = { ...leida, publicada_en };
+  const contenido = (x: LicitacionData) => JSON.stringify({ ...x, actualizada_en: null });
+  if (contenido(l) === contenido(previa)) return null;
+  return Date.parse(l.actualizada_en) > Date.parse(previa.actualizada_en) ? l : { ...l, actualizada_en: cuando };
+}
+
 /** `primera`: cuándo la trajo esta fuente por primera vez, si fue antes de tener más de una. */
 function apuntar(db: Db, id: string, l: LicitacionData, mapper: number | null, primera?: string): void {
   const ahora = new Date().toISOString();
