@@ -22,7 +22,13 @@ import { carpetaSalidas } from '../propuestas/borrador.js';
 import type { Db } from '../store.js';
 import { comprobacionesDe } from './comprobaciones.js';
 import { coherenciaOferta } from './coherencia.js';
-import { decisionesDe, lotesDecididos, presupuestosDeLotes, type DecisionesGuardadas } from './decisiones.js';
+import {
+  decisionesDe,
+  lotesDecididos,
+  presupuestosDeLotes,
+  type DecisionesGuardadas,
+  type DecisionesData,
+} from './decisiones.js';
 import { infoDeuc } from './deuc.js';
 import { escribirGuiaDeuc, GUIA_DEUC } from './deucGuia.js';
 import { documentosDe, sincronizarDocumentos, type DocumentoOferta } from './documentos.js';
@@ -57,7 +63,8 @@ import { Manifiesto, paqueteVigente, type ManifiestoData, type PaqueteVigente } 
 import { estadoPlazo } from './plazo.js';
 import { carpetaUnicaDe, sobresEnUnica } from '../carpetasUnicas.js';
 import { faltaMemoria } from './preparacion.js';
-import { importeDeLote, problemasDePrecios } from './preciosOferta.js';
+import { importeDeLote, problemasDePrecios, type ProblemaPrecio } from './preciosOferta.js';
+import { lotesConDescuadre, problemaDeDescuadre } from './desglosePrecio.js';
 
 // Una carpeta por lote y sobre con los archivos numerados en el orden de subida, el índice del sobre si el
 // pliego lo pide (generado con lo que de verdad va dentro), MANIFIESTO.json con el sha256 de cada archivo,
@@ -280,6 +287,15 @@ export function memoriaPorLoteDe(db: Db, plan: Plan): MemoriaPorLotePaquete | nu
   return { lotes, comunes: filas.flatMap((f) => (f.ruta_pdf ? [f.ruta, f.ruta_pdf] : [f.ruta])) };
 }
 
+function preciosDelPaquete(db: Db, plan: Plan, d: DecisionesData): ProblemaPrecio[] {
+  const g = plan.guion.datos;
+  const sinTotal = lotesConDescuadre(db, plan.l.id, g);
+  return [
+    ...problemasDePrecios(d, g, { presupuestos: presupuestosDeLotes(db, plan.l.id) }),
+    ...d.ofertas.filter((o) => !o.pendiente && sinTotal(o.lote)).map((o) => problemaDeDescuadre(o.lote)),
+  ];
+}
+
 /** Las comprobaciones del paquete sobre el plan, sin escribir nada. */
 export async function comprobacionesDelPaquete(
   db: Db,
@@ -294,7 +310,7 @@ export async function comprobacionesDelPaquete(
     plazo: estadoPlazo(db, id, ahoraMs),
     coherencia: coherenciaOferta(db, id),
     memoria: faltaMemoria(db, id, plan.guion),
-    precios: d ? problemasDePrecios(d, plan.guion.datos, { presupuestos: presupuestosDeLotes(db, id) }) : [],
+    precios: d ? preciosDelPaquete(db, plan, d) : [],
     pendientes: d ? d.ofertas.filter((o) => o.pendiente).map((o) => o.lote) : plan.lotes.length ? plan.lotes : [null],
     lecturas: await lecturas(raices, plan),
     fugas: (t) => detectarFugas(t, fugas),
@@ -593,7 +609,9 @@ async function escribirVersion(
   e: EntradaVersion,
 ): Promise<ManifiestoConTextos> {
   const carpetas = await escribirCarpetas(c.raices, plan, v.dir, empresaDe(c.dbNucleo));
-  const valores = plan.decisiones ? valoresATeclear(plan.decisiones.datos, plan.guion.datos) : [];
+  const valores = plan.decisiones
+    ? valoresATeclear(plan.decisiones.datos, plan.guion.datos, lotesConDescuadre(c.db, plan.l.id, plan.guion.datos))
+    : [];
   const plazo = estadoPlazo(c.db, plan.l.id, e.ahoraMs)?.texto ?? null;
   const m = manifiestoDe(plan, {
     version: v.version,
@@ -720,6 +738,7 @@ function registroDe(db: Db, plan: Plan): FilaRegistro[] {
       (p) => p.lote ?? '',
     ),
   );
+  const sinTotal = lotesConDescuadre(db, plan.l.id, plan.guion.datos);
   return d.ofertas
     .filter((o) => !o.pendiente && !hechos.has(o.lote ?? ''))
     .map((o) => {
@@ -728,7 +747,7 @@ function registroDe(db: Db, plan: Plan): FilaRegistro[] {
       const precio = una ? (o.unitarios.find((u) => u.concepto === una.concepto)?.precio ?? null) : null;
       return {
         lote: o.lote ?? '',
-        importe_ofertado: importeDeLote(o, oe),
+        importe_ofertado: sinTotal(o.lote) ? null : importeDeLote(o, oe),
         presupuesto: referenciaRegistro(oe, o.lote, presupuestos),
         unidad: una && precio !== null ? una.unidad : null,
         precio_unitario: precio,

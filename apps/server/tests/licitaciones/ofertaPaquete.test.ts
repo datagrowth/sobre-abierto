@@ -48,6 +48,8 @@ const { faltaDePreparacion } = await import('../../src/dominios/licitaciones/ofe
 const { NuevaPropuesta, borrarPropuesta, registrarPropuesta } =
   await import('../../src/dominios/licitaciones/propuestas/registro.js');
 const { copiarPaquetesPresentados } = await import('../../src/dominios/licitaciones/presentadas.js');
+const { aplicarAccionBloqueo } = await import('../../src/dominios/licitaciones/oferta/comprobacionesBloqueos.js');
+const { hojaDeDatos } = await import('../../src/dominios/licitaciones/oferta/hojaDatos.js');
 const { comprobadoDelPaquete, textoInstrucciones, valoresATeclear } =
   await import('../../src/dominios/licitaciones/oferta/paqueteTextos.js');
 
@@ -913,4 +915,72 @@ test('should_leave_out_empty_check_blocks_and_count_a_single_file', () => {
     }),
     ['Firma en blanco en 1 archivo'],
   );
+});
+
+// El guion solo leyó la bolsa de horas (80 h × 25 € = 2.000 €) de un lote de 20.000 €.
+async function casoConDescuadre(id: string): Promise<void> {
+  await casoC(id);
+  const g = guionVigente(db, id)!;
+  const oferta = {
+    ...g.datos.ofertas_economicas![0]!,
+    precios_unitarios: [{ concepto: 'Bolsa de horas', unidad: 'hora', maximo: 25, cantidad: 80 }],
+  };
+  db.prepare('UPDATE guiones SET datos = ? WHERE id = ?').run(
+    JSON.stringify({ ...g.datos, ofertas_economicas: [oferta] }),
+    g.id,
+  );
+  const d = JSON.parse(
+    (db.prepare('SELECT datos FROM decisiones_oferta WHERE licitacion_id = ?').get(id) as { datos: string }).datos,
+  );
+  d.ofertas = [
+    { lote: '3', pendiente: false, importe: null, unitarios: [{ concepto: 'Bolsa de horas', precio: 22.5 }] },
+  ];
+  db.prepare('UPDATE decisiones_oferta SET datos = ? WHERE licitacion_id = ?').run(JSON.stringify(d), id);
+}
+
+const importeDeHoja = (id: string) =>
+  hojaDeDatos(db, nucleo().db, id).data!.campos.find((x) => x.etiqueta === 'Importe sin impuestos');
+const valoresDe = (ruta: string) => fs.readFileSync(path.join(enDisco(ruta), 'VALORES_A_TECLEAR.md'), 'utf8');
+
+test('should_not_let_an_incomplete_total_out_until_the_mismatch_is_accepted', async () => {
+  // Arrange
+  const id = 'p-casoC-60';
+  await casoConDescuadre(id);
+
+  // Act: sin resolver
+  const antes = (await generarPaquete(c(), id, AHORA)).data!;
+  const registro = (await estadoPaquete(db, raicesActuales(), id, AHORA)).data!.registro;
+
+  // Assert: ni la hoja, ni los valores, ni el registro dan 1.800 €; el precio por hora sí sale
+  assert.equal(importeDeHoja(id)?.falta, true);
+  assert.match(hojaDeDatos(db, nucleo().db, id).data!.avisos.join(' '), /no suma el presupuesto \(lote 3\)/);
+  assert.match(valoresDe(antes.ruta), /Precio por hora\*\*: 22,50 €/);
+  assert.match(valoresDe(antes.ruta), /Importe total sin impuestos\*\*: PENDIENTE/);
+  assert.doesNotMatch(valoresDe(antes.ruta), /1\.800/);
+  assert.equal(registro[0]!.importe_ofertado, null);
+  assert.ok(antes.manifiesto.comprobaciones.some((x) => x.tipo === 'precio' && x.gravedad === 'bloquea'));
+
+  // Act: la persona lo acepta con su motivo
+  const r = aplicarAccionBloqueo(db, id, 'guion_desglose:3', {
+    accion: 'aceptar_riesgo',
+    motivo: 'La bolsa es lo único que se factura.',
+  });
+  const despues = (await generarPaquete(c(), id, AHORA + 60_000)).data!;
+
+  // Assert
+  assert.equal(r.error, null, r.error?.message);
+  assert.match(importeDeHoja(id)!.valor!, /^1\.800,00/);
+  assert.match(valoresDe(despues.ruta), /Importe total sin impuestos\*\*: 1\.800,00 €/);
+  assert.equal(despues.manifiesto.comprobaciones.filter((x) => x.tipo === 'precio').length, 0);
+});
+
+test('should_never_tell_agents_the_amounts_of_the_mismatch', async () => {
+  const id = 'p-casoC-61';
+  await casoConDescuadre(id);
+
+  const fila = comprobacionesDe(db, nucleo().db, id).data!.bloqueos.find((b) => b.clave === 'guion_desglose:3')!;
+  const agente = JSON.stringify(await paqueteParaAgente(db, raicesActuales(), id));
+
+  assert.doesNotMatch(fila.titulo, /\d{2,}|€/);
+  assert.doesNotMatch(agente, /1\.?800|22[.,]5/);
 });

@@ -10,6 +10,7 @@ import { decisionesDe, paresDeAutomaticos, type DecisionesData } from './decisio
 import type { FilaDocumento } from './documentos.js';
 import { guionVigente, type AutomaticoGuion, type GuionBaseData, type OfertaEconomicaLoteData } from './guion.js';
 import { automaticoDe, claveCriterio, ofertaDeLote, ofertaParaLotes, tramosDe } from './guionLotes.js';
+import { lotesConDescuadre } from './desglosePrecio.js';
 import { importeDeLote, type OfertaLoteData } from './preciosOferta.js';
 
 // Empresa y su representante, licitación, lotes, importe con su impuesto y la baja, y los criterios automáticos a
@@ -32,6 +33,8 @@ type Fuentes = {
   lotes: { id: string; nombre: string | null; presupuesto_sin_iva: number | null }[];
   // Los datos de anexo que pide esta oferta (datosAnexo.ts): solo esos salen en la hoja.
   pedidos: DatoAnexo[];
+  // Los lotes cuyo desglose no suma el presupuesto: su total no se da hasta que se resuelva.
+  sinTotal: (lote: string | null) => boolean;
 };
 
 const comparable = (t: string) => textoComparable(t).replace(/\s+/g, ' ').trim();
@@ -121,8 +124,8 @@ function referenciaDe(f: Fuentes, x: LoteOferta): { importe: number | null; text
   return { importe: propia || delLote || (x.oe?.presupuesto_base ?? f.l.presupuesto_sin_iva), texto: 'presupuesto' };
 }
 
-function importeDe(x: LoteOferta): number | null {
-  if (!x.o || x.o.pendiente) return null;
+function importeDe(f: Fuentes, x: LoteOferta): number | null {
+  if (!x.o || x.o.pendiente || f.sinTotal(x.lote)) return null;
   return unidadUnica(x.oe) ? (x.o.unitarios[0]?.precio ?? null) : importeDeLote(x.o, x.oe);
 }
 
@@ -161,7 +164,7 @@ export function impuestoDe(
 const textoTipo = (n: number): string => CIFRA.format(n);
 
 function camposDeLote(f: Fuentes, x: LoteOferta, grupo: string): CampoHoja[] {
-  const importe = importeDe(x);
+  const importe = importeDe(f, x);
   const { impuesto, tipo } = impuestoDe(f.decisiones, x.oe);
   const unidad = unidadUnica(x.oe);
   const euros = (n: number) => `${textoEuros(n)}${unidad ? ` por ${unidad}` : ''}`;
@@ -258,6 +261,7 @@ function avisosDe(f: Fuentes, campos: CampoHoja[]): string[] {
   const impuesto = f.decisiones?.datos_anexo?.impuesto ? null : (lotes[0]?.oe?.impuesto_aparte ?? null);
   const decidido = Boolean(f.decisiones?.datos_anexo?.impuesto);
   const unidad = unidadUnica(lotes[0]?.oe ?? null);
+  const sinTotal = lotes.filter((x) => x.o && !x.o.pendiente && f.sinTotal(x.lote));
   const pendientes = f.decisiones ? lotes.filter((x) => !x.o || x.o.pendiente) : [];
   return [
     !f.perfil ? 'Falta el perfil de la empresa (Ajustes › Empresa): sin él no hay datos de la empresa.' : null,
@@ -275,6 +279,9 @@ function avisosDe(f: Fuentes, campos: CampoHoja[]): string[] {
       : null,
     pendientes.length
       ? `El precio está sin decidir${lotes.length > 1 ? ` (${pendientes.map((x) => `lote ${x.lote}`).join(', ')})` : ''}: los huecos del importe quedan vacíos.`
+      : null,
+    sinTotal.length
+      ? `El desglose del precio no suma el presupuesto${sinTotal[0]!.lote ? ` (${sinTotal.map((x) => `lote ${x.lote}`).join(', ')})` : ''}: el total queda vacío hasta que se resuelva en la Revisión.`
       : null,
     impuesto === 'exento'
       ? 'Según el guion la prestación está exenta de impuesto: confírmalo en el pliego antes de presentar.'
@@ -318,6 +325,7 @@ export function hojaDeDatos(
     decisiones: decisionesDe(dbLic, id)?.datos ?? null,
     lotes: lotesDeLicitacion(dbLic, id)?.lotes ?? [],
     pedidos: pedidosDe(dbLic, id, guion),
+    sinTotal: lotesConDescuadre(dbLic, id, guion),
   };
   const solo = op.lote ?? undefined;
   const campos = [

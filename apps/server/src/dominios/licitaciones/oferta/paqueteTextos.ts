@@ -78,7 +78,15 @@ function valoresImpuesto(
   ];
 }
 
-function valoresDeLote(o: DecisionesData['ofertas'][number], d: DecisionesData, g: GuionBaseData): ValorATeclear[] {
+const TOTAL_PENDIENTE =
+  'PENDIENTE: el desglose del pliego que leyó Hermes no suma el presupuesto; resuélvelo en la Revisión antes de presentar';
+
+function valoresDeLote(
+  o: DecisionesData['ofertas'][number],
+  d: DecisionesData,
+  g: GuionBaseData,
+  sinTotal: boolean,
+): ValorATeclear[] {
   const oe = ofertaDeLote(g, o.lote);
   const donde = oe?.modelo ? `${oe.modelo} y la sede` : 'la sede';
   const v = (concepto: string, valor: string): ValorATeclear => ({
@@ -100,9 +108,10 @@ function valoresDeLote(o: DecisionesData['ofertas'][number], d: DecisionesData, 
         ]
       : [];
   });
-  const importe = importeDeLote(o, oe);
+  const importe = sinTotal ? null : importeDeLote(o, oe);
   return [
     ...lineas,
+    ...(sinTotal ? [v('Importe total sin impuestos', TOTAL_PENDIENTE)] : []),
     ...(importe !== null ? [v('Importe total sin impuestos', cifraYLetras(importe))] : []),
     ...valoresImpuesto(d, oe, importe, v),
     ...(oe?.redondeo ? [v('Redondeo', oe.redondeo)] : []),
@@ -127,9 +136,16 @@ function valoresAutomaticos(d: DecisionesData, g: GuionBaseData): ValorATeclear[
   });
 }
 
-/** Lo que se teclea o marca en la sede, lote a lote: precios e importes en cifra y en letras, y los automáticos a los que se acoge la empresa. */
-export function valoresATeclear(d: DecisionesData, g: GuionBaseData): ValorATeclear[] {
-  return [...d.ofertas.flatMap((o) => valoresDeLote(o, d, g)), ...valoresAutomaticos(d, g)];
+/**
+ * Lo que se teclea o marca en la sede, lote a lote: precios e importes en cifra y en letras, y los automáticos a
+ * los que se acoge la empresa. sinTotal: los lotes cuyo total está pendiente (lotesConDescuadre).
+ */
+export function valoresATeclear(
+  d: DecisionesData,
+  g: GuionBaseData,
+  sinTotal: (lote: string | null) => boolean = () => false,
+): ValorATeclear[] {
+  return [...d.ofertas.flatMap((o) => valoresDeLote(o, d, g, sinTotal(o.lote))), ...valoresAutomaticos(d, g)];
 }
 
 /** VALORES_A_TECLEAR.md: un bloque por lote. */
