@@ -42,6 +42,7 @@ import { Aviso, Boton } from '../../ui';
 import { Enlace } from '../../comun/listas';
 import { PanelImpacto } from './QueCambia';
 import ContextoPrecio from './ContextoPrecio';
+import PuntosPrecio from './PuntosPrecio';
 
 const COLOR_ESTADO = { decidido: OK_TEXTO, sugerido: TINTA_2, pendiente: RIESGO };
 
@@ -313,8 +314,9 @@ function useGuardarPrecio({ id, lote, oe, decisiones, fila, apuntar, onGuardado,
 
 /**
  * id: la licitación; lote: el del bloqueo; oe: su oferta económica del guion, sin ajustar; sugerido: el de
- * precios_sugeridos; decisiones: las guardadas (o.decisiones, con su versión); onGuardado: recargar.
- * conContexto: debajo, el contexto del órgano y el coste estimado (la Mesa no lo enseña: es un vistazo).
+ * precios_sugeridos; puntuacion: la fórmula de los puntos, de puntuacion_precio; decisiones: las guardadas
+ * (o.decisiones, con su versión); onGuardado: recargar.
+ * conContexto: los puntos y, debajo, el contexto del órgano y el coste estimado (la Mesa no lo enseña: es un vistazo).
  * alGuardar(version): la versión que devolvió el guardado, para el formulario que la lleva (Decisiones).
  */
 export default function PrecioEnLinea({
@@ -322,6 +324,7 @@ export default function PrecioEnLinea({
   lote,
   oe: oeGuion,
   sugerido: delServidor = null,
+  puntuacion = null,
   decisiones = null,
   onGuardado,
   conContexto = false,
@@ -367,6 +370,14 @@ export default function PrecioEnLinea({
         <Porcentaje lote={lote} oe={oe} fila={fila} poner={poner} decisiones={decisiones} />
       ) : (
         <EnEuros {...{ lote, oe, oeGuion, fila, poner, decisiones, sugerido }} conSugerencias={!sinRecalcular} />
+      )}
+      {conContexto && (
+        <PuntosPrecio
+          {...{ id, lote, oe, decisiones, onGuardado, alGuardar }}
+          vigente={puntuacion}
+          sugerido={delServidor}
+          oferta={leerPreciosLote(fila, oeGuion).data}
+        />
       )}
       <div>
         <Boton

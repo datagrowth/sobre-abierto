@@ -18,6 +18,7 @@ import { automaticosContradictorios, type AutomaticoContradictorio } from './aut
 import { propuestaDecisionesDe } from './propuestaDecisiones.js';
 import { noPrometerDe, revisarEnfoque } from './enfoque.js';
 import { normalizarOfertas, problemasDePrecios } from './preciosOferta.js';
+import { PuntuacionElegida } from './puntuacionPrecio.js';
 // Ciclo con aIncorporarOferta.ts (importa de aquí): solo se usa dentro de funciones, nunca al cargar.
 import { sincronizarAIncorporar } from './aIncorporarOferta.js';
 
@@ -75,6 +76,9 @@ const OfertaLote = z
     ajuste: AjustePrecio.nullable()
       .optional()
       .describe('La parte del presupuesto que no leyó el guion, resuelta por una persona'),
+    puntuacion: PuntuacionElegida.nullable()
+      .optional()
+      .describe('Con qué fórmula se puntúa el precio, elegida por una persona: manda sobre la del guion'),
   })
   .refine((o) => (o.importe === null && !o.unitarios.length && o.porcentaje == null) || !o.pendiente, {
     message: 'Con precio, el lote ya no está pendiente: pon «pendiente» a false.',
@@ -427,6 +431,10 @@ const NOMBRE_CAMPO: Record<string, string> = {
   unitarios: 'precios unitarios',
   porcentaje: 'porcentaje ofertado',
   ajuste: 'parte que faltaba en el desglose',
+  puntuacion: 'fórmula de los puntos',
+  forma: 'forma de la fórmula',
+  puntos: 'puntos máximos',
+  tope_baja: 'baja que da el máximo',
   concepto: 'concepto',
   precio: 'precio',
   version: 'versión',

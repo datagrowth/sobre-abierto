@@ -57,6 +57,7 @@ import { Revision } from '../propuestas/revision.js';
 import { recibirArchivo } from '../../../nucleo/subidas.js';
 import { evaluarMemoria } from './reevaluar.js';
 import { preciosSugeridos, type PrecioSugerido } from './precioSugerido.js';
+import { puntuacionesDe, type PuntuacionVigente } from './puntuacionPrecio.js';
 import { coherenciaOferta, type Incoherencia } from './coherencia.js';
 import {
   pedirPropuestaDecisiones,
@@ -102,6 +103,8 @@ export type EstadoOferta = {
   propuesta_decisiones: PropuestaGuardada | null;
   propuesta_en_curso: EnCurso | null;
   precios_sugeridos: Record<string, PrecioSugerido | null>;
+  // Con qué fórmula se calculan los puntos del precio de cada lote; la cuenta la hace la web.
+  puntuacion_precio: Record<string, PuntuacionVigente | null>;
   paquete: ResumenPaquete | null;
   // Lo que no casa entre lotes, ficha, pliegos, guion y decisiones (coherencia.ts), primero lo que bloquea.
   coherencia: Incoherencia[];
@@ -165,6 +168,9 @@ export function estadoOferta(id: string): Result<EstadoOferta> {
     salidas_configurado: nucleo().config.salidasDir !== null,
     pliegos_listos: pliegosSinLeer(db, id) === null,
     ...precio,
+    puntuacion_precio: g
+      ? puntuacionesDe(g.datos, d.decisiones?.datos.ofertas ?? [], Object.keys(precio.precios_sugeridos))
+      : {},
     coherencia: coherenciaOferta(db, id, { precio: (ls) => precio.precios_sugeridos[ls[0] ?? ''] ?? null }),
     paquete: resumenPaquete(paqueteVigente(db, id)),
     memoria_lotes: g ? lotesDeMemoria(g.datos, lotesDecididos(db, id, d.decisiones?.datos.lotes ?? [])) : null,

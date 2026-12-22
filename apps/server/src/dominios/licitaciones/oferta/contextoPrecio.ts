@@ -16,6 +16,7 @@ import { textoComparable } from '../temas.js';
 import type { EntradasComprobaciones } from './comprobacionesEntradas.js';
 import { MINUTOS_POR_ACCION, huellaDe, type Bloqueo } from './comprobacionesTipos.js';
 import { totalPendiente } from './desglosePrecio.js';
+import { contraLaMejor, puntosDeLaFormula } from './formulaPrecio.js';
 import { guionVigente } from './guion.js';
 import { ofertaDeLote } from './guionLotes.js';
 import { conAjustes } from './partesPrecio.js';
@@ -90,32 +91,15 @@ function resumenOrgano(adjudicaciones: FilaAdjudicacion[]): ContextoPrecio['orga
   };
 }
 
-// La fórmula se mide contra la mejor oferta (la más baja o la de mayor baja): con una sola, esa
-// es la de la empresa y saca el máximo. Una fórmula contra el presupuesto o con saciedad no se puede
-// resolver así, y entonces no se dice nada (mejor callar que recomendar mal).
-const CONTRA_LA_MEJOR: readonly RegExp[] = [
-  /\b(?:o|of|p|pr)\s?_?min\b/,
-  /\bb\s?_?max\b/,
-  /\bmejor oferta\b/,
-  /\bmenor (?:precio|oferta|importe)\b/,
-  /\b(?:oferta|precio|importe)s? (?:mas (?:baja|barata|economica)|minim[oa])\b/,
-  /\b(?:mayor|maxima) baja (?:ofertada|presentada)\b/,
-  /\bbaja (?:mas alta|mayor)\b/,
-  /\bmayor baja\b/,
-];
+// Con una sola oferta, la mejor es la de la empresa y saca el máximo. Una fórmula contra el presupuesto o con
+// saciedad no se puede resolver así, y entonces no se dice nada (mejor callar que recomendar mal).
 const NO_RESOLUBLE = /\bsaciedad\b|\bumbral de puntuacion\b/;
-
-function puntosDe(formula: string): number | null {
-  const m = /=\s*(\d+(?:[.,]\d+)?)\s*(?:×|x|\*|·)/i.exec(formula) ?? /(\d+(?:[.,]\d+)?)\s*puntos/i.exec(formula);
-  return m ? Number(m[1]!.replace(',', '.')) : null;
-}
 
 /** Con un único licitador, ¿cualquier baja da el máximo de puntos? null si la fórmula no lo deja saber. */
 export function escenarioUnLicitador(formula: string | null | undefined): ContextoPrecio['un_licitador'] {
   if (!formula) return null;
-  const t = textoComparable(formula).replace(/\s+/g, ' ');
-  if (NO_RESOLUBLE.test(t) || !CONTRA_LA_MEJOR.some((r) => r.test(t))) return null;
-  const p = puntosDe(formula);
+  if (NO_RESOLUBLE.test(textoComparable(formula)) || !contraLaMejor(formula)) return null;
+  const p = puntosDeLaFormula(formula);
   const puntos = p === null ? 'la puntuación máxima' : `los ${String(p).replace('.', ',')} puntos`;
   return { texto: `Con un solo licitador cualquier baja da ${puntos}: no hace falta bajar`, baja_recomendada: 0 };
 }

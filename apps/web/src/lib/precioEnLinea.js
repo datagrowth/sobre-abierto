@@ -237,10 +237,14 @@ export function guardadoDeLote(ofertas = [], lote = null) {
 /** Las ofertas guardadas con la de este lote puesta (o añadida): la sección «precio» va entera en el PATCH. */
 export function ofertasConLote(guardadas = [], oferta) {
   const esEste = (o) => (o.lote ?? null) === (oferta.lote ?? null);
-  // El coste estimado se guarda desde el contexto del precio: guardar el precio no lo borra.
-  const conCoste = (o) =>
-    o.coste_estimado !== undefined && oferta.coste_estimado === undefined
-      ? { ...oferta, coste_estimado: o.coste_estimado }
-      : oferta;
-  return guardadas.some(esEste) ? guardadas.map((o) => (esEste(o) ? conCoste(o) : o)) : [...guardadas, oferta];
+  // El coste estimado y la fórmula de los puntos se guardan aparte: guardar el precio no los borra.
+  const conLoDemas = (o) => {
+    const { coste_estimado, puntuacion } = o;
+    return {
+      ...(coste_estimado === undefined ? {} : { coste_estimado }),
+      ...(puntuacion ? { puntuacion } : {}),
+      ...oferta,
+    };
+  };
+  return guardadas.some(esEste) ? guardadas.map((o) => (esEste(o) ? conLoDemas(o) : o)) : [...guardadas, oferta];
 }
