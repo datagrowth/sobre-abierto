@@ -1,6 +1,6 @@
 # Preparación del volumen de Hermes antes de cada arranque (ver init.sh): skills
 # del monitor, token de la Biblioteca y permisos.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # Etiquetas OCI. El release sustituye `version` por la del tag (metadata-action).
 ARG VERSION=dev
