@@ -122,6 +122,8 @@ flowchart TD
   función pura (`fusion.ts`), así que el resto de módulos no cambia. Las fechas solo se comparan dentro de cada fuente.
   Manda quien publica el expediente, luego la copia agregada y por último el BOE; un dato vacío no borra otro. Una copia
   no cierra, anula ni retira lo que el original da en plazo, y un anuncio del BOE puede ampliar el plazo, no acortarlo.
+  Si el original está parado (`relevo.ts`), manda la copia agregada en lo que haya cambiado después de su última lectura
+  buena; cada vuelta de esa fuente vuelve a componer las licitaciones afectadas, al darla por parada y al recuperarse.
 - **Cada fuente, su lector.** El hilo de ingesta reparte las vueltas y cada fuente tiene su ritmo, sus reintentos y su
   marca: si una falla, las demás siguen. El BOE (`boe/`) no se convierte a Atom: apunta cada anuncio del sumario en
   `anuncios_boe` antes de leerlo, para reanudar un corte, y lee solo los apartados que el formulario del boletín escribe
@@ -129,6 +131,12 @@ flowchart TD
   su firma, no la del boletín, que puede salir semanas después: lo que la PLACSP cambia entretanto es más nuevo. El
   cruce con la PLACSP (`boe/cruce.ts`) se calcula al pedirlo, por la clave de cada anuncio; el órgano y el expediente solo
   señalan posibles repetidas.
+- **Madrid (`madrid/`) usa el lector de la PLACSP**, porque publica en el mismo formato, pero no su recorrido: el feed solo
+  guarda unas dos semanas y sus páginas se desplazan con cada cambio, así que no hay cursor que reanudar. Cada vuelta
+  empieza por la primera página y la marca solo avanza si llega hasta lo ya leído sin fallos y entiende al menos el 95 %
+  de las entradas. El feed marca «+02:00» todo el año y son horas peninsulares: el desfase se descarta. Pasada la última
+  página sigue dando páginas vacías, que son el final. En modo `comparar`, lo que traería queda en `fuentes_comparadas`,
+  y al activar la fuente se vuelve a leer la ventana entera.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige

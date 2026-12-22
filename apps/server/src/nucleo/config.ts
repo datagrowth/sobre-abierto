@@ -7,6 +7,10 @@ import { fail, ok, type Result } from './result.js';
 
 const entero = (def: number, min: number, max: number) => z.coerce.number().int().min(min).max(max).default(def);
 
+const MODOS = { '0': 'apagada', comparar: 'comparar', '1': 'activa' } as const;
+export type ModoFuente = (typeof MODOS)[keyof typeof MODOS];
+const ModoDeFuente = z.enum(['0', 'comparar', '1']).default('0');
+
 // Carpeta dentro de Conocimiento («Licitaciones/Radar»): segmentos que valen como nombre en
 // Drive, Windows y Linux, sin ocultas ni «..», y nunca en Colaboradores (los CV).
 // eslint-disable-next-line no-control-regex -- los caracteres de control son justo lo que se descarta
@@ -51,8 +55,9 @@ const Schema = z
     LICITACIONES_MAX_PAGINAS: entero(10, 1, 500),
     LICITACIONES_FICHA_AUTO: z.enum(['0', '1']).default('1'),
     LICITACIONES_HISTORICO_TODO: z.enum(['0', '1']).default('0'),
-    // «comparar» lee los anuncios y cuenta lo que traerían, sin guardar licitaciones.
-    LICITACIONES_FUENTE_BOE: z.enum(['0', 'comparar', '1']).default('0'),
+    // Fuentes además de la PLACSP. «comparar» las lee y cuenta lo que traerían, sin guardar licitaciones.
+    LICITACIONES_FUENTE_BOE: ModoDeFuente,
+    LICITACIONES_FUENTE_MADRID: ModoDeFuente,
     LICITACIONES_HISTORICO_DESDE: entero(2018, 2012, 2100),
     LICITACIONES_PRECIOS_MINIMO: entero(20, 5, 1000),
     // Horas que se dejan antes del plazo para revisar, firmar y subir la oferta: no se pide a
@@ -137,7 +142,7 @@ export type PlataformaConfig = {
     fichaAuto: boolean;
     // historicoTodo: guardar del histórico también lo que no es del sector (ocupa mucho más disco).
     historicoTodo: boolean;
-    fuenteBoe: 'apagada' | 'comparar' | 'activa';
+    fuentes: { boe: ModoFuente; madrid: ModoFuente };
     historicoDesde: number;
     preciosMinimo: number;
     margenFirmaHoras: number;
@@ -244,7 +249,7 @@ function aConfig(v: z.infer<typeof Schema>): PlataformaConfig {
       maxPaginas: v.LICITACIONES_MAX_PAGINAS,
       fichaAuto: v.LICITACIONES_FICHA_AUTO === '1',
       historicoTodo: v.LICITACIONES_HISTORICO_TODO === '1',
-      fuenteBoe: ({ '0': 'apagada', comparar: 'comparar', '1': 'activa' } as const)[v.LICITACIONES_FUENTE_BOE],
+      fuentes: { boe: MODOS[v.LICITACIONES_FUENTE_BOE], madrid: MODOS[v.LICITACIONES_FUENTE_MADRID] },
       historicoDesde: v.LICITACIONES_HISTORICO_DESDE,
       preciosMinimo: v.LICITACIONES_PRECIOS_MINIMO,
       margenFirmaHoras: v.LICITACIONES_MARGEN_FIRMA_HORAS,

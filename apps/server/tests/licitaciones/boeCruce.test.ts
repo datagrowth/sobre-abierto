@@ -175,6 +175,9 @@ test('should_serve_the_report_and_mark_a_notice_as_reviewed_over_http', async ()
   assert.equal((await leer(`/boe/anuncios/${id}/revisado`, 'POST')).estado, 404);
   assert.equal((await leer('/boe/anuncios/otro/revisado', 'POST')).estado, 400);
   assert.equal((await leer('/boe')).cuerpo.por_revisar.total, 0);
+  const madrid = await leer('/originales/madrid');
+  assert.deepEqual([madrid.estado, madrid.cuerpo.modo, madrid.cuerpo.licitaciones], [200, 'apagada', 0]);
+  assert.equal((await leer('/originales/otra')).estado, 400);
   assert.deepEqual(
     (await leer(`/licitaciones/${l}`)).cuerpo.procedencia.map((p: { fuente: string }) => p.fuente),
     ['perfiles'],

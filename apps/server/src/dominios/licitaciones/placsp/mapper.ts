@@ -4,7 +4,7 @@ import { decodificarEntidades } from '../../../nucleo/entidades.js';
 import { z } from 'zod';
 import { fail, ok, type Result } from '../../../nucleo/result.js';
 import { FUENTES_RADAR } from '../fuentes.js';
-import { esUrlDePlataforma, idCorto, type FuenteId } from './fuentes.js';
+import { esUrlDePlataforma, idCorto, type FuenteCodice } from './fuentes.js';
 import { CON_FASE_DE_SOLICITUD, PRESENTACION_LOTES } from './codigos.js';
 
 // Órgano, importes, CPV, plazo, criterios, requisitos, pliegos, lotes (con la regla de presentación por lotes) y
@@ -162,7 +162,7 @@ type Nodo = Record<string, unknown> | undefined;
 
 function txt(v: unknown): string | null {
   if (v === undefined || v === null) return null;
-  if (typeof v === 'string') return decodificarEntidades(v) || null;
+  if (typeof v === 'string') return decodificarEntidades(v).trim() || null;
   if (typeof v === 'object' && '#text' in (v as object)) return txt((v as Record<string, unknown>)['#text']);
   return null;
 }
@@ -485,7 +485,7 @@ function duracion(proyecto: Nodo): LicitacionData['duracion'] {
   return valor !== null && unidad ? { valor, unidad } : null;
 }
 
-function construir(fuente: FuenteId, entry: Record<string, unknown>): unknown {
+function construir(fuente: FuenteCodice, entry: Record<string, unknown>): unknown {
   const cfs = nodo(entry['ContractFolderStatus']);
   const proyecto = nodo(cfs?.['ProcurementProject']);
   const presupuesto = nodo(proyecto?.['BudgetAmount']);
@@ -526,7 +526,7 @@ function construir(fuente: FuenteId, entry: Record<string, unknown>): unknown {
 }
 
 /** Parsea y valida una entrada. Nunca lanza: una entrada rara no para la ingesta. */
-export function mapearEntrada(fuente: FuenteId, xml: string): Result<LicitacionData> {
+export function mapearEntrada(fuente: FuenteCodice, xml: string): Result<LicitacionData> {
   try {
     const entry = nodo(nodo(parser.parse(xml))?.['entry']);
     if (!entry) return fail('entrada_vacia', 'La entrada no tiene contenido.');

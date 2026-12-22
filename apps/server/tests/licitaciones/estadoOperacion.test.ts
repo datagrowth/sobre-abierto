@@ -242,10 +242,11 @@ test('should_hide_screening_failures_after_cribar_ahora_until_a_later_lot_fails'
   assert.deepEqual(vuelve, [{ motivo: 'criba_con_fallos', fallidos: 1, total: 1 }], 'vuelve si falla otra vez');
 });
 
-test('should_watch_the_gazette_only_when_active_and_never_lower_the_coverage_of_placsp', () => {
+test('should_watch_the_other_sources_only_when_active_and_never_lower_the_coverage_of_placsp', () => {
   sync('perfiles', '2026-10-15T09:30:00Z');
   sync('agregadas', '2026-10-15T09:30:00Z');
-  const conBoe = () => leerFuentes(db, ['perfiles', 'agregadas', 'boe']);
+  sync('madrid', '2026-10-13T10:00:00Z');
+  const conBoe = () => leerFuentes(db, ['perfiles', 'agregadas', 'madrid', 'boe']);
   const deBoe = () =>
     alertasOperacion(db, true, AHORA, null, conBoe()).filter((a) => 'fuente' in a && a.fuente === 'boe');
   assert.deepEqual(

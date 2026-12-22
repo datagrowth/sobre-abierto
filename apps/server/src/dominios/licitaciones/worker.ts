@@ -5,8 +5,9 @@ import { FUENTES, type FuenteId } from './placsp/fuentes.js';
 import { abrirLicitaciones, contarLicitaciones, guardarSyncEstado, syncEstado } from './store.js';
 import { clavesRepetidas, rellenarClaves } from './claves.js';
 import { abrirNucleo } from '../../nucleo/db.js';
-import { sincronizarFuente, type ResultadoSync } from './sincronizar.js';
+import { conRelevo, sincronizarFuente, type ResultadoSync } from './sincronizar.js';
 import { sincronizarBoe } from './boe/sincronizar.js';
+import { sincronizarMadrid } from './madrid/sincronizar.js';
 import { RITMOS, type FuenteActiva } from './fuentes.js';
 import { prefiltrar, reevaluarCandidatas, reprocesarLotes } from './prefiltro.js';
 import { aplicarEfectosIngesta, causaFalloPrefiltro } from './efectosIngesta.js';
@@ -130,10 +131,17 @@ async function vueltaPlacsp(f: FuenteId): Promise<ResultadoSync> {
   return r;
 }
 
+function sincronizar(f: FuenteActiva): Promise<ResultadoSync> {
+  const comparar = datos.comparar.includes(f);
+  if (f === 'boe') return sincronizarBoe(db, { comparar });
+  if (f === 'madrid') return conRelevo(db, f, () => sincronizarMadrid(db, { comparar }));
+  return vueltaPlacsp(f);
+}
+
 async function vueltaFuente(f: FuenteActiva): Promise<ResultadoSync> {
   let r: ResultadoSync = { cambiadas: [], paginas: 0, entradas: 0, errores: 0, error: null };
   try {
-    r = f === 'boe' ? await sincronizarBoe(db, { comparar: datos.compararBoe }) : await vueltaPlacsp(f);
+    r = await sincronizar(f);
   } catch {
     r.error = 'Fallo de ingesta de la fuente.';
     logIngesta.error('vuelta de una fuente fallida', { fuente: f });

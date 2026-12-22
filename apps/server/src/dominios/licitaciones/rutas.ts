@@ -56,6 +56,8 @@ import { descargaPermitida, leerReorganizacion } from './reorganizacion.js';
 import { EXTENSIONES_PLIEGO, MAX_PLIEGO_SUBIDA, subirPliego } from './pliegosSubida.js';
 import { AnotacionAutonomica, anotarAutonomica, informeCobertura } from './cobertura.js';
 import { cruceBoe, darPorRevisado } from './boe/cruce.js';
+import { cruceOriginal } from './cruceOriginales.js';
+import { ORIGINALES } from './fuentes.js';
 import { ensayoCarpetaUnica } from './carpetaUnica.js';
 import { asegurarCarpetaUnica, leerMigracion, migrarCarpetaUnica } from './migracionCarpetaUnica.js';
 import { pipeline } from './pipeline.js';
@@ -464,7 +466,14 @@ export function rutasLicitaciones(): Router {
   });
   // Lo que el BOE anuncia y la PLACSP no tiene, y los anuncios que hay que mirar a mano.
   r.get('/boe', (_req, res) => {
-    res.json({ modo: nucleo().config.licitaciones.fuenteBoe, ...cruceBoe(dbLicitaciones()) });
+    res.json({ modo: nucleo().config.licitaciones.fuentes.boe, ...cruceBoe(dbLicitaciones()) });
+  });
+  // Lo que se lee directamente de la plataforma de una comunidad frente a lo que entrega la PLACSP.
+  r.get('/originales/:fuente', (req, res) => {
+    const fuente = z.enum(ORIGINALES).safeParse(req.params['fuente']);
+    if (!fuente.success) return invalido(res, fuente.error);
+    const modo = nucleo().config.licitaciones.fuentes[fuente.data];
+    res.json({ modo, ...cruceOriginal(dbLicitaciones(), fuente.data, modo) });
   });
   r.post('/boe/anuncios/:id/revisado', (req, res) => {
     const id = IdAnuncioBoe.safeParse(req.params['id']);

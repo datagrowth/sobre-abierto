@@ -1,6 +1,8 @@
 // Fuentes de datos abiertos de la PLACSP (Atom + CODICE). El feed en vivo trae lo
 // último y enlaza con «next» a páginas anteriores; los ZIP anuales, el histórico.
 export type FuenteId = 'perfiles' | 'agregadas';
+/** Las que publican en Atom con CODICE: las de la PLACSP y las que usan su mismo formato. */
+export type FuenteCodice = FuenteId | 'madrid';
 
 export type Fuente = {
   id: FuenteId;
@@ -51,9 +53,10 @@ export const FUENTES: Record<FuenteId, Fuente> = {
 };
 
 /** Id corto y estable a partir del id Atom («…/licitacionesPerfilContratante/20571214» → «p-20571214»). */
-export function idCorto(fuente: FuenteId, atomId: string): string {
+export function idCorto(fuente: FuenteCodice, atomId: string): string {
   const ultimo = atomId.replace(/\/+$/, '').split('/').pop() ?? atomId;
-  return `${FUENTES[fuente].prefijo}-${ultimo.replace(/[^A-Za-z0-9_-]/g, '')}`;
+  const prefijo = fuente === 'madrid' ? 'm' : FUENTES[fuente].prefijo;
+  return `${prefijo}-${ultimo.replace(/[^A-Za-z0-9_-]/g, '')}`;
 }
 
 // Solo descargamos de la propia plataforma: las URLs de pliegos y páginas

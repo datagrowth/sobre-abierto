@@ -21,6 +21,7 @@ import {
   syncEstado,
   type Db,
 } from '../../src/dominios/licitaciones/store.js';
+import { datosDeIngesta } from '../helpers/ingesta.js';
 import { licitacion } from '../helpers/sinteticas.js';
 
 // Anuncios inventados con la forma de los del BOE.
@@ -441,7 +442,7 @@ test('should_read_the_gazette_in_the_real_worker', async (t) => {
   );
   const hilo = new Worker(new URL('../../src/dominios/licitaciones/worker.ts', import.meta.url), {
     execArgv: ['--import', 'tsx', '--import', pathToFileURL(red).href],
-    workerData: { dataDir: dir, fuentes: ['boe'], maxPaginas: 1, syncMinutos: 30, historicoTodo: false },
+    workerData: datosDeIngesta(dir, ['boe']),
   });
   try {
     for await (const [msg] of on(hilo, 'message', { signal: AbortSignal.timeout(30_000) })) {

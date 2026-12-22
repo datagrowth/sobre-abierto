@@ -73,6 +73,10 @@ CREATE TABLE IF NOT EXISTS anuncios_boe (
   id TEXT PRIMARY KEY, fecha TEXT NOT NULL, titulo TEXT NOT NULL, estado TEXT NOT NULL, motivo TEXT, clave TEXT,
   organo_nif TEXT, expediente TEXT, fecha_limite TEXT, intentos INTEGER NOT NULL DEFAULT 0, actualizado_en TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS anuncios_boe_estado ON anuncios_boe(estado, fecha);
+-- Lo que traería una fuente que solo se compara (LICITACIONES_FUENTE_…=comparar). Se vacía al activarla.
+CREATE TABLE IF NOT EXISTS fuentes_comparadas (
+  fuente TEXT NOT NULL, id TEXT NOT NULL, clave TEXT, titulo TEXT NOT NULL, organo TEXT NOT NULL, url TEXT,
+  estado TEXT NOT NULL, fecha_limite TEXT, primera_en TEXT NOT NULL, PRIMARY KEY (fuente, id));
 CREATE TABLE IF NOT EXISTS adjudicaciones (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL, resultado TEXT, fecha TEXT, ofertas REAL,
   oferta_min REAL, oferta_max REAL, adjudicatario_nif TEXT, adjudicatario_nombre TEXT,
@@ -344,7 +348,9 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // oportunidades.desierta_de: la desierta que alguien seguía y a la que se parece esta (desiertas/seguimiento.ts). Con la
 // marca, ningún descarte automático la mueve.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
+// licitacion_fuentes.primera_en: la primera vez que esa fuente trajo la licitación (cruceOriginales.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
+  licitacion_fuentes: { primera_en: 'TEXT' },
   sync_estado: {
     hasta_observado: 'TEXT',
     hasta_heredado: 'TEXT',

@@ -3,14 +3,14 @@ import type { FuenteActiva } from './fuentes.js';
 import type { SyncEstado } from './store.js';
 import type { PlanificacionFuentes } from './planificadorIngesta.js';
 
-// historicoTodo: el histórico guarda también lo que no es del sector. compararBoe: el BOE se lee sin guardar licitaciones.
+// historicoTodo: el histórico guarda también lo que no es del sector. comparar: las que se leen sin guardar licitaciones.
 export type DatosIngesta = {
   dataDir: string;
   fuentes: FuenteActiva[];
   maxPaginas: number;
   syncMinutos: number;
   historicoTodo: boolean;
-  compararBoe: boolean;
+  comparar: FuenteActiva[];
 };
 
 export type ResumenVuelta = {

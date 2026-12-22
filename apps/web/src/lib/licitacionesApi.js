@@ -380,6 +380,7 @@ export const licitacionesApi = {
   cobertura: () => request(`${BASE}/cobertura`),
   // Los anuncios del BOE frente a la PLACSP y los que hay que mirar a mano.
   boe: () => request(`${BASE}/boe`),
+  fuenteDirecta: (fuente) => request(`${BASE}/originales/${encodeURIComponent(fuente)}`),
   revisarAnuncioBoe: (id) => request(`${BASE}/boe/anuncios/${encodeURIComponent(id)}/revisado`, { method: 'POST' }),
   // Calidad del dato: incidencias, pliegos ilegibles, acierto de los índices y actas ajenas.
   calidad: () => request(`${BASE}/calidad`),
