@@ -969,8 +969,14 @@ function vistaDe(antes: Conocida | undefined, fechaRef: string, nueva: string | 
   return antes.vista;
 }
 
+const versiones = new WeakMap<Db, number>();
+
+/** Cambia cada vez que esta conexión guarda adjudicaciones: quien tenga en memoria algo calculado con ellas lo tira. */
+export const versionAdjudicaciones = (db: Db): number => versiones.get(db) ?? 0;
+
 function guardarAdjudicaciones(db: Db, l: LicitacionData, origen: Origen): void {
   const previas = conocidasPrevias(db, l.id);
+  if (previas.size || l.resultados.length) versiones.set(db, versionAdjudicaciones(db) + 1);
   db.prepare('DELETE FROM adjudicaciones WHERE licitacion_id = ?').run(l.id);
   const insert =
     db.prepare(`INSERT INTO adjudicaciones (licitacion_id, lote, resultado, fecha, ofertas, oferta_min, oferta_max,

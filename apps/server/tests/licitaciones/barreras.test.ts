@@ -21,6 +21,7 @@ import { anotarDescarte } from '../../src/dominios/licitaciones/gonogo.js';
 import { componerComprobaciones, vecesFueraDe } from '../../src/dominios/licitaciones/oferta/comprobaciones.js';
 import { leerEntradasComprobaciones } from '../../src/dominios/licitaciones/oferta/comprobacionesEntradas.js';
 import { leerFixtureComprobaciones, sembrarFixture } from '../helpers/comprobacionesFixtures.js';
+import { contarConsultas } from '../helpers/consultas.js';
 import { licitacion, type Sintetica } from '../helpers/sinteticas.js';
 
 process.env.NODE_ENV = 'test';
@@ -405,4 +406,32 @@ test('should_add_times_left_out_to_an_eligibility_row', () => {
     false,
     'sin base, la fila no cambia',
   );
+});
+
+test('should_read_each_sheet_once_until_another_sheet_or_discard_arrives', (t) => {
+  const { db, ids } = conOportunidades(
+    ['Plataforma de datos', 'Analítica sanitaria', 'Cuadro de mando'].map((titulo) => ({
+      titulo,
+      publicada: '2026-09-20',
+      presupuesto: 100_000,
+      limite: '2026-10-20T10:00:00',
+      estado: 'descartada',
+    })),
+  );
+  const dudoso = { ...ENS, cumple: 'dudoso', justificacion: 'No se sabe.' };
+  fichaAprobada(db, ids[0]!, [ENS]);
+  fichaAprobada(db, ids[1]!, [dudoso]);
+  fichaAprobada(db, ids[2]!, [dudoso]);
+  const fichasLeidas = contarConsultas(t, db, /SELECT \* FROM fichas/);
+
+  assert.equal(vecesFuera(db, 'ens'), 1);
+  const primera = fichasLeidas();
+  assert.ok(primera > 0);
+  assert.equal(vecesFuera(db, 'ens'), 1);
+  assert.equal(fichasLeidas(), primera, 'nada ha cambiado: no se relee ninguna');
+
+  descartar(db, ids[1]!, 'certificacion', 'No tenemos el ENS');
+  assert.equal(vecesFuera(db, 'ens'), 2, 'el descarte por certificación convierte la duda en un no');
+  fichaAprobada(db, ids[2]!, [ENS]);
+  assert.equal(vecesFuera(db, 'ens'), 3, 'la ficha nueva manda');
 });

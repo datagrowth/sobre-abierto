@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS auditoria_agentes (
   id INTEGER PRIMARY KEY, agente TEXT NOT NULL, herramienta TEXT NOT NULL, dominio TEXT NOT NULL,
   recurso TEXT, resultado TEXT NOT NULL, creado_en TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS auditoria_agente ON auditoria_agentes(agente, id);
+CREATE INDEX IF NOT EXISTS auditoria_agente_fecha ON auditoria_agentes(agente, creado_en);
 CREATE TABLE IF NOT EXISTS personas (
   id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, tipo TEXT NOT NULL, activo INTEGER NOT NULL DEFAULT 1,
   cv_ruta TEXT, datos TEXT NOT NULL, creada_en TEXT NOT NULL, actualizada_en TEXT NOT NULL);

@@ -31,6 +31,10 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ### Corregido
 
+- **La plataforma ya no se queda congelada varios segundos** al abrir Hoy, Oportunidades, Pipeline, la Mesa o una
+  oferta, ni después de guardar. Con cientos de miles de adjudicaciones, el histórico de precios se releía entero por
+  cada oferta y las veces que una barrera dejó fuera a la empresa se recontaban desde cero en cada pantalla; ahora se
+  guardan en memoria. También son inmediatos el estado de las fuentes y los usos de cada nota de la Biblioteca.
 - La Biblioteca cuenta también las ofertas de licitaciones de plataformas agregadas al decir en cuántas se ha usado
   una nota; antes solo contaba las de perfiles de contratante.
 - Las licitaciones en dos fases (procedimiento restringido) entran en el radar mientras se pueda pedir participar. Antes

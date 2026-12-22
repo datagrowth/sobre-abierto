@@ -263,3 +263,16 @@ test('should_watch_the_other_sources_only_when_active_and_never_lower_the_covera
   );
   assert.equal(estadoPublicoIngesta(db).fuentes?.boe, undefined);
 });
+
+test('should_count_the_pending_effects_without_walking_every_tender', (t) => {
+  const espia = t.mock.method(db, 'prepare');
+  leerFuentes(db);
+  const sql = espia.mock.calls
+    .map((c) => String(c.arguments[0]))
+    .find((s) => s.includes('ingesta_efectos_pendientes'))!;
+
+  const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map((p) => p.detail);
+
+  assert.ok(plan[0]?.startsWith('SCAN p'), `la web pide el estado cada pocos segundos: ${plan.join(' | ')}`);
+  assert.ok(!plan.some((d) => d.startsWith('SCAN l')));
+});
