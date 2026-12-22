@@ -77,6 +77,22 @@ test('should_count_in_how_many_offers_a_note_was_read', () => {
   );
 });
 
+test('should_look_for_the_offer_of_each_reading_by_agent_and_date', (t) => {
+  const n = nucleo().db;
+  const espia = t.mock.method(n, 'prepare');
+  usosDeNotas(n);
+  const sql = String(espia.mock.calls.at(-1)!.arguments[0]);
+
+  const plan = (n.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map((p) => p.detail);
+
+  assert.ok(
+    plan.some((d) =>
+      /SEARCH o USING INDEX auditoria_agente_fecha \(agente=\? AND creado_en>\? AND creado_en<\?\)/.test(d),
+    ),
+    `sin la fecha recorre la auditoría entera por cada lectura: ${plan.join(' | ')}`,
+  );
+});
+
 test('should_ask_hermes_for_a_draft_of_a_gap_and_know_when_it_arrived', async () => {
   const n = nucleo().db;
   const r = await pedirNotas(n, { tema: 'Casos de IA en el sector salud' });

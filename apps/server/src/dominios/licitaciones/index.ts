@@ -257,10 +257,12 @@ const enModo = (modo: ModoFuente) => FUENTES_OPCIONALES.filter((f) => nucleo().c
 const fuentesActivas = (): FuenteActiva[] => [...FUENTES_PLACSP, ...enModo('comparar'), ...enModo('activa')];
 
 export function leerFuentes(db: Db, activas = FUENTES_PLACSP) {
+  // CROSS JOIN obliga a empezar por los pendientes, que casi siempre son cero: sin él, SQLite recorre todas las
+  // licitaciones, y la web pide el estado cada pocos segundos.
   const pendientes = db
     .prepare(
       `SELECT l.fuente, COUNT(*) AS n FROM ingesta_efectos_pendientes p
-    JOIN licitaciones l ON l.id = p.licitacion_id GROUP BY l.fuente`,
+    CROSS JOIN licitaciones l ON l.id = p.licitacion_id GROUP BY l.fuente`,
     )
     .all() as { fuente: string; n: number }[];
   return activas.map((fuente) => ({
