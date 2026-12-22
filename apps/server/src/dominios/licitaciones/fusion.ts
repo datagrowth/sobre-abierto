@@ -1,0 +1,207 @@
+// Una licitación que llega por varias fuentes: qué dato vale de cada una. Función pura; no toca la base.
+import { horaLocalEspana } from '../../nucleo/fechas.js';
+import { claveOrigen } from './claves.js';
+import { autoridad, FUENTES_RADAR } from './fuentes.js';
+import type { LicitacionData } from './placsp/mapper.js';
+
+// Manda la fuente que publica el expediente, dato a dato; lo que ella no trae se completa con las demás. Un dato vacío
+// no borra uno conocido. El resultado no depende del orden en que llegaron las fuentes.
+export type Baja = { cuando: string; motivo: string | null };
+/**
+ * Lo último que dijo una fuente. `baja`: la retiró en esa versión o después. `mapper`: la versión del lector con la que
+ * se leyeron sus documentos, o null si la fuente no los publica.
+ */
+export type Version = { l: LicitacionData; baja: Baja | null; mapper: number | null };
+
+const FASES = ['PRE', 'PUB', 'EV', 'ADJ', 'RES'];
+const ms = (v: Version) => Date.parse(v.l.actualizada_en);
+
+function porAutoridad(a: Version, b: Version): number {
+  return (
+    autoridad(a.l.fuente, claveOrigen(a.l.url)) - autoridad(b.l.fuente, claveOrigen(b.l.url)) ||
+    FUENTES_RADAR.indexOf(a.l.fuente) - FUENTES_RADAR.indexOf(b.l.fuente)
+  );
+}
+
+/** ¿Seguía admitiendo ofertas en ese instante, según ella misma? */
+function enPlazo(l: LicitacionData, cuando: string): boolean {
+  if (l.estado !== 'PRE' && l.estado !== 'PUB') return false;
+  return l.fecha_limite === null || l.fecha_limite > horaLocalEspana(Date.parse(cuando));
+}
+
+// Una copia puede ir por delante del original (la adjudicación o el anuncio llegan antes), pero no cierra ni anula lo que
+// el original daba en plazo en ese momento.
+function estado(base: Version, copias: Version[]): string {
+  let actual = base.l.estado;
+  for (const { l } of copias) {
+    const cierra = l.estado !== 'PRE' && l.estado !== 'PUB';
+    if (actual === 'ANUL' || (cierra && enPlazo(base.l, l.actualizada_en))) continue;
+    if (l.estado === 'ANUL' || (FASES.includes(actual) && FASES.indexOf(l.estado) > FASES.indexOf(actual)))
+      actual = l.estado;
+  }
+  return actual;
+}
+
+function retirada(base: Version, copias: Version[]): Baja | null {
+  if (base.baja) return base.baja;
+  const bajas = copias.flatMap((v) => (v.baja && !enPlazo(base.l, v.baja.cuando) ? [v.baja] : []));
+  return bajas.sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando))[0] ?? null;
+}
+
+// Un boletín posterior a la última versión del expediente puede traer la ampliación del plazo antes que él. Nunca lo
+// acorta: sale días después de enviarse y puede repetir un plazo que el expediente ya había ampliado.
+function fechaLimite(base: Version, copias: Version[]): string | null {
+  const conocida = primero([base, ...copias], (l) => l.fecha_limite);
+  const boletin = copias.find((v) => v.l.fuente === 'boe' && ms(v) > ms(base))?.l.fecha_limite;
+  return conocida && boletin && boletin > conocida ? boletin : conocida;
+}
+
+function primero<T>(vs: Version[], de: (l: LicitacionData) => T | null | undefined): T | null {
+  for (const v of vs) {
+    const valor = de(v.l);
+    if (valor !== null && valor !== undefined && valor !== '') return valor;
+  }
+  return null;
+}
+
+const primeraLista = <T>(vs: Version[], de: (l: LicitacionData) => T[]): T[] =>
+  vs.map((v) => de(v.l)).find((x) => x.length > 0) ?? [];
+
+const sinCeros = (lote: string) => lote.replace(/^0+(?=.)/, '');
+
+/** Los lotes que cita una fuente, lista a lista: un resultado puede nombrar uno que no está entre los lotes. */
+const lotesCitados = ({ l }: Version): string[][] => [
+  l.lotes.map((x) => x.id),
+  ...[l.resultados, l.criterios, l.requisitos].map((xs) => xs.flatMap((x) => (x.lote ? [x.lote] : []))),
+];
+
+/**
+ * El código con el que se guarda cada lote: «01» y «1» son el mismo, y manda el que ya estaba guardado, porque de él
+ * cuelgan los lotes elegidos. Si en una misma lista conviven los dos, son lotes distintos y no se toca ninguno.
+ */
+function codigosDeLote(vs: Version[], guardados: string[]): (lote: string) => string {
+  const listas = [guardados, ...vs.flatMap(lotesCitados)];
+  if (listas.some((ids) => new Set(ids.map(sinCeros)).size < new Set(ids).size)) return (lote) => lote;
+  const codigos = new Map<string, string>();
+  for (const id of listas.flat()) if (!codigos.has(sinCeros(id))) codigos.set(sinCeros(id), id);
+  return (lote) => codigos.get(sinCeros(lote)) ?? lote;
+}
+
+function conCodigos(v: Version, codigo: (lote: string) => string): Version {
+  const { l } = v;
+  const de = <T extends { lote?: string | null | undefined }>(x: T): T => (x.lote ? { ...x, lote: codigo(x.lote) } : x);
+  return {
+    ...v,
+    l: {
+      ...l,
+      lotes: l.lotes.map((x) => ({ ...x, id: codigo(x.id) })),
+      criterios: l.criterios.map(de),
+      requisitos: l.requisitos.map(de),
+      resultados: l.resultados.map(de),
+    },
+  };
+}
+
+type Lote = LicitacionData['lotes'][number];
+
+function lotes(vs: Version[]): Lote[] {
+  const juntos = new Map<string, Lote>();
+  for (const x of vs.flatMap((v) => v.l.lotes)) {
+    const ya = juntos.get(x.id);
+    juntos.set(
+      x.id,
+      ya
+        ? {
+            ...ya,
+            nombre: ya.nombre ?? x.nombre,
+            presupuesto_sin_iva: ya.presupuesto_sin_iva ?? x.presupuesto_sin_iva,
+            valor_estimado: ya.valor_estimado ?? x.valor_estimado,
+            cpvs: ya.cpvs.length ? ya.cpvs : x.cpvs,
+          }
+        : x,
+    );
+  }
+  return [...juntos.values()];
+}
+
+type Resultado = LicitacionData['resultados'][number];
+const nifCompleto = (nif: string | null) => nif !== null && !nif.includes('*');
+
+// Lote a lote, los de quien más manda que tenga alguno: sumarlos contaría dos veces la misma adjudicación en Mercado. Por
+// lo mismo no se mezclan los del contrato entero de una fuente con los de cada lote de otra.
+function resultados(vs: Version[]): Resultado[] {
+  const deLote = (v: Version, lote: string) => v.l.resultados.filter((r) => (r.lote ?? '') === lote);
+  const guia = vs.find((v) => v.l.resultados.length > 0);
+  if (!guia) return [];
+  const entero = guia.l.resultados.some((r) => !r.lote);
+  const lotesConResultado = [
+    ...new Set([guia, ...(entero ? [] : vs)].flatMap((v) => v.l.resultados.map((r) => r.lote ?? ''))),
+  ].filter((lote) => entero || lote !== '');
+  return lotesConResultado.flatMap((lote) => {
+    const grupos = vs.map((v) => deLote(v, lote)).filter((g) => g.length > 0);
+    const [propios = [], ...otros] = grupos;
+    const unico = propios.length === 1 ? propios[0]! : null;
+    if (!unico || nifCompleto(unico.adjudicatario_nif)) return propios;
+    // Alguna plataforma tapa el NIF: vale el completo de otra si solo hay un ganador en las dos.
+    const nif = otros.find((g) => g.length === 1 && nifCompleto(g[0]!.adjudicatario_nif))?.[0]?.adjudicatario_nif;
+    return nif ? [{ ...unico, adjudicatario_nif: nif }] : propios;
+  });
+}
+
+function organo(vs: Version[]): LicitacionData['organo'] {
+  const base = { ...vs[0]!.l.organo };
+  return {
+    ...base,
+    nif: primero(vs, (l) => l.organo.nif),
+    dir3: primero(vs, (l) => l.organo.dir3),
+    ciudad: primero(vs, (l) => l.organo.ciudad),
+    cp: primero(vs, (l) => l.organo.cp),
+    superior: primero(vs, (l) => l.organo.superior),
+    contacto: primero(vs, (l) => l.organo.contacto),
+  };
+}
+
+/**
+ * Junta lo último que dijo cada fuente (una versión por fuente, al menos una). `lotesGuardados`: los códigos de lote con
+ * los que la licitación está ya en la base. El id, el id de origen y la fuente son los de quien más manda; quien guarda
+ * pone los de la fila que ya existe.
+ */
+export function fusionar(versiones: Version[], lotesGuardados: string[] = []): Version {
+  const orden = [...versiones].sort(porAutoridad);
+  const codigo = codigosDeLote(orden, lotesGuardados);
+  const vs = orden.map((v) => conCodigos(v, codigo));
+  const [base, ...copias] = vs as [Version, ...Version[]];
+  const documentos = vs.flatMap((v) => v.l.documentos);
+  return {
+    baja: retirada(base, copias),
+    mapper: vs.find((v) => v.mapper !== null)?.mapper ?? null,
+    l: {
+      ...base.l,
+      actualizada_en: vs.reduce((a, b) => (ms(b) > ms(a) ? b : a)).l.actualizada_en,
+      estado: estado(base, copias),
+      expediente: primero(vs, (l) => l.expediente) ?? '',
+      url: primero(vs, (l) => l.url),
+      organo: organo(vs),
+      tipo_contrato: primero(vs, (l) => l.tipo_contrato),
+      procedimiento: primero(vs, (l) => l.procedimiento),
+      presupuesto_sin_iva: primero(vs, (l) => l.presupuesto_sin_iva),
+      presupuesto_con_iva: primero(vs, (l) => l.presupuesto_con_iva),
+      valor_estimado: primero(vs, (l) => l.valor_estimado),
+      cpvs: primeraLista(vs, (l) => l.cpvs),
+      nuts: primero(vs, (l) => l.nuts),
+      lugar: primero(vs, (l) => l.lugar),
+      duracion: primero(vs, (l) => l.duracion),
+      periodo: primero(vs, (l) => l.periodo),
+      publicada_en: primero(vs, (l) => l.publicada_en),
+      fecha_limite: fechaLimite(base, copias),
+      fecha_solicitud: primero(vs, (l) => l.fecha_solicitud),
+      criterios: primeraLista(vs, (l) => l.criterios),
+      requisitos: primeraLista(vs, (l) => l.requisitos),
+      garantias: primeraLista(vs, (l) => l.garantias),
+      documentos: documentos.filter((d, i) => documentos.findIndex((x) => x.url === d.url) === i),
+      lotes: lotes(vs),
+      presentacion: vs.find((v) => v.l.presentacion.codigo !== null)?.l.presentacion ?? base.l.presentacion,
+      resultados: resultados(vs),
+    },
+  };
+}

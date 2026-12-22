@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import { nucleoFile } from '../../nucleo/db.js';
 import { claseNif, estadoNif, normalizarNif } from '../../nucleo/identidad.js';
 import { decodificarEntidades } from '../../nucleo/entidades.js';
+import type { Baja } from './fusion.js';
 import { VERSION_MAPPER, type LicitacionData } from './placsp/mapper.js';
 import { cpvsTexto, guardarClasificacion, rellenarClasificacion, SQL_CLASIFICACION } from './clasificacion.js';
 import { indexarTexto, rellenarBuscador, SQL_BUSCADOR } from './buscador.js';
@@ -60,6 +61,12 @@ CREATE INDEX IF NOT EXISTS licitaciones_sector ON licitaciones(actualizada_en, o
 -- El id Atom es único entre los feeds. Una retirada puede llegar antes que su entrada.
 CREATE TABLE IF NOT EXISTS licitaciones_bajas (
   atom_id TEXT PRIMARY KEY, cuando TEXT NOT NULL, motivo TEXT);
+-- Lo último que dijo cada fuente de una licitación que no viene solo de la PLACSP (observaciones.ts).
+CREATE TABLE IF NOT EXISTS licitacion_fuentes (
+  fuente TEXT NOT NULL, id_externo TEXT NOT NULL, licitacion_id TEXT NOT NULL, actualizada_en TEXT NOT NULL,
+  datos TEXT NOT NULL, mapper INTEGER, vista_en TEXT NOT NULL, PRIMARY KEY (fuente, id_externo));
+CREATE INDEX IF NOT EXISTS licitacion_fuentes_licitacion ON licitacion_fuentes(licitacion_id);
+CREATE INDEX IF NOT EXISTS licitacion_fuentes_externo ON licitacion_fuentes(id_externo);
 CREATE TABLE IF NOT EXISTS adjudicaciones (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL, resultado TEXT, fecha TEXT, ofertas REAL,
   oferta_min REAL, oferta_max REAL, adjudicatario_nif TEXT, adjudicatario_nombre TEXT,
@@ -990,16 +997,24 @@ function guardarAdjudicaciones(db: Db, l: LicitacionData, origen: Origen): void 
 export type Guardado = 'nueva' | 'actualizada' | 'igual';
 export type Origen = 'feed' | 'historico';
 
-type Baja = { cuando: string; motivo: string | null };
-
 function bajaMasReciente(a: Baja | undefined, b: Baja | undefined): Baja | undefined {
   if (!a) return b;
   if (!b) return a;
   return Date.parse(b.cuando) > Date.parse(a.cuando) ? b : a;
 }
 
-function bajaGuardada(db: Db, atomId: string): Baja | undefined {
+export function bajaGuardada(db: Db, atomId: string): Baja | undefined {
   return db.prepare('SELECT cuando, motivo FROM licitaciones_bajas WHERE atom_id = ?').get(atomId) as Baja | undefined;
+}
+
+/** Apunta la retirada de una entrada, exista ya o no. Devuelve la más reciente que consta. */
+export function apuntarBaja(db: Db, atomId: string, nueva: Baja): Baja {
+  const baja = bajaMasReciente(bajaGuardada(db, atomId), nueva)!;
+  db.prepare(
+    `INSERT INTO licitaciones_bajas (atom_id, cuando, motivo) VALUES (?, ?, ?)
+    ON CONFLICT(atom_id) DO UPDATE SET cuando = excluded.cuando, motivo = excluded.motivo`,
+  ).run(atomId, baja.cuando, baja.motivo);
+  return baja;
 }
 
 type VersionGuardada = Record<string, unknown> & {
@@ -1030,15 +1045,24 @@ function comparable(v: VersionGuardada): string {
   });
 }
 
-/** Inserta o actualiza una licitación si lo que llega es igual o más reciente. */
-export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'feed'): Guardado {
+/**
+ * Inserta o actualiza una licitación si lo que llega es igual o más reciente. `compuesta`: la que sale de juntar varias
+ * fuentes trae decidido si está retirada y con qué versión del lector se leyeron sus documentos.
+ */
+export function guardarLicitacion(
+  db: Db,
+  l: LicitacionData,
+  origen: Origen = 'feed',
+  compuesta?: { baja: Baja | null; mapper: number | null },
+): Guardado {
   const previa = versionGuardada(db, l.id);
   if (previa && Date.parse(previa.actualizada_en) > Date.parse(l.actualizada_en)) return 'igual';
   const baja = bajaMasReciente(
     bajaGuardada(db, l.atom_id),
     previa?.borrada_en ? { cuando: previa.borrada_en, motivo: previa.borrada_motivo } : undefined,
   );
-  const retirada = baja && Date.parse(baja.cuando) >= Date.parse(l.actualizada_en) ? baja : null;
+  const vigente = baja && Date.parse(baja.cuando) >= Date.parse(l.actualizada_en) ? baja : null;
+  const retirada = compuesta ? compuesta.baja : vigente;
   const {
     criterios,
     requisitos,
@@ -1064,7 +1088,7 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
     periodo,
     presupuesto_con_iva,
     organo,
-    mapper: VERSION_MAPPER,
+    mapper: compuesta ? compuesta.mapper : VERSION_MAPPER,
   });
   const reglaLotes = {
     presentacion_lotes: presentacion.codigo,
@@ -1134,15 +1158,8 @@ export function marcarBorrada(db: Db, atomId: string, cuando: string, motivo: st
       .prepare('SELECT id, actualizada_en, borrada_en, borrada_motivo FROM licitaciones WHERE atom_id = ?')
       .get(atomId) as
       { id: string; actualizada_en: string; borrada_en: string | null; borrada_motivo: string | null } | undefined;
-    const anterior = bajaMasReciente(
-      bajaGuardada(db, atomId),
-      fila?.borrada_en ? { cuando: fila.borrada_en, motivo: fila.borrada_motivo } : undefined,
-    );
-    const baja = bajaMasReciente(anterior, { cuando, motivo })!;
-    db.prepare(
-      `INSERT INTO licitaciones_bajas (atom_id, cuando, motivo) VALUES (?, ?, ?)
-      ON CONFLICT(atom_id) DO UPDATE SET cuando = excluded.cuando, motivo = excluded.motivo`,
-    ).run(atomId, baja.cuando, baja.motivo);
+    const enFila = fila?.borrada_en ? { cuando: fila.borrada_en, motivo: fila.borrada_motivo } : undefined;
+    const baja = apuntarBaja(db, atomId, bajaMasReciente(enFila, { cuando, motivo })!);
     if (!fila || Date.parse(fila.actualizada_en) > Date.parse(baja.cuando)) return null;
     if (
       fila.borrada_en &&

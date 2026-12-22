@@ -5,8 +5,8 @@ import type { Db } from './store.js';
 // una clave exacta: ni el expediente (varios órganos usan «2026/07») ni el título o el importe identifican, y una fusión
 // equivocada escondería una licitación. Un enlace que no se reconoce se queda sin clave.
 //
-// Una licitación puede tener varias (el órgano cambió el enlace). Que dos licitaciones compartan una es un conflicto: se
-// guardan las dos y no se junta nada.
+// Una licitación puede tener varias (el órgano cambió el enlace). Lo que llega con una clave conocida va a esa licitación
+// (observaciones.ts); las que ya compartían una antes de reconocerlas se conservan las dos.
 export const SQL_CLAVES = `
 CREATE TABLE IF NOT EXISTS licitacion_claves (
   clave TEXT NOT NULL, licitacion_id TEXT NOT NULL, PRIMARY KEY (clave, licitacion_id)) WITHOUT ROWID;

@@ -3,6 +3,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { decodificarEntidades } from '../../../nucleo/entidades.js';
 import { z } from 'zod';
 import { fail, ok, type Result } from '../../../nucleo/result.js';
+import { FUENTES_RADAR } from '../fuentes.js';
 import { esUrlDePlataforma, idCorto, type FuenteId } from './fuentes.js';
 import { PRESENTACION_LOTES } from './codigos.js';
 
@@ -114,7 +115,7 @@ const Contacto = z.object({ telefono: Txt, email: Txt });
 const Licitacion = z.object({
   id: z.string().min(3),
   atom_id: z.string().min(1),
-  fuente: z.enum(['perfiles', 'agregadas']),
+  fuente: z.enum(FUENTES_RADAR),
   expediente: z.string(),
   titulo: z.string().min(1),
   url: Txt,
