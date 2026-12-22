@@ -2,9 +2,8 @@
 import { setTimeout as esperar } from 'node:timers/promises';
 import { horaLocalEspana, isoConZonaEspana } from '../../../nucleo/fechas.js';
 import { sumarDias } from '../../../nucleo/festivos.js';
-import { USER_AGENT } from '../../../nucleo/http.js';
 import { fail, ok, type AppError, type Result } from '../../../nucleo/result.js';
-import { leerConTope, pedirPermitida, retryAfterMs } from '../placsp/descarga.js';
+import { textoDeFuente, type RespuestaFuente } from '../descargaFuente.js';
 import { aplicarPagina, type ResultadoSync } from '../sincronizar.js';
 import { guardarSyncEstado, syncEstado, type Db } from '../store.js';
 import { leerAnuncio, leerSumario, type Anuncio } from './anuncio.js';
@@ -12,11 +11,7 @@ import { leerAnuncio, leerSumario, type Anuncio } from './anuncio.js';
 // Complementa a la PLACSP: solo están obligados a anunciar en el BOE el Estado y sus entidades. Su valor es que sigue
 // publicando aunque la PLACSP se pare. Cada anuncio se apunta en `anuncios_boe` antes de leerlo, así que un corte a
 // medias se reanuda, y lo que no se sabe leer queda para una persona en vez de perderse.
-type ErrorBoe = AppError & { reintentarDespuesMs?: number };
-export type DescargarBoe = (
-  url: string,
-  accept: string,
-) => Promise<{ data: string; error: null } | { data: null; error: ErrorBoe }>;
+export type DescargarBoe = (url: string, accept: string) => Promise<RespuestaFuente<string>>;
 type Opciones = {
   /** Leer y contar lo que traería, sin guardar ninguna licitación. */
   comparar: boolean;
@@ -31,8 +26,6 @@ const PERMITIDAS = [
   /^https:\/\/www\.boe\.es\/diario_boe\/xml\.php\?id=BOE-B-\d{4}-\d{1,6}$/,
 ];
 const permitida = (url: string) => PERMITIDAS.some((p) => p.test(url));
-const MAX_BYTES = 16 * 1024 * 1024;
-const TIMEOUT_MS = 60_000;
 // Más que el plazo mínimo de un abierto sujeto a regulación armonizada: la primera carga trae lo que sigue en plazo.
 const DIAS_PRIMERA_CARGA = 45;
 // Los últimos días se repasan siempre: puede haber un boletín extraordinario.
@@ -42,22 +35,7 @@ const MAX_INTENTOS = 5;
 const MAX_FALLOS_SEGUIDOS = 2;
 const PAUSA_MS = 300;
 
-const descargarBoe: DescargarBoe = async (url, accept) => {
-  const r = await pedirPermitida(
-    url,
-    { headers: { 'User-Agent': USER_AGENT, Accept: accept }, signal: AbortSignal.timeout(TIMEOUT_MS) },
-    permitida,
-  );
-  if (r.error) return r;
-  if (r.data.status !== 200) {
-    await r.data.body?.cancel();
-    const reintentarDespuesMs = retryAfterMs(r.data);
-    const error = { code: `boe_http_${r.data.status}`, message: 'El BOE no ha devuelto el documento.' };
-    return { data: null, error: reintentarDespuesMs === undefined ? error : { ...error, reintentarDespuesMs } };
-  }
-  const cuerpo = await leerConTope(r.data, MAX_BYTES);
-  return cuerpo.error ? cuerpo : ok(cuerpo.data.toString('utf8'));
-};
+const descargarBoe: DescargarBoe = (url, accept) => textoDeFuente(url, { fuente: 'boe', accept, permitida });
 
 function comoJson(texto: string): Result<unknown> {
   try {
