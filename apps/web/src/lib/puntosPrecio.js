@@ -81,6 +81,7 @@ export function comparado(oferta, oe) {
 
 const textoValor = (n, unidad) => (unidad === '%' ? textoPorcentaje(n) : eurosPorUnidad(n, unidad));
 const DEPENDE = new Set(['proporcional', 'baja_relativa', 'logaritmica']);
+const MIRA_LA_BAJA = new Set(['baja_relativa', 'tope_de_baja']);
 
 function porBajas(p, c, sugerido) {
   if (!sugerido?.bajas || !c.maximo || c.unidad === '%') return [];
@@ -152,7 +153,7 @@ export function textoFormula(p) {
 }
 
 /** Por qué no hay puntos, o null si los hay. oe: con la parte que faltaba en el desglose, si ya la dijo una persona. */
-export function motivoSinPuntos(vigente, oe) {
+export function motivoSinPuntos(vigente, oe, oferta = null) {
   if (!vigente) return null;
   if (descuadreDe(oe)) return 'Los puntos saldrán cuando el desglose sume el presupuesto.';
   const { motivo, propuesta } = vigente;
@@ -162,6 +163,8 @@ export function motivoSinPuntos(vigente, oe) {
     return 'La fórmula de este pliego no es de las que se saben calcular: los puntos se calculan a mano.';
   if (motivo === 'no_coincide')
     return `Hermes leyó «${FORMAS[propuesta.forma]}» con ${HASTA_DOS.format(propuesta.puntos)} puntos y no casa con el texto del pliego: elige la buena para ver los puntos.`;
+  if (MIRA_LA_BAJA.has(vigente.puntuacion?.forma) && comparado(oferta, oe)?.maximo === null)
+    return 'El guion no dice el máximo de este precio: sin él no se sabe la baja ni los puntos.';
   return null;
 }
 

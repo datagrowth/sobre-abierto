@@ -134,6 +134,10 @@ test('should_say_why_there_are_no_points', () => {
   assert.match(motivoSinPuntos({ puntuacion: de('proporcional', 40), motivo: null }, incompleta), /desglose sume/);
   assert.equal(motivoSinPuntos({ puntuacion: de('proporcional', 40), motivo: null }, oe()), null);
   assert.equal(motivoSinPuntos(null, oe()), null);
+  const sinMaximo = oe({ presupuesto_base: null });
+  const conTope = { puntuacion: de('tope_de_baja', 65, 0.1), motivo: null };
+  assert.match(motivoSinPuntos(conTope, sinMaximo, importe(90)), /no dice el máximo/);
+  assert.equal(motivoSinPuntos({ ...conTope, puntuacion: de('proporcional', 40) }, sinMaximo, importe(90)), null);
   assert.equal(textoFormula(de('tope_de_baja', 65, 0.125)), 'Fórmula: según tu baja, hasta un tope del 12,5 %.');
 });
 

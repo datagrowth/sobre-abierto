@@ -144,7 +144,7 @@ export default function PuntosPrecio({ id, lote, oe, oferta, vigente, sugerido, 
   const guardado = useGuardarOfertas({ id, decisiones, onGuardado, alGuardar });
   if (!vigente || !oe) return null;
   const testid = `${precioLote(lote)}-puntos`;
-  const motivo = motivoSinPuntos(vigente, oe);
+  const motivo = motivoSinPuntos(vigente, oe, oferta);
   const r = motivo ? null : puntosDelPrecio({ puntuacion: vigente.puntuacion, oferta, oe, sugerido });
   return (
     <div
