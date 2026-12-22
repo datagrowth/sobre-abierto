@@ -76,13 +76,18 @@ const parser = new XMLParser({
 });
 
 const TITULO = /^Anuncio de licitación de: (.+?)[ .]*\. Objeto: (.+)\. Expediente: (.+?)\.?$/;
+// El anuncio acaba con el lugar, la fecha y quien firma: «Madrid, 9 de diciembre de 2026.- …». Solo se lee la fecha.
+const FIRMA = /, (\d{1,2}) de (\p{L}+) de (\d{4}) ?\.? ?-/gu;
 const PLAZO =
   /Plazo para la recepción de ofertas o solicitudes de participación: Hasta las (\d{1,2}):(\d{2}) horas del (\d{1,2}) de (\p{L}+) de (\d{4})/u;
 // El enlace puede venir partido por espacios: se busca en el texto sin ellos.
 const FICHA =
-  /https:\/\/contrataciondelestado\.es\/wps\/poc\?uri=deeplink:detalle_licitacion&idEvl=(?:[A-Za-z0-9+/]|%2B|%2F){22}(?:=|%3D){2}/gi;
+  /https:\/\/(?:contrataciondelestado\.es|contrataciondelsectorpublico\.gob\.es)\/wps\/poc\?(?:uri=deeplink:detalle_licitacion&)?idEvl=(?:[A-Za-z0-9+/]|%2B|%2F){22}(?:=|%3D){2}(?:&uri=deeplink:detalle_licitacion)?/gi;
 const DURACION = /Duración del contrato[^:]*: (\d{1,3}) (días?|mes(?:es)?|años?)\b/;
-const LUGAR = /Lugar (?:principal|del emplazamiento)[^:]*:.*?\b(ES[A-Z0-9]{0,3})\b/;
+// Lo que hay en un apartado, con sus subapartados («6.1) …»), hasta el siguiente («7. …»).
+const apartado = (texto: string, titulo: string) =>
+  new RegExp(`${titulo}[^:]*:(.*?)(?= \\d{1,2}\\. \\p{Lu}|$)`, 'u').exec(texto)?.[1] ?? '';
+const NUTS = /\b(ES(?:\d[A-Z0-9]{0,2}|Z{1,3})?)\b/;
 const MESES = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
 const UNIDADES: Record<string, string> = { d: 'DAY', m: 'MON', a: 'ANN' };
 // Los códigos del BOE que son los mismos que los de la PLACSP.
@@ -96,12 +101,32 @@ const plano = (xml: string) =>
     .trim();
 const dato = (texto: string, de: RegExp) => de.exec(texto)?.[1]?.trim() ?? null;
 
+const diaIso = (dia: string, mes: string, anio: string) =>
+  `${anio}-${String(MESES.indexOf(mes.toLowerCase()) + 1).padStart(2, '0')}-${dia.padStart(2, '0')}`;
+
+/**
+ * Cuándo se escribió el anuncio, que es la fecha de su versión: sale en el boletín hasta cuatro semanas después, y lo que
+ * la PLACSP haya cambiado entretanto es más nuevo. Sin una firma que valga, el día del boletín.
+ */
+function escritoEn(texto: string, publicado: string): string {
+  const m = [...texto.matchAll(FIRMA)].at(-1);
+  const fecha = m ? diaIso(m[1]!, m[2]!, m[3]!) : '';
+  return z.iso.date().safeParse(fecha).success && fecha <= publicado ? fecha : publicado;
+}
+
+/** Los CPV del anuncio. En el formato corto van dentro de la descripción: «(CPV: 72310000)». */
+function codigosCpv(texto: string): string[] {
+  const propios = [...apartado(texto, 'Códigos? CPV').matchAll(/\b\d{8}\b/g)].map((m) => m[0]);
+  const cortos = [...texto.matchAll(/CPV: (\d{8})\b/g)].map((m) => m[1]!);
+  return [...new Set([...propios, ...cortos])];
+}
+
 /** El plazo en hora peninsular, como lo guarda la PLACSP. null si no es una fecha posterior al anuncio. */
 function plazo(texto: string, publicado: string): string | null {
   const m = PLAZO.exec(texto);
   if (!m) return null;
   const [, hora, minutos, dia, mes, anio] = m as unknown as [string, string, string, string, string, string];
-  const fecha = `${anio}-${String(MESES.indexOf(mes.toLowerCase()) + 1).padStart(2, '0')}-${dia.padStart(2, '0')}`;
+  const fecha = diaIso(dia, mes, anio);
   const limite = `${fecha}T${hora.padStart(2, '0')}:${minutos}:00`;
   const valida = z.iso.date().safeParse(fecha).success && z.iso.time().safeParse(limite.slice(11)).success;
   return valida && fecha > publicado ? limite : null;
@@ -135,7 +160,7 @@ export function leerAnuncio(xml: string): Result<Anuncio> {
   const { metadatos, analisis } = r.data.documento;
   const texto = plano(r.data.documento.texto);
   const publicado = metadatos.fecha_publicacion.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
-  const actualizada_en = isoConZonaEspana(`${publicado}T00:00:00`);
+  const actualizada_en = isoConZonaEspana(`${escritoEn(texto, publicado)}T00:00:00`);
   if (!actualizada_en) return fail('anuncio_invalido', 'La fecha del anuncio no es válida.');
 
   const titulo = plano(metadatos.titulo);
@@ -177,9 +202,8 @@ export function leerAnuncio(xml: string): Result<Anuncio> {
     presupuesto_sin_iva: null,
     presupuesto_con_iva: null,
     valor_estimado: importe(texto),
-    // En el formato corto el CPV va dentro de la descripción: «(CPV: 72310000)».
-    cpvs: [...new Set([...texto.matchAll(/\b(\d{8}) \(|CPV: (\d{8})\b/g)].map((m) => m[1] ?? m[2]))],
-    nuts: dato(texto, LUGAR),
+    cpvs: codigosCpv(texto),
+    nuts: dato(apartado(texto, 'Lugar (?:principal|del emplazamiento)'), NUTS),
     lugar: null,
     duracion: duracion ? { valor: Number(duracion[1]), unidad: UNIDADES[duracion[2]![0]!] } : null,
     periodo: null,

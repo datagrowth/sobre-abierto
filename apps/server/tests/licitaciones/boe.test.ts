@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { on } from 'node:events';
+import { on, once } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
@@ -133,7 +133,7 @@ test('should_read_a_tender_notice_without_contacts_or_names', () => {
   assert.equal(l.presupuesto_sin_iva, null, 'el valor estimado no es el presupuesto');
   assert.deepEqual(l.duracion, { valor: 36, unidad: 'MON' });
   assert.deepEqual([l.publicada_en, l.fecha_limite], ['2026-12-14', '2027-01-15T14:00:00']);
-  assert.equal(l.actualizada_en, '2026-12-14T00:00:00+01:00');
+  assert.equal(l.actualizada_en, '2026-12-09T00:00:00+01:00');
   assert.doesNotMatch(JSON.stringify(a), /Persona A|contacto@|000000000/);
 });
 
@@ -155,6 +155,39 @@ test('should_ask_for_review_when_the_notice_does_not_identify_the_tender', () =>
   assert.match(dos.motivo!, /ficha/);
   const correccion = leido(anuncio({ titulo: 'Anuncio de corrección de errores de: X. Objeto: Y. Expediente: Z.' }));
   assert.match(correccion.motivo!, /otro anuncio/);
+});
+
+test('should_date_the_notice_when_it_was_signed_not_when_it_was_published', () => {
+  // Entre la firma y el boletín pasan días: lo que la PLACSP diga entretanto es más nuevo.
+  const l = leido(anuncio()).licitacion!;
+  assert.deepEqual([l.actualizada_en, l.publicada_en], ['2026-12-09T00:00:00+01:00', '2026-12-14']);
+  const sinFirma = leido(anuncio().replace(/<p class="parrafo_2">.*?<\/p>/, '')).licitacion!;
+  assert.equal(sinFirma.actualizada_en, '2026-12-14T00:00:00+01:00');
+  const futura = leido(anuncio().replace('9 de diciembre de 2026', '9 de diciembre de 2027')).licitacion!;
+  assert.equal(futura.actualizada_en, '2026-12-14T00:00:00+01:00');
+});
+
+test('should_read_the_file_link_in_the_new_domain_and_with_its_parts_swapped', () => {
+  const clave = leido(anuncio()).clave;
+  for (const enlace of [
+    `https://contrataciondelsectorpublico.gob.es/wps/poc?uri=deeplink:detalle_licitacion&amp;idEvl=${EVL}`,
+    `https://contrataciondelestado.es/wps/poc?idEvl=${EVL}&amp;uri=deeplink:detalle_licitacion`,
+  ])
+    assert.equal(leido(anuncio({ enlace })).clave, clave, enlace);
+});
+
+test('should_only_take_codes_and_places_from_their_own_section', () => {
+  const xml = anuncio()
+    .replace('ES300.', 'En ESTE edificio.')
+    .replace('<dt>10. Duración', '<dt>9. Otros:</dt><dd>Referencia 20260012 (lote 1).</dd><dt>10. Duración');
+  const l = leido(xml).licitacion!;
+  assert.deepEqual([l.cpvs, l.nuts], [['72310000', '72000000'], null]);
+  // Con lotes, cada apartado lleva subapartados.
+  const conLotes = anuncio()
+    .replace('72310000 (Servicios de datos)', '5.1) Código CPV principal: 72310000 (Servicios de datos)')
+    .replace('ES300.', '6.1) Código NUTS principal: ES30. 6.2) Código NUTS Lote 1: ES300.');
+  const m = leido(conLotes).licitacion!;
+  assert.deepEqual([m.cpvs, m.nuts], [['72310000', '72000000'], 'ES30']);
 });
 
 test('should_ask_for_review_when_the_deadline_is_missing_or_impossible', () => {
@@ -260,13 +293,69 @@ test('should_not_confirm_a_day_that_could_not_be_read_and_resume_it', async (t) 
   const r = await correr(db, s);
   assert.match(r.error!, /503/);
   assert.equal(syncEstado(db, 'boe').hasta, '2026-12-12T00:00:00+01:00');
-  assert.equal(
-    s.pedidas.some((u) => u.includes('xml.php')),
-    false,
-    'con el BOE caído no insiste',
-  );
   assert.equal((await correr(db, servidor(boe))).error, null);
   assert.equal(estados(db)['BOE-B-2026-90001'], 'guardado');
+});
+
+test('should_keep_reading_other_days_and_notices_when_a_summary_is_unreadable', async (t) => {
+  const db = base(t);
+  const boe = conUno();
+  boe.dias['20261211'] = sumario('20261211', { item: { identificador: 'RARO-1', titulo: 'X' } });
+  const s = servidor(boe);
+  const r = await correr(db, s);
+  assert.match(r.error ?? '', /sumario_invalido/, 'el hueco se ve');
+  assert.deepEqual(r.cambiadas, ['b-2026-90001']);
+  assert.equal(syncEstado(db, 'boe').hasta, '2026-12-11T00:00:00+01:00');
+});
+
+test('should_stop_asking_when_the_gazette_is_down', async (t) => {
+  const db = base(t);
+  const boe: Boe = { dias: {}, anuncios: {} };
+  for (let d = 1; d <= 14; d += 1) boe.dias[`202612${String(d).padStart(2, '0')}`] = 503;
+  const s = servidor(boe);
+  await correr(db, s);
+  assert.equal(s.pedidas.filter((u) => u.includes('/202612')).length, 2, 'dos fallos seguidos bastan');
+  assert.equal(syncEstado(db, 'boe').hasta, '2026-12-01T00:00:00+01:00');
+});
+
+test('should_ask_again_for_a_notice_that_came_back_as_something_else', async (t) => {
+  const db = base(t);
+  const boe = conUno();
+  boe.anuncios['BOE-B-2026-90001'] = '<html><body>Página en mantenimiento</body></html>';
+  const r = await correr(db, servidor(boe));
+  assert.match(r.error ?? '', /anuncio_invalido/);
+  assert.deepEqual(estados(db), { 'BOE-B-2026-90001': 'pendiente' });
+  assert.equal(syncEstado(db, 'boe').hasta, '2026-12-14T00:00:00+01:00', 'el día no se da por leído');
+  assert.deepEqual((await correr(db, servidor(conUno()))).cambiadas, ['b-2026-90001']);
+});
+
+test('should_wait_for_another_writer_instead_of_failing', async (t) => {
+  const db = base(t);
+  const ruta = db.name;
+  const otro = new Worker(
+    `const { workerData, parentPort } = require('node:worker_threads');
+    const db = new (require('better-sqlite3'))(workerData.ruta);
+    parentPort.once('message', () => {
+      db.exec("BEGIN IMMEDIATE; UPDATE anuncios_boe SET titulo = titulo || '.'");
+      parentPort.postMessage('escribiendo');
+      setTimeout(() => { db.exec('COMMIT'); db.close(); }, 400);
+    });
+    parentPort.postMessage('listo');`,
+    { eval: true, workerData: { ruta } },
+  );
+  t.after(() => otro.terminate());
+  await once(otro, 'message');
+  const { descargar } = servidor(conUno());
+  // El servidor empieza a escribir justo cuando toca guardar el anuncio.
+  const aLaVez: DescargarBoe = async (url, accept) => {
+    if (url.includes('xml.php')) {
+      otro.postMessage('escribe');
+      await once(otro, 'message');
+    }
+    return descargar(url, accept);
+  };
+  const r = await sincronizarBoe(db, { comparar: false, descargar: aLaVez, ahora: () => LUNES, pausaMs: 0 });
+  assert.deepEqual([r.error, r.cambiadas], [null, ['b-2026-90001']]);
 });
 
 test('should_not_let_one_broken_notice_stop_the_rest_nor_lose_it', async (t) => {
@@ -281,11 +370,15 @@ test('should_not_let_one_broken_notice_stop_the_rest_nor_lose_it', async (t) => 
   assert.deepEqual(estados(db), {
     'BOE-B-2026-90000': 'pendiente',
     'BOE-B-2026-90001': 'guardado',
-    'BOE-B-2026-90002': 'revisar',
+    'BOE-B-2026-90002': 'pendiente',
   });
   assert.equal(syncEstado(db, 'boe').hasta, '2026-12-14T00:00:00+01:00', 'ese día sigue sin confirmar');
   for (let i = 0; i < 4; i += 1) await correr(db, s);
-  assert.equal(estados(db)['BOE-B-2026-90000'], 'revisar', 'tras varios intentos lo mira una persona');
+  assert.deepEqual(
+    [estados(db)['BOE-B-2026-90000'], estados(db)['BOE-B-2026-90002']],
+    ['revisar', 'revisar'],
+    'tras varios intentos los mira una persona',
+  );
   assert.equal(syncEstado(db, 'boe').ultimo_error, null);
 });
 
