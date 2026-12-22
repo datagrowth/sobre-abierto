@@ -9,6 +9,7 @@ import { detallesSinLeer, type DescargarDetalle } from '../../src/dominios/licit
 import { sincronizarCataluna, type DescargarCataluna } from '../../src/dominios/licitaciones/cataluna/sincronizar.js';
 import { encolarPliegosNuevos } from '../../src/dominios/licitaciones/pliegos.js';
 import { abrirLicitaciones, obtenerLicitacion, type Db } from '../../src/dominios/licitaciones/store.js';
+import { parsearClasificacion } from '../../src/dominios/licitaciones/evaluador.js';
 import { valoracionDe } from '../../src/dominios/licitaciones/valoracion.js';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -123,6 +124,62 @@ test('should_not_guess_the_kind_of_an_unknown_criterion', () => {
   assert.deepEqual([a!.tipo, b!.tipo, b!.descripcion, b!.peso], [null, 'OBJ', 'Preu', 60]);
   assert.equal(leerDetalle('<html>').error?.code, 'detalle_invalido');
   assert.equal(leerDetalle('{}').error?.code, 'detalle_invalido');
+});
+
+test('should_read_the_business_classification_with_the_code_of_the_placsp', () => {
+  const clasificacion = (grup: string, subgrup: string, categoria: string) => ({
+    grupClassificacioEmpresarial: { id: 1, ca: grup },
+    subgrupClassificacioEmpresarial: { id: 2, ca: subgrup },
+    categoriaClassificacioEmpresarial: { id: 3, ca: categoria },
+  });
+  const classificacionsEmpresarials = [
+    clasificacion(
+      'Grup L) Serveis',
+      'Subgrup 5. Congressos.',
+      'Categoria 2, quan la quantia sigui inferior a 300.000 €.',
+    ),
+    clasificacion('Una altra forma', 'Subgrup 5. Congressos.', 'Categoria 2.'),
+  ];
+  const d = leer({ lotes: [lote({ classificacionsEmpresarials, solvenciesEconomiques: [] })] });
+  assert.deepEqual(
+    d.requisitos.map((r) => [r.clase, r.codigo, r.descripcion.split(' · ')[0], r.lote]),
+    [
+      ['clasificacion', 'L5-2', 'Grup L) Serveis', null],
+      ['clasificacion', null, 'Una altra forma', null],
+    ],
+    'lo que no se sabe leer se enseña sin código',
+  );
+  assert.deepEqual(parsearClasificacion(d.requisitos[0]!.codigo), { grupo: 'L', subgrupo: 5, categoria: 2 });
+});
+
+test('should_leave_out_a_criterion_that_gives_no_points', () => {
+  const vacio = { criteri: { id: 1008429, ca: 'Judici de valor' }, ponderacio: 0, desglossament: [] };
+  const sinPuntos = { criteri: { id: 1008428, ca: 'Fórmules' }, ponderacio: null };
+  const d = leer({ lotes: [lote({ criterisAdjudicacio: [PRECIO, vacio, sinPuntos] })] });
+  assert.deepEqual(
+    d.criterios.map((c) => [c.tipo, c.peso]),
+    [
+      ['OBJ', 60],
+      ['OBJ', null],
+    ],
+    'el que no dice los puntos se queda: puede contar',
+  );
+});
+
+test('should_read_guarantees_given_as_an_amount', () => {
+  const sinDefinitiva = { garantiaDefinitiva: false, percentatgeGarantiaDefinitiva: null };
+  const enEuros = (importGarantiaDefinitiva: number) => ({
+    garantiaDefinitiva: true,
+    percentatgeGarantiaDefinitiva: null,
+    importGarantiaDefinitiva,
+  });
+  const de = (...lotes: Record<string, unknown>[]) => leer({ lotes: lotes.map((l) => lote(l)) }).garantias;
+  assert.deepEqual(de({ ...sinDefinitiva, garantiaProvisional: true, importGarantiaProvisional: 7774.41 }), [
+    { tipo: '1', porcentaje: null, importe: 7774.41 },
+  ]);
+  assert.deepEqual(de(enEuros(600), enEuros(600)), [{ tipo: '2', porcentaje: null, importe: 600 }]);
+  assert.deepEqual(de(enEuros(5000), enEuros(5650)), [], 'no se puede decir de qué lote es cada una');
+  assert.deepEqual(de(enEuros(5)), [], 'un 5 % escrito en la casilla del importe no son 5 €');
 });
 
 function abrir(t: TestContext): Db {
@@ -268,7 +325,12 @@ test('should_tell_from_the_detail_whether_only_the_price_counts', async (t) => {
   seguir(db, 1);
   seguir(db, 2);
   const solo = publicacion({
-    lotes: [lote({ criterisAdjudicacio: [criterio(1008427, [['Oferta económica', 100]])] })],
+    lotes: [
+      lote({
+        // Así publica muchas: con el apartado de juicio de valor, pero a cero.
+        criterisAdjudicacio: [criterio(1008427, [['Oferta económica', 100]]), criterio(1008429, [])],
+      }),
+    ],
   });
   await vuelta(db, [fila(1), fila(2)], {
     detalle: async (cual) => ({ data: cual === '101' ? solo : publicacion(), error: null }),

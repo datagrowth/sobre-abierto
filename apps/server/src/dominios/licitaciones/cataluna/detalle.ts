@@ -30,13 +30,22 @@ const Solvencia = z.object({
   mitjaAcreditacio: Tipo,
   descripcioMitjaAcreditacio: Frase,
 });
+const Clasificacion = z.object({
+  grupClassificacioEmpresarial: Tipo,
+  subgrupClassificacioEmpresarial: Tipo,
+  categoriaClassificacioEmpresarial: Tipo,
+});
 const Lote = z.object({
   numeroLot: z.union([z.string(), z.number()]).nullish(),
   criterisAdjudicacio: z.array(Criterio).nullish(),
   solvenciesEconomiques: z.array(Solvencia).nullish(),
   solvenciesTecniques: z.array(Solvencia).nullish(),
+  classificacionsEmpresarials: z.array(Clasificacion).nullish(),
   garantiaDefinitiva: z.boolean().nullish(),
   percentatgeGarantiaDefinitiva: Puntos,
+  importGarantiaDefinitiva: Puntos,
+  garantiaProvisional: z.boolean().nullish(),
+  importGarantiaProvisional: Puntos,
 });
 type Lote = z.infer<typeof Lote>;
 const Publicacion = z.object({
@@ -102,6 +111,9 @@ function criterios(l: Lote): Omit<LicitacionData['criterios'][number], 'lote'>[]
     const clase = CLASES[c.criteri?.id ?? 0] ?? { tipo: null, subtipo: null };
     const grupo = frase(c.criteri) ?? '(sin descripción)';
     const partes = c.desglossament ?? [];
+    // La plataforma publica los tres apartados aunque uno no se use. Con un juicio de valor a cero parecería que hay
+    // que presentar una memoria.
+    if (!partes.length && c.ponderacio === 0) return [];
     if (!partes.length) return [{ ...clase, descripcion: grupo, peso: c.ponderacio ?? null, nota: null }];
     return partes.map((p) => ({
       ...clase,
@@ -110,6 +122,24 @@ function criterios(l: Lote): Omit<LicitacionData['criterios'][number], 'lote'>[]
       nota: null,
     }));
   });
+}
+
+// «Grup L) …», «Subgrup 5. …», «Categoria 2, …» → «L5-2», como lo escribe la PLACSP.
+function clasificacion(c: z.infer<typeof Clasificacion>) {
+  const partes = [
+    c.grupClassificacioEmpresarial,
+    c.subgrupClassificacioEmpresarial,
+    c.categoriaClassificacioEmpresarial,
+  ].map(frase);
+  const [grupo, subgrupo, categoria] = [/^Grup ([A-Z])\)/, /^Subgrup (\d)\b/, /^Categoria ([1-6A-F])\b/].map(
+    (forma, i) => forma.exec(partes[i] ?? '')?.[1],
+  );
+  return {
+    clase: 'clasificacion' as const,
+    codigo: grupo && subgrupo && categoria ? `${grupo}${subgrupo}-${categoria}` : null,
+    descripcion: partes.filter((x) => x !== null).join(' · ') || 'Clasificación',
+    umbral: null,
+  };
 }
 
 function requisitos(l: Lote): Omit<LicitacionData['requisitos'][number], 'lote'>[] {
@@ -122,7 +152,11 @@ function requisitos(l: Lote): Omit<LicitacionData['requisitos'][number], 'lote'>
       ].filter((x) => x !== null);
       return { clase, codigo: null, descripcion: partes.join(' · ') || '(sin descripción)', umbral: null };
     });
-  return [...de('financiera', l.solvenciesEconomiques), ...de('tecnica', l.solvenciesTecniques)];
+  return [
+    ...(l.classificacionsEmpresarials ?? []).map(clasificacion),
+    ...de('financiera', l.solvenciesEconomiques),
+    ...de('tecnica', l.solvenciesTecniques),
+  ];
 }
 
 /** Lo que cada lote pide. Si es lo mismo en todos, vale para el contrato y va una sola vez. */
@@ -134,11 +168,29 @@ function porLote<T extends object>(lotes: Lote[], de: (l: Lote) => T[]): (T & { 
   );
 }
 
+// Algunos órganos escriben el 5 % en la casilla de los euros: por debajo de esto no es un importe.
+const IMPORTE_MINIMO = 100;
+
 function garantias(lotes: Lote[]): LicitacionData['garantias'] {
-  const definitivas = lotes.flatMap((l) => (l.garantiaDefinitiva ? [l.percentatgeGarantiaDefinitiva || null] : []));
-  return [...new Set(definitivas)]
-    .filter((p) => p !== null)
-    .map((porcentaje) => ({ tipo: '2', porcentaje, importe: null }));
+  const porcentajes = lotes.flatMap((l) => (l.garantiaDefinitiva && l.percentatgeGarantiaDefinitiva) || []);
+  // Aquí una garantía no dice de qué lote es: un importe solo se cuenta si es el mismo en todos.
+  const importe = (de: (l: Lote) => number | null | undefined | false) => {
+    const [primero, ...otros] = new Set(lotes.map(de));
+    return primero && primero > IMPORTE_MINIMO && !otros.length ? [primero] : [];
+  };
+  return [
+    ...importe((l) => l.garantiaProvisional && l.importGarantiaProvisional).map((importe) => ({
+      tipo: '1',
+      porcentaje: null,
+      importe,
+    })),
+    ...[...new Set(porcentajes)].map((porcentaje) => ({ tipo: '2', porcentaje, importe: null })),
+    ...importe((l) => l.garantiaDefinitiva && l.importGarantiaDefinitiva).map((importe) => ({
+      tipo: '2',
+      porcentaje: null,
+      importe,
+    })),
+  ];
 }
 
 /** El JSON de una publicación, tal como se descarga. */
