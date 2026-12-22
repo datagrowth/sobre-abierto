@@ -1,7 +1,7 @@
 // Una plataforma autonómica leída directamente, frente a lo que ha entregado la PLACSP: qué falta y cuánto antes llega.
 import { useEffect, useState } from 'react';
 import { licitacionesApi } from '../../lib/licitacionesApi';
-import { FUENTES_DIRECTAS } from '../../lib/fuentesFormato';
+import { FUENTES_DIRECTAS, textoDetalles } from '../../lib/fuentesFormato';
 import { fechaConHora, fechaCorta, plural } from '../../lib/formato';
 import { KPI } from '../Biblioteca/bibliotecaUi';
 import { Aviso, Esqueleto, Tabla, Tarjeta } from '../ui';
@@ -40,6 +40,7 @@ function EnPlazo({ total, items }) {
 }
 
 function Contenido({ d }) {
+  const detalles = textoDetalles(d.detalles);
   return (
     <div className="grid gap-4">
       {d.modo === 'comparar' && (
@@ -65,6 +66,7 @@ function Contenido({ d }) {
           />
         )}
       </div>
+      {detalles && <p className="m-0 text-cuerpo text-tinta-2">{detalles}</p>}
       <EnPlazo {...d.en_plazo} />
     </div>
   );

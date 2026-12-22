@@ -1,6 +1,6 @@
 // De dónde salen las licitaciones, en palabras y sin React: el nombre de cada fuente y la procedencia de una licitación.
 
-import { fechaCorta } from './formato.js';
+import { fechaCorta, plural } from './formato.js';
 
 /** Los dos feeds de la PLACSP: solo ellos tienen histórico e intervalos que recuperar. */
 export const FUENTES_PLACSP = {
@@ -16,6 +16,18 @@ export const NOMBRE_FUENTE = { ...FUENTES_PLACSP, ...FUENTES_DIRECTAS, boe: 'Bol
 
 /** El estado de cada fuente: con la ingesta en marcha lo da ella; parada, lo guardado. */
 export const fuentesDelEstado = (estado) => estado?.ingesta?.estado?.fuentes ?? estado?.ingesta?.fuentes ?? {};
+
+/** A cuántas oportunidades les faltan aún los pliegos y los criterios, que se leen aparte. Null si a ninguna. */
+export function textoDetalles(detalles) {
+  const { pendientes = 0, fallidos = 0 } = detalles ?? {};
+  const frases = [
+    pendientes > 0 &&
+      `${plural(pendientes, 'oportunidad espera', 'oportunidades esperan')} sus pliegos y criterios. Se leen de noche, el horario que admite la plataforma.`,
+    fallidos > 0 &&
+      `No se han podido leer los de ${plural(fallidos, 'oportunidad', 'oportunidades')}: míralos en su ficha de la plataforma.`,
+  ];
+  return frases.filter(Boolean).join(' ') || null;
+}
 
 /** Lo que dice la ficha de su procedencia: [{ texto, enlaces: [{ texto, url }] }]. Vacío si la publica la PLACSP y nadie más. */
 export function lineasProcedencia(f) {

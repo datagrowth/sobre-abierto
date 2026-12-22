@@ -56,6 +56,7 @@ const Fila = z.object({
   import_adjudicacio_sense: Texto,
   import_adjudicacio_amb_iva: Texto,
   tipus_empresa: Texto,
+  url_json_licitacio: z.object({ url: z.string() }).optional(),
 });
 export type Fila = z.infer<typeof Fila>;
 

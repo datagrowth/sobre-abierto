@@ -99,7 +99,10 @@ export function versionConocida(db: Db, l: Identidad): string | null {
 }
 
 /** Lo último que dijo una fuente de una licitación, tal como se guardó, o null. No lo hay si solo la trae la PLACSP. */
-export function ultimaVersion(db: Db, { fuente, atom_id }: Identidad): LicitacionData | null {
+export function ultimaVersion(
+  db: Db,
+  { fuente, atom_id }: Pick<Identidad, 'fuente' | 'atom_id'>,
+): LicitacionData | null {
   const datos = db
     .prepare('SELECT datos FROM licitacion_fuentes WHERE fuente = ? AND id_externo = ?')
     .pluck()
@@ -193,7 +196,7 @@ export function guardarDeFuente(
     const { mapper } = JSON.parse(fila.datos) as { mapper?: number };
     apuntar(db, id, desdeFila(fila), mapper ?? 0, fila.vista_en);
   }
-  apuntar(db, id, l, sinPliegos(l.fuente) ? null : VERSION_MAPPER);
+  apuntar(db, id, l, sinPliegos(l.fuente) && !l.documentos.length ? null : VERSION_MAPPER);
   guardarClave(db, id, l.url);
   return { id, guardado: recomponer(db, id, l, origen) };
 }

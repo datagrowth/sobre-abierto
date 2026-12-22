@@ -5,9 +5,12 @@ import { ok } from '../../../nucleo/result.js';
 import { apuntarComparadas, hayComparadas, olvidarComparadas } from '../comparadas.js';
 import { descargarDeFuente, type RespuestaFuente } from '../descargaFuente.js';
 import { ultimaVersion } from '../observaciones.js';
+import { ESTADOS_ABIERTOS } from '../placsp/codigos.js';
 import type { LicitacionData } from '../placsp/mapper.js';
 import { aplicarPagina, type ResultadoSync } from '../sincronizar.js';
 import { guardarSyncEstado, syncEstado, type Db } from '../store.js';
+import { conDetalle } from './detalle.js';
+import { apuntarEnlaces, detalleGuardado, enlaceDetalle, leerDetalles, type DescargarDetalle } from './detalles.js';
 import { agrupar, CAMPOS, FECHAS_PUBLICACION, leerExpediente, puedenFaltarFilas, type Fila } from './filas.js';
 
 // Cada carga se pregunta por lo publicado desde la anterior y por todo lo que sigue en plazo: ampliar un plazo no
@@ -20,6 +23,7 @@ type Opciones = {
   /** Apuntar lo que traería, sin guardar ninguna licitación. */
   comparar: boolean;
   descargar?: DescargarCataluna;
+  descargarDetalle?: DescargarDetalle;
   ahora?: () => number;
   pausaMs?: number;
 };
@@ -160,12 +164,22 @@ async function leerCarga(
       if (l.error) out.errores += 1;
       return l.data ? [l.data] : [];
     });
+    // De lo que ya no está en plazo se queda lo último que se leyó.
+    const enlaceDe = (l: LicitacionData) =>
+      ESTADOS_ABIERTOS.has(l.estado)
+        ? enlaceDetalle(l.atom_id, expedientes.get(l.atom_id)![0]!.url_json_licitacio?.url)
+        : null;
     for (let i = 0; i < altas.length; i += POR_TRANSACCION) {
       const tanda = altas.slice(i, i + POR_TRANSACCION);
       // La reserva de escritura va desde el principio: el servidor puede estar escribiendo a la vez.
       const guardar = db.transaction(() => {
         if (comparar) return (apuntarComparadas(db, tanda), []);
-        const nuevas = tanda.map((l) => versionNueva(db, l, carga.en)).filter((l) => l !== null);
+        apuntarEnlaces(
+          db,
+          tanda.map(enlaceDe).filter((x) => x !== null),
+        );
+        const enteras = tanda.map((l) => conDetalle(l, detalleGuardado(db, l.atom_id)));
+        const nuevas = enteras.map((l) => versionNueva(db, l, carga.en)).filter((l) => l !== null);
         return aplicarPagina(db, { altas: nuevas, bajas: [] });
       });
       out.cambiadas.push(...guardar.immediate());
@@ -226,5 +240,9 @@ export async function sincronizarCataluna(db: Db, o: Opciones): Promise<Resultad
     });
     if (porGuardar) olvidarComparadas(db, 'cataluna');
   }).immediate();
+  if (!o.comparar) {
+    const { descargarDetalle: descargar, pausaMs } = o;
+    out.cambiadas.push(...(await leerDetalles(db, { descargar, ahora: o.ahora ?? Date.now, pausaMs })));
+  }
   return out;
 }

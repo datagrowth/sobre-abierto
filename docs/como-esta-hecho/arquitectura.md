@@ -142,7 +142,9 @@ flowchart TD
   plazo no cambia ninguna fecha. Lo que cambia así lleva la hora de la carga. La consulta puede traer solo los lotes que
   se han movido, de modo que los expedientes con lotes se vuelven a pedir enteros antes de guardarlos. Si la carga cambia a
   mitad de la lectura, la marca no avanza. Los códigos de fase, tipo y resultado son los que la PLACSP da a esas mismas
-  licitaciones. Una fila que deja de salir no cierra nada.
+  licitaciones. Una fila que deja de salir no cierra nada. Los pliegos y los criterios están en otro sitio, un JSON por
+  publicación (`detalles_cataluna`): se lee solo el de las oportunidades en plazo, a una petición por segundo y en el
+  horario de su `robots.txt`, y se guarda aparte para que la carga siguiente no lo borre.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige

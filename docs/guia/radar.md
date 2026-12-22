@@ -46,15 +46,19 @@ que no llega antes que por la PLACSP: sirve para no perder lo que ella no recoge
 
 - La primera vez lee lo publicado en los últimos 45 días y todo lo que sigue en plazo; después, cada día, lo publicado
   desde la carga anterior y otra vez todo lo que sigue en plazo, por si se ha ampliado.
-- Trae los datos, los lotes con su presupuesto y sus CPV, y las adjudicaciones. No trae los pliegos, que llegan con la
-  copia de la PLACSP: mientras tanto la licitación espera en Nuevas, con el enlace a su ficha, y no se descarta por no
-  tenerlos. Tampoco trae los criterios ni el NIF del órgano, que la PLACSP no da de las catalanas.
-- El título está en la lengua en que lo publica el órgano, casi siempre catalán. Si la PLACSP lo da en castellano, vale ese.
+- Trae los datos, los lotes con su presupuesto y sus CPV, y las adjudicaciones.
+- Los pliegos, los criterios con sus pesos, la solvencia y las garantías se leen aparte, en el detalle que publica la
+  plataforma, solo de las oportunidades en plazo. Se piden de noche, entre las 18:00 y las 07:00, que es el horario que
+  admite: hasta entonces la licitación espera con el enlace a su ficha, y no se descarta por no tener pliegos. Si se
+  publica una rectificación, se leen otra vez. No se guardan los contactos ni el NIF del órgano.
+- El título está en la lengua en que lo publica el órgano, casi siempre catalán. Si el detalle o la PLACSP lo dan en
+  castellano, vale ese.
 - Un contrato por lotes está en plazo mientras lo esté alguno de sus lotes.
 - Si la fuente lleva 12 horas sin poder leerse, o 80 sin una carga nueva, manda la copia de la PLACSP en lo que haya
   cambiado después.
 
-Su tarjeta en **Ajustes › Fuentes y filtros** es como la de Madrid. Los datos son de la Generalitat de Catalunya
+Su tarjeta en **Ajustes › Fuentes y filtros** es como la de Madrid, y dice además a cuántas oportunidades les faltan los
+pliegos y los criterios. Los datos son de la Generalitat de Catalunya
 ([contratación pública en Cataluña](https://analisi.transparenciacatalunya.cat/d/ybgg-dgi6)). La ficha de cada licitación
 cita la plataforma y la fecha de sus datos.
 
