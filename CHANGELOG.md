@@ -27,6 +27,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   una nota; antes solo contaba las de perfiles de contratante.
 - Cuando la PLACSP vuelve a publicar un expediente agregado con otro número, se actualiza la licitación que ya había en
   vez de crear otra y dejar la primera parada en su última fase. Las parejas ya guardadas no se juntan.
+- El plazo de la oferta ya no sale como «Solicitud de participación» en los contratos de una sola fase. Algunas
+  plataformas, como la de la Comunidad de Madrid, repiten la misma fecha en los dos campos; lo ya guardado se corrige al
+  arrancar.
 
 ## [0.3.0] - 2026-12-22
 

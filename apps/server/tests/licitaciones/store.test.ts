@@ -155,6 +155,28 @@ test('should_clean_double_encoded_entities_in_saved_titles_once', () => {
   assert.doesNotMatch(fila.titulo_palabras ?? '', /nbsp/);
 });
 
+test('should_forget_once_the_request_deadlines_that_only_repeated_the_offer_deadline', () => {
+  const dir = path.join(tmp, 'solicitud-repetida');
+  abrirLicitaciones(dir).close();
+  const vieja = new Database(licitacionesFile(dir));
+  const poner =
+    vieja.prepare(`INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, estado, actualizada_en,
+    organo_nombre, cpvs, datos, vista_en, procedimiento, fecha_limite, fecha_solicitud)
+    VALUES (?, ?, 'agregadas', 'E', 'T', 'PUB', 'x', 'O', '', '{}', 'x', ?, '2027-01-15T14:00:00', ?)`);
+  poner.run('a-abierto', '1', '1', '2027-01-15T14:00:00');
+  poner.run('a-restringido', '2', '2', '2027-01-15T14:00:00');
+  poner.run('a-de-la-ficha', '3', '1', '2027-01-08T14:00:00');
+  vieja.pragma('user_version = 24');
+  vieja.close();
+
+  const db = abrirLicitaciones(dir);
+  const conSolicitud = db.prepare('SELECT id FROM licitaciones WHERE fecha_solicitud IS NOT NULL ORDER BY id').pluck();
+  const quedan = conSolicitud.all();
+  db.close();
+
+  assert.deepEqual(quedan, ['a-de-la-ficha', 'a-restringido']);
+});
+
 test('should_move_opportunities_that_went_to_next_on_their_own_to_descartadas', () => {
   const dir = path.join(tmp, 'next');
   fs.mkdirSync(dir);

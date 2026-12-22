@@ -18,7 +18,7 @@ import { condicionDesierta, SQL_DESIERTAS } from './desiertas/tabla.js';
 import { guardarClave, rellenarClaves, SQL_CLAVES } from './claves.js';
 import { detectarIncidencias, rellenarIncidencias, SQL_CALIDAD } from './calidad.js';
 import { rellenarParticipaciones, sembrarParticipaciones, SQL_PARTICIPACIONES } from './participaciones.js';
-import { RESULTADOS_ADJUDICADOS, RESULTADOS_DESIERTOS } from './placsp/codigos.js';
+import { CON_FASE_DE_SOLICITUD, RESULTADOS_ADJUDICADOS, RESULTADOS_DESIERTOS } from './placsp/codigos.js';
 import { normalizarOrgano, palabrasTexto } from './antecedentes/texto.js';
 import type { GuionBaseData } from './oferta/guion.js';
 import { lotesDeMemoria } from './oferta/memoriaLote.js';
@@ -784,6 +784,9 @@ const ARREGLOS: (string | ((db: Db) => void))[] = [
   renombrarColumnaEnComprobaciones,
   // 24: la clave de origen de lo que ya había (claves.ts).
   rellenarClaves,
+  // 25: el plazo de la oferta guardado también como el de una solicitud que no existe (mapper.ts, plazoSolicitud).
+  `UPDATE licitaciones SET fecha_solicitud = NULL WHERE fecha_solicitud = fecha_limite
+    AND COALESCE(procedimiento, '') NOT IN (${CON_FASE_DE_SOLICITUD.map((c) => `'${c}'`).join(', ')})`,
 ];
 
 /** user_version de una base al día (los tests lo comparan sin contar los arreglos a mano). */
