@@ -285,6 +285,10 @@ nombre, así que el servidor los sirve con caché de un año (`immutable`) y com
 `/api` y `/hermes-vault`; `/mcp` no, porque responde en streaming). Si tras un despliegue una pestaña abierta pide
 una sección que ya no existe, la web se recarga sola para traer la nueva.
 
+Los eventos de la plataforma dicen a la pantalla abierta que hay algo nuevo y ella vuelve a pedir sus datos. Los que
+llegan seguidos se agrupan (`apps/web/src/lib/agrupar.js`): una recarga al momento y, mientras sigan llegando, una
+cada segundo y medio como mucho.
+
 ## Biblioteca de Conocimiento
 
 Un índice local en SQLite (FTS5 para palabras y vectores `int8` para significado) sobre las carpetas de

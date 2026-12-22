@@ -35,6 +35,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   oferta, ni después de guardar. Con cientos de miles de adjudicaciones, el histórico de precios se releía entero por
   cada oferta y las veces que una barrera dejó fuera a la empresa se recontaban desde cero en cada pantalla; ahora se
   guardan en memoria. También son inmediatos el estado de las fuentes y los usos de cada nota de la Biblioteca.
+- Mientras Hermes trabaja en una oferta o el radar trae licitaciones, la pantalla abierta ya no se vuelve a pedir entera
+  por cada aviso del servidor: los que llegan seguidos se juntan, con una recarga cada segundo y medio como mucho.
 - La Biblioteca cuenta también las ofertas de licitaciones de plataformas agregadas al decir en cuántas se ha usado
   una nota; antes solo contaba las de perfiles de contratante.
 - Las licitaciones en dos fases (procedimiento restringido) entran en el radar mientras se pueda pedir participar. Antes

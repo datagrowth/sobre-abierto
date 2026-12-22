@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { licitacionesApi } from '../lib/licitacionesApi';
 import { colaboradoresApi } from '../lib/colaboradoresApi';
 import useCarga from './useCarga';
-import useEventosLicitacion from './useEventosLicitacion';
+import useVersionEventos from './useVersionEventos';
 
 // El apartado a la vista, los que ya se abrieron (montados y ocultos) y una clave por apartado que
 // sube al descartar sus cambios, para montarlo de nuevo con lo guardado.
@@ -62,8 +62,7 @@ export function useSalida(sucios, cajones) {
 // Lo que necesitan los apartados se carga a partir de que se abre el primero; la oferta, también antes
 // si se pide (conOferta: el pie del paquete o un precio que se fija en su fila).
 export function useDatosDetalle(id, activo, conOferta = false) {
-  const [version, setVersion] = useState(0);
-  useEventosLicitacion(id, () => setVersion((v) => v + 1));
+  const version = useVersionEventos(id);
   const si =
     (fn, cargar = activo) =>
     () =>

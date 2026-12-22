@@ -15,15 +15,14 @@ import {
 } from '../../../lib/enVivoFormato';
 import { bloqueo as testidBloqueo } from '../../../lib/idsPrueba';
 import useCarga from '../../../hooks/useCarga';
-import useEventosLicitacion from '../../../hooks/useEventosLicitacion';
+import useVersionEventos from '../../../hooks/useVersionEventos';
 import { ir } from '../../../hooks/useRuta';
 import { Enlace } from '../../comun/listas';
 import Confirmacion from '../../comun/Confirmacion';
 
 // Cada evento de la licitación (un trabajo que entra, avanza o falla) vuelve a pedir la línea.
 function useEnVivo(id) {
-  const [version, setVersion] = useState(0);
-  useEventosLicitacion(id, () => setVersion((v) => v + 1));
+  const version = useVersionEventos(id);
   return useCarga(() => licitacionesApi.hermesEnVivo(id), [id], version);
 }
 
