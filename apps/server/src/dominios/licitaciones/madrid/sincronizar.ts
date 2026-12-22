@@ -1,11 +1,8 @@
 // La Comunidad de Madrid como fuente del radar: su feed, desde lo más nuevo hasta lo que ya se tenía.
 import { setTimeout as esperar } from 'node:timers/promises';
-import { USER_AGENT } from '../../../nucleo/http.js';
 import { logger } from '../../../nucleo/log.js';
-import { ok, type AppError } from '../../../nucleo/result.js';
-import { claveOrigen } from '../claves.js';
-import { leerConTope, pedirPermitida, retryAfterMs } from '../placsp/descarga.js';
-import type { LicitacionData } from '../placsp/mapper.js';
+import { apuntarComparadas, hayComparadas, olvidarComparadas } from '../comparadas.js';
+import { textoDeFuente, type RespuestaFuente } from '../descargaFuente.js';
 import { aplicarPagina, type ResultadoSync } from '../sincronizar.js';
 import { guardarSyncEstado, syncEstado, type Db } from '../store.js';
 import { leerPaginaMadrid } from './pagina.js';
@@ -13,10 +10,7 @@ import { leerPaginaMadrid } from './pagina.js';
 // El feed solo guarda unas dos semanas y sus páginas se desplazan con cada cambio, así que no hay un cursor que reanudar:
 // cada vuelta empieza por la primera y la marca solo avanza si se llega hasta lo ya leído. Repetir páginas no cuesta casi
 // nada (300 KB) y lo guardado no cambia al volver a leerlo.
-type ErrorMadrid = AppError & { reintentarDespuesMs?: number };
-export type DescargarMadrid = (
-  url: string,
-) => Promise<{ data: string; error: null } | { data: null; error: ErrorMadrid }>;
+export type DescargarMadrid = (url: string) => Promise<RespuestaFuente<string>>;
 type Opciones = {
   /** Apuntar lo que traería, sin guardar ninguna licitación. */
   comparar: boolean;
@@ -30,46 +24,14 @@ const FEED = 'https://contratos-publicos.comunidad.madrid/feed/licitaciones2';
 const permitida = (url: string) =>
   url === FEED || /^\/\d{1,3}$/.test(url.startsWith(FEED) ? url.slice(FEED.length) : '');
 const MARGEN_MS = 60 * 60_000;
-const MAX_BYTES = 16 * 1024 * 1024;
-const TIMEOUT_MS = 60_000;
 const PAUSA_MS = 500;
 // El feed entero son 33 páginas. Pasada la última sigue dando páginas vacías que enlazan a otra más.
 const MAX_PAGINAS = 100;
 // Por encima, lo que ha cambiado es el formato.
 const MAX_ILEGIBLES = 0.05;
 
-const descargarMadrid: DescargarMadrid = async (url) => {
-  const r = await pedirPermitida(
-    url,
-    {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/atom+xml, application/xml' },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    },
-    permitida,
-  );
-  if (r.error) return r;
-  if (r.data.status !== 200) {
-    await r.data.body?.cancel();
-    const reintentarDespuesMs = retryAfterMs(r.data);
-    const error = { code: `madrid_http_${r.data.status}`, message: 'El portal no ha devuelto la página.' };
-    return { data: null, error: reintentarDespuesMs === undefined ? error : { ...error, reintentarDespuesMs } };
-  }
-  const cuerpo = await leerConTope(r.data, MAX_BYTES);
-  return cuerpo.error ? cuerpo : ok(cuerpo.data.toString('utf8'));
-};
-
-function apuntarComparadas(db: Db, altas: LicitacionData[]): void {
-  const apuntar = db.prepare(
-    `INSERT INTO fuentes_comparadas (fuente, id, clave, titulo, organo, url, estado, fecha_limite, primera_en)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(fuente, id) DO UPDATE SET clave = excluded.clave,
-      titulo = excluded.titulo, organo = excluded.organo, url = excluded.url, estado = excluded.estado,
-      fecha_limite = excluded.fecha_limite`,
-  );
-  const cuando = new Date().toISOString();
-  // La página va de lo más nuevo a lo más antiguo: si un expediente sale dos veces, queda lo último.
-  for (const l of [...altas].reverse())
-    apuntar.run(l.fuente, l.id, claveOrigen(l.url), l.titulo, l.organo.nombre, l.url, l.estado, l.fecha_limite, cuando);
-}
+const descargarMadrid: DescargarMadrid = (url) =>
+  textoDeFuente(url, { fuente: 'madrid', accept: 'application/atom+xml, application/xml', permitida });
 
 type Recorrido = { reciente: number; antigua: number; completo: boolean };
 
@@ -94,8 +56,9 @@ async function recorrer(
     }
     const { altas, errores, siguiente } = pagina.data;
     // La reserva de escritura va desde el principio: el servidor puede estar escribiendo a la vez.
+    // La página va de lo más nuevo a lo más antiguo: si un expediente sale dos veces, al comparar queda lo último.
     const guardar = db.transaction(() =>
-      comparar ? (apuntarComparadas(db, altas), []) : aplicarPagina(db, { altas, bajas: [] }),
+      comparar ? (apuntarComparadas(db, [...altas].reverse()), []) : aplicarPagina(db, { altas, bajas: [] }),
     );
     out.cambiadas.push(...guardar.immediate());
     out.paginas += 1;
@@ -126,8 +89,7 @@ export async function sincronizarMadrid(db: Db, o: Opciones): Promise<ResultadoS
   const out: ResultadoSync = { cambiadas: [], paginas: 0, entradas: 0, errores: 0, error: null };
   const previo = syncEstado(db, 'madrid');
   // Lo que solo se comparó no está guardado: al activar la fuente se lee otra vez la ventana entera.
-  const porGuardar =
-    !o.comparar && db.prepare("SELECT 1 FROM fuentes_comparadas WHERE fuente = 'madrid' LIMIT 1").get() !== undefined;
+  const porGuardar = !o.comparar && hayComparadas(db, 'madrid');
   const corte = previo.hasta && !porGuardar ? Date.parse(previo.hasta) - MARGEN_MS : -Infinity;
 
   const { reciente, antigua, completo } = await recorrer(db, corte, o.comparar, pedir, out);
@@ -157,7 +119,7 @@ export async function sincronizarMadrid(db: Db, o: Opciones): Promise<ResultadoS
       cobertura_desde: hueco || !Number.isFinite(corte) ? iso(antigua) : previo.cobertura_desde,
       ultima_consulta_exitosa: cuando,
     });
-    if (porGuardar) db.prepare("DELETE FROM fuentes_comparadas WHERE fuente = 'madrid'").run();
+    if (porGuardar) olvidarComparadas(db, 'madrid');
   }).immediate();
   return out;
 }

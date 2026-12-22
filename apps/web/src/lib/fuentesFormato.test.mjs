@@ -42,6 +42,7 @@ test('should_cite_the_portal_it_was_read_from_and_the_date_of_its_data', () => {
   const [enLasDos, ...otras] = texto(agregada, madrid);
   assert.deepEqual(otras, [], 'no repite que viene de una plataforma autonómica');
   assert.match(enLasDos, /La PLACSP también la recoge\.$/);
+  assert.match(texto({ ...madrid, fuente: 'cataluna' })[0], /^Plataforma .* de Catalunya, datos del /);
 });
 
 test('should_tell_the_gazette_apart_from_the_platform_that_publishes_it', () => {

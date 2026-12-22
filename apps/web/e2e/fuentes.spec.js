@@ -117,7 +117,7 @@ test('should_not_mention_the_other_sources_while_they_are_off', async ({ page })
   await page.goto('/#/ajustes/fuentes');
   await expect(page.getByTestId('cobertura')).toBeVisible();
   await expect(page.getByTestId('boe')).toHaveCount(0);
-  await expect(page.getByTestId('directa-madrid')).toHaveCount(0);
+  await expect(page.getByTestId(/^directa-/)).toHaveCount(0);
   expect(page.__sinFixture.filter((r) => /boe|originales/.test(r))).toEqual([]);
 });
 

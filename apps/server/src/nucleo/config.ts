@@ -58,6 +58,7 @@ const Schema = z
     // Fuentes además de la PLACSP. «comparar» las lee y cuenta lo que traerían, sin guardar licitaciones.
     LICITACIONES_FUENTE_BOE: ModoDeFuente,
     LICITACIONES_FUENTE_MADRID: ModoDeFuente,
+    LICITACIONES_FUENTE_CATALUNA: ModoDeFuente,
     LICITACIONES_HISTORICO_DESDE: entero(2018, 2012, 2100),
     LICITACIONES_PRECIOS_MINIMO: entero(20, 5, 1000),
     // Horas que se dejan antes del plazo para revisar, firmar y subir la oferta: no se pide a
@@ -142,7 +143,7 @@ export type PlataformaConfig = {
     fichaAuto: boolean;
     // historicoTodo: guardar del histórico también lo que no es del sector (ocupa mucho más disco).
     historicoTodo: boolean;
-    fuentes: { boe: ModoFuente; madrid: ModoFuente };
+    fuentes: { boe: ModoFuente; madrid: ModoFuente; cataluna: ModoFuente };
     historicoDesde: number;
     preciosMinimo: number;
     margenFirmaHoras: number;
@@ -249,7 +250,11 @@ function aConfig(v: z.infer<typeof Schema>): PlataformaConfig {
       maxPaginas: v.LICITACIONES_MAX_PAGINAS,
       fichaAuto: v.LICITACIONES_FICHA_AUTO === '1',
       historicoTodo: v.LICITACIONES_HISTORICO_TODO === '1',
-      fuentes: { boe: MODOS[v.LICITACIONES_FUENTE_BOE], madrid: MODOS[v.LICITACIONES_FUENTE_MADRID] },
+      fuentes: {
+        boe: MODOS[v.LICITACIONES_FUENTE_BOE],
+        madrid: MODOS[v.LICITACIONES_FUENTE_MADRID],
+        cataluna: MODOS[v.LICITACIONES_FUENTE_CATALUNA],
+      },
       historicoDesde: v.LICITACIONES_HISTORICO_DESDE,
       preciosMinimo: v.LICITACIONES_PRECIOS_MINIMO,
       margenFirmaHoras: v.LICITACIONES_MARGEN_FIRMA_HORAS,

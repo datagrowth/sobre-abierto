@@ -164,7 +164,7 @@ import type { Db as DbNucleo } from '../../nucleo/db.js';
 import { syncEstado, type Db } from './store.js';
 import { FUENTES } from './placsp/fuentes.js';
 import type { ModoFuente } from '../../nucleo/config.js';
-import { RITMOS, type FuenteActiva } from './fuentes.js';
+import { ORIGINALES, RITMOS, type FuenteActiva } from './fuentes.js';
 
 // En cada vuelta: descartes automáticos, criba, carpetas de Conocimiento, pliegos, fichas, guiones y memorias de
 // la oferta, y resultado de las propuestas presentadas.
@@ -252,7 +252,7 @@ export type AlertaOperacion =
   | { motivo: 'criba_con_fallos'; fallidos: number; total: number };
 
 const FUENTES_PLACSP: FuenteActiva[] = Object.values(FUENTES).map((f) => f.id);
-const FUENTES_OPCIONALES = ['madrid', 'boe'] as const;
+const FUENTES_OPCIONALES = [...ORIGINALES, 'boe'] as const;
 const enModo = (modo: ModoFuente) => FUENTES_OPCIONALES.filter((f) => nucleo().config.licitaciones.fuentes[f] === modo);
 const fuentesActivas = (): FuenteActiva[] => [...FUENTES_PLACSP, ...enModo('comparar'), ...enModo('activa')];
 

@@ -21,9 +21,13 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   portal cada 15 minutos en vez de esperar a la copia diaria de la PLACSP, y sigue si ella se para. Si es el portal el que
   no responde, manda la copia de la PLACSP hasta que vuelve. Ajustes › Fuentes y filtros dice qué licitaciones no están
   en la PLACSP y con cuánto adelanto llegan, también en modo `comparar`.
+- **Cataluña como fuente directa del radar**, apagada de serie (`LICITACIONES_FUENTE_CATALUNA`). Lee cada día sus datos
+  abiertos de contratación: las licitaciones que la PLACSP no llega a recoger, los plazos ampliados y el presupuesto y los
+  CPV de cada lote. Aún no trae los pliegos: los completa la copia de la PLACSP cuando llega.
 - **Una sola licitación aunque llegue por varias fuentes**: si comparten la clave de origen, los datos se juntan en la
   que ya existía, con su id, su carpeta y su ficha. Manda la plataforma que publica el expediente y las demás completan
-  lo que no trae; las adjudicaciones no se cuentan dos veces.
+  lo que no trae; las adjudicaciones no se cuentan dos veces. Si una fuente da el título en castellano y otra en otra
+  lengua oficial, vale el de castellano, que es en el que buscan los filtros.
 
 ### Corregido
 

@@ -160,6 +160,7 @@ services:
       # Fuentes además de la PLACSP, apagadas de serie: 0, comparar (solo cuenta lo que traería) o 1.
       LICITACIONES_FUENTE_BOE: ${LICITACIONES_FUENTE_BOE:-0}
       LICITACIONES_FUENTE_MADRID: ${LICITACIONES_FUENTE_MADRID:-0}
+      LICITACIONES_FUENTE_CATALUNA: ${LICITACIONES_FUENTE_CATALUNA:-0}
       LICITACIONES_PRECIOS_MINIMO: ${LICITACIONES_PRECIOS_MINIMO:-20}
       # Horas antes del plazo para firmar y presentar: no se pide a Hermes lo que acabaría dentro.
       LICITACIONES_MARGEN_FIRMA_HORAS: ${LICITACIONES_MARGEN_FIRMA_HORAS:-2}

@@ -1,5 +1,6 @@
 // Una licitación que llega por varias fuentes: qué dato vale de cada una. Función pura; no toca la base.
 import { horaLocalEspana } from '../../nucleo/fechas.js';
+import { idiomaDelTexto } from '../../nucleo/idioma.js';
 import { claveOrigen } from './claves.js';
 import { autoridad, FUENTES_RADAR } from './fuentes.js';
 import type { LicitacionData } from './placsp/mapper.js';
@@ -60,9 +61,23 @@ function retirada(base: Version, copias: Version[]): Baja | null {
 // Un boletín posterior a la última versión del expediente puede traer la ampliación del plazo antes que él. Nunca lo
 // acorta: sale días después de enviarse y puede repetir un plazo que el expediente ya había ampliado.
 function fechaLimite(base: Version, copias: Version[]): string | null {
-  const conocida = primero([base, ...copias], (l) => l.fecha_limite);
+  const fechas = [base, ...copias].flatMap((v) => v.l.fecha_limite ?? []);
+  // Unas plataformas dan las 23:59:59 y otras las 23:59:00: es el mismo plazo, no uno nuevo.
+  const minuto = fechas[0]?.slice(0, 16);
+  const conocida =
+    fechas
+      .filter((f) => f.startsWith(minuto!))
+      .sort()
+      .at(-1) ?? null;
   const boletin = copias.find((v) => v.l.fuente === 'boe' && ms(v) > ms(base))?.l.fecha_limite;
   return conocida && boletin && boletin > conocida ? boletin : conocida;
+}
+
+// Los filtros buscan palabras en castellano: si quien manda publica el texto en otra lengua oficial y otra fuente no,
+// vale el de esa otra.
+function enCastellano<T extends string | null>(propio: T, otros: T[]): T {
+  const lengua = (t: T) => (t && idiomaDelTexto(t) !== 'es' ? idiomaDelTexto(t) : null);
+  return lengua(propio) === null ? propio : (otros.find((t) => t && lengua(t) === null) ?? propio);
 }
 
 function primero<T>(vs: Version[], de: (l: LicitacionData) => T | null | undefined): T | null {
@@ -122,7 +137,7 @@ function lotes(vs: Version[]): Lote[] {
       ya
         ? {
             ...ya,
-            nombre: ya.nombre ?? x.nombre,
+            nombre: enCastellano(ya.nombre ?? x.nombre, [x.nombre]),
             presupuesto_sin_iva: ya.presupuesto_sin_iva ?? x.presupuesto_sin_iva,
             valor_estimado: ya.valor_estimado ?? x.valor_estimado,
             cpvs: ya.cpvs.length ? ya.cpvs : x.cpvs,
@@ -189,6 +204,10 @@ export function fusionar(versiones: Version[], lotesGuardados: string[] = [], pa
       ...base.l,
       actualizada_en: vs.reduce((a, b) => (ms(b) > ms(a) ? b : a)).l.actualizada_en,
       estado: estado(base, copias),
+      titulo: enCastellano(
+        base.l.titulo,
+        copias.map((v) => v.l.titulo),
+      ),
       expediente: primero(vs, (l) => l.expediente) ?? '',
       url: primero(vs, (l) => l.url),
       organo: organo(vs),
@@ -202,7 +221,12 @@ export function fusionar(versiones: Version[], lotesGuardados: string[] = [], pa
       lugar: primero(vs, (l) => l.lugar),
       duracion: primero(vs, (l) => l.duracion),
       periodo: primero(vs, (l) => l.periodo),
-      publicada_en: primero(vs, (l) => l.publicada_en),
+      // El primer anuncio: alguna plataforma da la fecha del último.
+      publicada_en:
+        vs
+          .map((v) => v.l.publicada_en)
+          .filter((x) => x !== null)
+          .sort()[0] ?? null,
       fecha_limite: fechaLimite(base, copias),
       fecha_solicitud: primero(vs, (l) => l.fecha_solicitud),
       criterios: primeraLista(vs, (l) => l.criterios),

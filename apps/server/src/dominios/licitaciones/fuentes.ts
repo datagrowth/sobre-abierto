@@ -7,7 +7,7 @@ export type FuenteRadar = (typeof FUENTES_RADAR)[number];
 /** Las que se consultan: los dos feeds de la PLACSP, siempre, y las demás si se activan en la configuración. */
 export type FuenteActiva = FuenteId | FuenteOriginal | 'boe';
 /** Las plataformas que publican ellas mismas lo que la PLACSP agrega. */
-export const ORIGINALES = ['madrid'] as const;
+export const ORIGINALES = ['madrid', 'cataluna'] as const;
 export type FuenteOriginal = (typeof ORIGINALES)[number];
 type Ritmo = Pick<Fuente, 'corto' | 'sinNovedadesHoras'> & {
   /** Cada cuánto se consulta, si no es el intervalo general. */
@@ -17,9 +17,19 @@ export const RITMOS: Record<FuenteActiva, Ritmo> = {
   ...FUENTES,
   // Publica a los pocos segundos de cada cambio, pero nada en festivo: en un puente pasan más de dos días.
   madrid: { corto: 'Portal de contratación de la Comunidad de Madrid', sinNovedadesHoras: 72, minutos: 15 },
+  // Una carga al día, a media mañana. Tres días cubren un fin de semana sin ella.
+  cataluna: {
+    corto: 'Plataforma de contratación pública de la Generalitat de Catalunya',
+    sinNovedadesHoras: 80,
+    minutos: 180,
+  },
   // Un boletín al día, a primera hora, y ninguno los domingos: con un lunes festivo pasan más de tres días.
   boe: { corto: 'Boletín Oficial del Estado (BOE)', sinNovedadesHoras: 96, minutos: 180 },
 };
+
+/** Las que no traen los pliegos: que falten no quiere decir que la plataforma no los publique. */
+export const SIN_PLIEGOS: readonly FuenteRadar[] = ['cataluna', 'boe'];
+export const sinPliegos = (fuente: FuenteRadar): boolean => SIN_PLIEGOS.includes(fuente);
 
 // Qué fuente publica el expediente de cada clase de clave (claves.ts): sus datos son el original.
 const ORIGEN: Record<string, FuenteRadar> = { placsp: 'perfiles', madrid: 'madrid', cataluna: 'cataluna' };

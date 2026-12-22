@@ -38,6 +38,40 @@ test('should_prefer_the_publishing_platform_and_fill_its_gaps_with_the_copy', ()
   assert.equal(l.actualizada_en, copia.l.actualizada_en, 'lleva la fecha más reciente');
 });
 
+test('should_take_the_first_announcement_and_the_text_in_spanish_wherever_they_are', () => {
+  const nombres = (l: LicitacionData) => [l.titulo, l.lotes[0]!.nombre];
+  const original = version('madrid', '2026-12-10', {
+    titulo: 'Servei de manteniment de les dades',
+    lotes: [lote('1', { nombre: 'Subministrament amb els equips' })],
+  });
+  const copia = version('agregadas', '2026-12-02', {
+    titulo: 'Servicio de mantenimiento de los datos',
+    lotes: [lote('1', { nombre: 'Suministro con los equipos' })],
+  });
+  const { l } = juntar(original, copia);
+  assert.deepEqual(nombres(l), ['Servicio de mantenimiento de los datos', 'Suministro con los equipos']);
+  assert.equal(l.publicada_en, '2026-12-02');
+  assert.equal(
+    juntar(original, version('agregadas', '2026-12-02', { titulo: 'Els serveis' })).l.titulo,
+    original.l.titulo,
+  );
+});
+
+test('should_not_take_the_seconds_of_a_deadline_for_another_deadline', () => {
+  const plazo = (original: string, copia: string) =>
+    juntar(
+      version('madrid', '2026-12-10', { fecha_limite: original }),
+      version('agregadas', '2026-12-11', { fecha_limite: copia }),
+    ).l.fecha_limite;
+  assert.equal(plazo('2027-01-15T23:59:00', '2027-01-15T23:59:59'), '2027-01-15T23:59:59');
+  assert.equal(
+    plazo('2027-01-22T23:59:00', '2027-01-15T23:59:59'),
+    '2027-01-22T23:59:00',
+    'el original lo ha ampliado',
+  );
+  assert.equal(plazo('2027-01-10T23:59:00', '2027-01-15T23:59:59'), '2027-01-10T23:59:00');
+});
+
 test('should_take_a_later_phase_from_the_copy_only_when_the_original_is_out_of_term', () => {
   const con = (limite: string) => version('madrid', '2026-12-01', { estado: 'PUB', fecha_limite: limite });
   const de = (estado: string) => version('agregadas', '2026-12-10', { estado });
