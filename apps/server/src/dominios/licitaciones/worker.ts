@@ -3,6 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { setImmediate } from 'node:timers/promises';
 import { FUENTES, type FuenteId } from './placsp/fuentes.js';
 import { abrirLicitaciones, contarLicitaciones, guardarSyncEstado, syncEstado } from './store.js';
+import { clavesRepetidas } from './claves.js';
 import { abrirNucleo } from '../../nucleo/db.js';
 import { sincronizarFuente, type ResultadoSync } from './sincronizar.js';
 import { prefiltrar, reevaluarCandidatas, reprocesarLotes } from './prefiltro.js';
@@ -33,6 +34,12 @@ try {
   limpiarTemporalesRecuperacion(db, datos.dataDir);
 } catch {
   log.error('no se pudieron limpiar los temporales de recuperación');
+}
+
+try {
+  for (const r of clavesRepetidas(db)) logIngesta.warn('licitaciones distintas con la misma clave de origen', r);
+} catch {
+  logIngesta.error('no se pudieron revisar las claves de origen');
 }
 
 function post(msg: DesdeIngesta): void {

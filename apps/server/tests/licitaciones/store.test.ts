@@ -1000,7 +1000,7 @@ test('should_rename_the_live_memoria2_job_keys_in_nucleo_and_keep_the_completed_
     insertar.run(clave, estado);
   nucleo.close();
   const vieja = new Database(licitacionesFile(dir));
-  vieja.exec(`PRAGMA user_version = ${ARREGLOS_TOTALES - 2};`);
+  vieja.exec('PRAGMA user_version = 21;');
   vieja.close();
 
   // Act

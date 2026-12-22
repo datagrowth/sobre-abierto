@@ -73,6 +73,7 @@ const SIN_RUTAS = new Set([
   'sync_estado',
   'historico_estado',
   'cobertura_semanal',
+  'licitacion_claves',
   'cobertura_autonomica',
   'seguidos',
   'carpetas_unicas',

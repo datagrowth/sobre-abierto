@@ -6,6 +6,17 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Clave de origen de cada licitación**, sacada del enlace a su ficha en la PLACSP, la Comunidad de Madrid o
+  Cataluña. Es la base para reconocer el mismo expediente cuando llegue por más de una fuente. No activa fuentes
+  nuevas ni junta licitaciones. La primera vez que arranca, rellena la clave de lo ya guardado.
+
+### Corregido
+
+- La Biblioteca cuenta también las ofertas de licitaciones de plataformas agregadas al decir en cuántas se ha usado
+  una nota; antes solo contaba las de perfiles de contratante.
+
 ## [0.3.0] - 2026-12-22
 
 ### Añadido

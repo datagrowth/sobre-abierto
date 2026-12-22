@@ -61,6 +61,7 @@ import { pipeline } from './pipeline.js';
 import { csvOportunidades, csvPipeline, csvPresentadas } from './exportar.js';
 import { FiltroPropuestas } from './propuestas/registro.js';
 import { enviarCsv } from '../../nucleo/csv.js';
+import { ES_ID_LICITACION } from './idLicitacion.js';
 import { cambiarResponsable } from './responsable.js';
 import { FiltroRevision, listaRevision } from './revision.js';
 import { Busqueda, buscar } from './buscador.js';
@@ -279,8 +280,7 @@ function ponerFiltros(req: Request, res: Response): void {
 }
 
 // La web de Actividad enseña el título en vez del id; ids ajenos o borrados simplemente no salen.
-// Mismo formato que el :id de http.ts.
-const IdLicitacion = z.string().regex(/^[pa]-[A-Za-z0-9_-]{1,30}$/);
+const IdLicitacion = z.string().regex(ES_ID_LICITACION);
 const QueryTitulos = z.object({
   ids: z
     .string()

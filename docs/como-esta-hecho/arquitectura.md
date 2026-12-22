@@ -112,6 +112,11 @@ flowchart TD
   reinicios del proceso; los eventos del núcleo se
   escriben en otra base adjunta y SQLite en modo WAL no garantiza confirmación física atómica entre ambos
   archivos ante una caída del host.
+- **Una licitación se reconoce por su clave de origen.** El enlace a la ficha en la plataforma que publica es el mismo en
+  todas las fuentes que la citan: de él sale una clave exacta (`licitacion_claves`), y sin enlace reconocible no hay
+  clave. El expediente, el título y el importe no identifican. Dos licitaciones con la misma clave se conservan las dos y
+  el caso sale en el registro al arrancar: juntarlas por error escondería una. El id corto (`p-…`, `a-…`) no cambia nunca, porque
+  de él cuelgan la carpeta, la ficha y la oferta.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige
