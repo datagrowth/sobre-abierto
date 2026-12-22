@@ -66,6 +66,10 @@ Reglas de convivencia:
 - **Persistencia en SQLite** (modo WAL): `nucleo.db` para lo compartido y una base por dominio. Un hilo escribe y el
   servidor lee. Para el volumen real (cientos de miles de adjudicaciones) no hace falta una base documental ni
   vectorial.
+- **Nada caro se calcula dos veces.** SQLite es síncrono: mientras una consulta tarda, el servidor no atiende a nadie.
+  Por eso el histórico de precios de cada CPV de 2 cifras se lee una vez y se guarda en memoria (lo que trae la
+  ingesta, que va en otro hilo, entra en la estadística en menos de media hora) y de cada licitación seguida se
+  recuerda qué barreras la dejaron fuera hasta que llega otra ficha u otro descarte.
 
 ## Del radar a la oferta
 

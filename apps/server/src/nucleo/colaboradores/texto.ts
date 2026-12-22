@@ -20,6 +20,7 @@ function escapar(texto: string): string {
  * Los bordes son cualquier cosa que no sea letra o cifra: «c++», «.net» o «power bi» valen.
  */
 export function contieneTermino(texto: string, termino: string): boolean {
-  if (termino.length < 1) return false;
+  // Casi ningún término está en el texto: sin esto se compilaba una expresión por término, persona y requisito.
+  if (termino.length < 1 || !texto.includes(termino)) return false;
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escapar(termino)}($|[^\\p{L}\\p{N}])`, 'u').test(texto);
 }
