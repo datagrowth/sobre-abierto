@@ -32,6 +32,7 @@ import {
 import { anotarValoracion } from './valoracion.js';
 import { horaLocalEspana, isoConZonaEspana, type ZonaHoraria } from '../../nucleo/fechas.js';
 import { textoPlazo } from './oferta/plazo.js';
+import { SQL_PLAZO_DE_ENTRADA } from './plazoEntrada.js';
 import { abrirIndiceLectura } from '../../biblioteca/motor/documentos/servicioIndice.js';
 import { estadoEnIndice } from './pliegosIndice.js';
 import { resumenOferta, type ResumenOferta } from './oferta/memoria.js';
@@ -67,7 +68,7 @@ const FICHA_APROBADA =
   "EXISTS (SELECT 1 FROM fichas fi WHERE fi.licitacion_id = o.licitacion_id AND fi.estado = 'aprobada')";
 const CON_FICHA = `(o.estado = 'nueva' AND ${FICHA_APROBADA})`;
 const ERROR_SQL = `(o.estado = 'nueva' AND o.error_proceso IS NOT NULL AND NOT ${FICHA_APROBADA})`;
-const DESCARTADA_EN_PLAZO = "(o.estado = 'descartada' AND l.fecha_limite > ?)";
+const DESCARTADA_EN_PLAZO = `(o.estado = 'descartada' AND ${SQL_PLAZO_DE_ENTRADA} > ?)`;
 const DERIVADOS: readonly string[] = [FICHA_POR_REVISAR, CON_ERROR, 'descartada'];
 
 function condicionEstados(estados: readonly string[], hoy: string): { sql: string; args: string[] } {
@@ -397,7 +398,7 @@ export function listarOportunidades(
   const porEstado = db
     .prepare(
       `SELECT CASE WHEN ${CON_FICHA} THEN '${FICHA_POR_REVISAR}' WHEN ${ERROR_SQL} THEN '${CON_ERROR}' ELSE o.estado END AS k, COUNT(*) AS n
-    FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id WHERE (o.estado <> 'descartada' OR l.fecha_limite > ?)${buscar} GROUP BY k`,
+    FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id WHERE (o.estado <> 'descartada' OR ${SQL_PLAZO_DE_ENTRADA} > ?)${buscar} GROUP BY k`,
     )
     .all(hoy, ...argsTexto) as { k: string; n: number }[];
   const perfil = leerPerfilEmpresa(db)?.perfil ?? null;
