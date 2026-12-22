@@ -1,5 +1,8 @@
 // Calibración del encaje con el histórico de decisiones: ¿ordena el encaje como lo hacen las personas?
+import { setImmediate as ceder } from 'node:timers/promises';
 import { leerPerfilEmpresa } from '../../nucleo/empresa.js';
+import { logger } from '../../nucleo/log.js';
+import { errorMessage } from '../../nucleo/result.js';
 import {
   contextoEncaje,
   contextoSin,
@@ -12,6 +15,8 @@ import {
 } from './encaje.js';
 import { goNoGo } from './ficha.js';
 import type { Db } from './store.js';
+
+const log = logger('licitaciones-calibracion');
 
 // Positivas, las que una persona pasó a preparar (y las presentadas); negativas, las que una persona descartó.
 // El AUC dice la probabilidad de que una preparada tenga más encaje que una descartada. Hasta llegar a 0,75 el
@@ -75,14 +80,32 @@ function encajeDeDecidida(
   return encajeDe(ctx, entradaDeGoNoGo(f, g, opinion));
 }
 
-export function calibrarEncaje(db: Db, ahoraMs = Date.now(), minimo = MIN_POR_CLASE): Calibracion {
+type Puntuada = { clase: number | null; e: Encaje };
+
+// De una en una: quien la recorre decide si va del tirón o deja pasar otras peticiones entre medias.
+function* puntuar(db: Db, ahoraMs: number): Generator<void, Puntuada[]> {
   const perfil = leerPerfilEmpresa(db)?.perfil ?? null;
   const ctx = contextoEncaje(db, perfil, ahoraMs);
   const filas = (db.prepare(SQL_DECIDIDAS).all() as Decidida[]).filter((f) => f.clase === 0 || f.clase === 1);
-  const calculadas = filas.map((f) => ({
-    clase: f.clase,
-    e: encajeDeDecidida(db, contextoSin(ctx, f.id), perfil, f, new Date(ahoraMs)),
-  }));
+  const puntuadas: Puntuada[] = [];
+  for (const f of filas) {
+    yield;
+    puntuadas.push({
+      clase: f.clase,
+      e: encajeDeDecidida(db, contextoSin(ctx, f.id), perfil, f, new Date(ahoraMs)),
+    });
+  }
+  return puntuadas;
+}
+
+export function calibrarEncaje(db: Db, ahoraMs = Date.now(), minimo = MIN_POR_CLASE): Calibracion {
+  const pasos = puntuar(db, ahoraMs);
+  let paso = pasos.next();
+  while (!paso.done) paso = pasos.next();
+  return resumir(paso.value, minimo);
+}
+
+function resumir(calculadas: Puntuada[], minimo: number): Calibracion {
   const positivas = calculadas.filter((x) => x.clase === 1).length;
   const negativas = calculadas.length - positivas;
   const suficiente = positivas >= minimo && negativas >= minimo;
@@ -107,14 +130,45 @@ export function calibrarEncaje(db: Db, ahoraMs = Date.now(), minimo = MIN_POR_CL
   };
 }
 
-// Calibrar recorre todas las decididas: se guarda unas horas por base (en memoria; un reinicio la rehace).
+// Calibrar recorre todas las decididas y tarda segundos: se guarda unas horas por base (en memoria).
 const VIGENCIA_MS = 6 * 3_600_000;
+// Lo que se calibra seguido antes de dejar pasar lo que esté esperando.
+const TROZO_MS = 20;
 const vigentes = new WeakMap<Db, { hasta: number; c: Calibracion }>();
+const preparando = new WeakSet<Db>();
+
+async function calibrarATrozos(db: Db, ahoraMs: number): Promise<Calibracion> {
+  await ceder();
+  const pasos = puntuar(db, ahoraMs);
+  let paso = pasos.next();
+  let desde = performance.now();
+  while (!paso.done) {
+    if (performance.now() - desde >= TROZO_MS) {
+      await ceder();
+      desde = performance.now();
+    }
+    paso = pasos.next();
+  }
+  return resumir(paso.value, MIN_POR_CLASE);
+}
+
+/** Calibra en segundo plano, a trozos, para que nadie espere: al arrancar y cuando caduca la vigente. */
+export function prepararCalibracion(db: Db, ahoraMs = Date.now()): void {
+  if (preparando.has(db)) return;
+  preparando.add(db);
+  calibrarATrozos(db, ahoraMs)
+    .then((c) => vigentes.set(db, { hasta: ahoraMs + VIGENCIA_MS, c }))
+    .catch((err: unknown) => log.warn('calibración sin preparar', { error: errorMessage(err) }))
+    .finally(() => preparando.delete(db));
+}
 
 /** La calibración de las últimas horas (la de la lista, el resumen por correo y GET /encaje/calibracion). */
 export function calibracionVigente(db: Db, ahoraMs = Date.now()): Calibracion {
   const v = vigentes.get(db);
-  if (v && v.hasta > ahoraMs) return v.c;
+  if (v) {
+    if (v.hasta <= ahoraMs) prepararCalibracion(db, ahoraMs);
+    return v.c;
+  }
   const c = calibrarEncaje(db, ahoraMs);
   vigentes.set(db, { hasta: ahoraMs + VIGENCIA_MS, c });
   return c;

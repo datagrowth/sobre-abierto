@@ -28,6 +28,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   que ya existía, con su id, su carpeta y su ficha. Manda la plataforma que publica el expediente y las demás completan
   lo que no trae; las adjudicaciones no se cuentan dos veces. Si una fuente da el título en castellano y otra en otra
   lengua oficial, vale el de castellano, que es en el que buscan los filtros.
+- **Registro de lo que tarda**: cada petición de la web que pasa de un segundo queda en el log del monitor («petición
+  lenta») con su ruta y lo que tardó, para saber qué pantalla va lenta. No lleva nombres, búsquedas ni contenidos.
 
 ### Corregido
 
@@ -37,6 +39,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   guardan en memoria. También son inmediatos el estado de las fuentes y los usos de cada nota de la Biblioteca.
 - Mientras Hermes trabaja en una oferta o el radar trae licitaciones, la pantalla abierta ya no se vuelve a pedir entera
   por cada aviso del servidor: los que llegan seguidos se juntan, con una recarga cada segundo y medio como mucho.
+- Abrir Oportunidades después de un reinicio, o cuando llevaba horas sin abrirse, ya no espera a que se recalcule si el
+  encaje ordena como decide la empresa: se prepara en segundo plano sin parar el servidor.
 - La Biblioteca cuenta también las ofertas de licitaciones de plataformas agregadas al decir en cuántas se ha usado
   una nota; antes solo contaba las de perfiles de contratante.
 - Las licitaciones en dos fases (procedimiento restringido) entran en el radar mientras se pueda pedir participar. Antes

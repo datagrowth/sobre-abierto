@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setImmediate as ceder } from 'node:timers/promises';
+import { contarConsultas } from '../helpers/consultas.js';
 import { licitacion } from '../helpers/sinteticas.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'encaje-'));
@@ -354,4 +356,25 @@ test('should_score_each_decision_without_its_own_proposal_so_no_signal_gives_hal
     0.5,
     'la temática no se compara con su propio CPV',
   );
+});
+
+test('should_serve_the_previous_calibration_while_the_new_one_is_prepared_without_blocking', async (t) => {
+  // Arrange: la calibración vigente es de antes de las 40 decisiones del test anterior.
+  const { calibracionVigente, calibrarEncaje } = await import('../../src/dominios/licitaciones/encajeCalibracion.js');
+  const anterior = calibracionVigente(db, AHORA);
+  const caducada = AHORA + 7 * 3_600_000;
+  const leidas = contarConsultas(t, db, /AS clase\s+FROM oportunidades/);
+  // Act
+  const servida = calibracionVigente(db, caducada);
+  const alServirla = leidas();
+  let turnos = 0;
+  while (calibracionVigente(db, caducada) === anterior && turnos < 10_000) {
+    turnos += 1;
+    await ceder();
+  }
+  // Assert
+  assert.equal(servida, anterior);
+  assert.equal(alServirla, 0, 'quien la pide no espera a la nueva');
+  assert.deepEqual(calibracionVigente(db, caducada), calibrarEncaje(db, caducada));
+  assert.notDeepEqual(calibracionVigente(db, caducada), anterior);
 });
