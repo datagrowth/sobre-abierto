@@ -68,7 +68,9 @@ const problemas = (o: OfertaLoteData, oe = oferta()) => problemasDePrecios({ lot
 
 test('should_read_a_written_percentage_and_nothing_that_could_be_another_thing', () => {
   const leidos = ['2 %', '2', '0', '0 %', 'un 2,5 por ciento', 'el 2.5%', '2 % de comisión'].map(porcentajeDeTexto);
-  const dudosos = ['', 'nada', 'entre 2 y 5', '-2', '2 € ', '2.500', '2 % de baja', 'mil'].map(porcentajeDeTexto);
+  const dudosos = ['', 'nada', 'entre 2 y 5', '-2', '− 2 %', '2 € ', '2.500', '2 % de baja', 'mil'].map(
+    porcentajeDeTexto,
+  );
 
   assert.deepEqual(leidos, [2, 2, 0, 0, 2.5, 2.5, 2]);
   assert.deepEqual(dudosos, Array(dudosos.length).fill(null));

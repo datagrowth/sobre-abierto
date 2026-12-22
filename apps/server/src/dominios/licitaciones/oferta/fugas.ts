@@ -127,7 +127,7 @@ export function frases(texto: string): string[] {
 const importesDe = (frase: string): string[] =>
   IMPORTES.flatMap((re) => [...frase.matchAll(re)].map((m) => m[0].trim()));
 const porcentajesDe = (frase: string): string[] =>
-  [...frase.matchAll(/\d+(?:[.,]\d+)?\s?(?:%|por ciento)/gi)].map((m) => m[0].trim());
+  [...frase.matchAll(/\b\d{1,3}(?:[.,]\d{1,4})?\s?(?:%|por ciento)/gi)].map((m) => m[0].trim());
 const hablaDeLaOferta = (frase: string): boolean => DE_LA_OFERTA.test(textoComparable(frase));
 
 /** Importes de frases que no hablan de la oferta: no son fuga, pero una persona debe verlos. */
