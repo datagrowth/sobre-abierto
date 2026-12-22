@@ -29,13 +29,17 @@ function enPlazo(l: LicitacionData, cuando: string): boolean {
   return l.fecha_limite === null || l.fecha_limite > horaLocalEspana(Date.parse(cuando));
 }
 
+/** ¿Da por cerrado lo que el original tenía en plazo en ese momento? */
+const seAdelanta = (base: Version, { l }: Version) =>
+  l.estado !== 'PRE' && l.estado !== 'PUB' && enPlazo(base.l, l.actualizada_en);
+
 // Una copia puede ir por delante del original (la adjudicación o el anuncio llegan antes), pero no cierra ni anula lo que
 // el original daba en plazo en ese momento.
 function estado(base: Version, copias: Version[]): string {
   let actual = base.l.estado;
-  for (const { l } of copias) {
-    const cierra = l.estado !== 'PRE' && l.estado !== 'PUB';
-    if (actual === 'ANUL' || (cierra && enPlazo(base.l, l.actualizada_en))) continue;
+  for (const v of copias) {
+    const { l } = v;
+    if (actual === 'ANUL' || seAdelanta(base, v)) continue;
     if (l.estado === 'ANUL' || (FASES.includes(actual) && FASES.indexOf(l.estado) > FASES.indexOf(actual)))
       actual = l.estado;
   }
@@ -201,7 +205,7 @@ export function fusionar(versiones: Version[], lotesGuardados: string[] = []): V
       documentos: documentos.filter((d, i) => documentos.findIndex((x) => x.url === d.url) === i),
       lotes: lotes(vs),
       presentacion: vs.find((v) => v.l.presentacion.codigo !== null)?.l.presentacion ?? base.l.presentacion,
-      resultados: resultados(vs),
+      resultados: resultados([base, ...copias.filter((v) => !seAdelanta(base, v))]),
     },
   };
 }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Request, Response } from 'express';
 import { abrirNucleo } from '../../src/nucleo/db.js';
-import { claveOrigen, clavesRepetidas } from '../../src/dominios/licitaciones/claves.js';
+import { claveOrigen, clavesRepetidas, rellenarClaves } from '../../src/dominios/licitaciones/claves.js';
 import { conId } from '../../src/dominios/licitaciones/http.js';
 import { ID_EN_CARPETA } from '../../src/dominios/licitaciones/idLicitacion.js';
 import { abrirLicitaciones, guardarLicitacion, type Db } from '../../src/dominios/licitaciones/store.js';
@@ -110,6 +110,17 @@ test('should_fill_the_keys_of_a_previous_database_on_start', (t) => {
   b.db.exec('DROP TABLE licitacion_claves; PRAGMA user_version = 23;');
   b.reiniciar();
   assert.deepEqual(claves(b.db), [{ clave: 'placsp:AAAAAAAAAAAAAAAAAAAAAA==', licitacion_id: l.id }]);
+});
+
+test('should_fill_the_keys_missing_after_going_back_to_a_version_without_them', (t) => {
+  const b = base(t);
+  const con = ejemplo(`${FICHA}AAAAAAAAAAAAAAAAAAAAAA%3D%3D`);
+  const sin = ejemplo(`${FICHA}BBBBBBBBBBBBBBBBBBBBBB%3D%3D`);
+  guardarLicitacion(b.db, con);
+  guardarLicitacion(b.db, sin);
+  b.db.prepare('DELETE FROM licitacion_claves WHERE licitacion_id = ?').run(sin.id);
+  rellenarClaves(b.db);
+  assert.equal(claves(b.db).length, 2);
 });
 
 test('should_keep_both_tenders_and_name_the_conflict_when_they_share_a_key', (t) => {

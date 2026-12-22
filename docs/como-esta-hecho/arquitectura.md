@@ -125,9 +125,10 @@ flowchart TD
 - **Cada fuente, su lector.** El hilo de ingesta reparte las vueltas y cada fuente tiene su ritmo, sus reintentos y su
   marca: si una falla, las demás siguen. El BOE (`boe/`) no se convierte a Atom: apunta cada anuncio del sumario en
   `anuncios_boe` antes de leerlo, para reanudar un corte, y lee solo los apartados que el formulario del boletín escribe
-  siempre igual. Un día no se da por confirmado mientras le quede un anuncio por leer. El cruce con la PLACSP
-  (`boe/cruce.ts`) se calcula al pedirlo, por la clave de cada anuncio; el órgano y el expediente solo señalan posibles
-  repetidas.
+  siempre igual. Un día no se da por confirmado mientras le quede un anuncio por leer. La versión de un anuncio es la de
+  su firma, no la del boletín, que puede salir semanas después: lo que la PLACSP cambia entretanto es más nuevo. El
+  cruce con la PLACSP (`boe/cruce.ts`) se calcula al pedirlo, por la clave de cada anuncio; el órgano y el expediente solo
+  señalan posibles repetidas.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige
