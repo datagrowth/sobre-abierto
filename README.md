@@ -58,7 +58,7 @@ modelo de cada perfil están en [Instalación](docs/empezar/instalacion.md).
 ## Privacidad
 
 **No hay telemetría.** Sobre Abierto no envía datos de uso a nadie. Las únicas conexiones de salida son las que
-configuras: las fuentes públicas (PLACSP y, si los activas, el portal de la Comunidad de Madrid y el BOE), tu proveedor de IA, tu SMTP y, si lo activas, Google Drive. Los datos de CV
+configuras: las fuentes públicas (PLACSP y, si los activas, el portal de la Comunidad de Madrid, los datos abiertos de Cataluña y el BOE), tu proveedor de IA, tu SMTP y, si lo activas, Google Drive. Los datos de CV
 de las personas solo llegan a Hermes en el perfil de oferta, nunca a los demás agentes.
 
 ## Documentación

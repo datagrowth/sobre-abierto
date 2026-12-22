@@ -137,6 +137,12 @@ flowchart TD
   de las entradas. El feed marca «+02:00» todo el año y son horas peninsulares: el desfase se descarta. Pasada la última
   página sigue dando páginas vacías, que son el final. En modo `comparar`, lo que traería queda en `fuentes_comparadas`,
   y al activar la fuente se vuelve a leer la ventana entera.
+- **Cataluña (`cataluna/`) se pregunta, no se recorre.** Sus datos abiertos son una tabla con una fila por lote que se
+  carga una vez al día: cada carga se pide lo publicado desde la anterior y todo lo que sigue en plazo, porque ampliar un
+  plazo no cambia ninguna fecha. Lo que cambia así lleva la hora de la carga. La consulta puede traer solo los lotes que
+  se han movido, de modo que los expedientes con lotes se vuelven a pedir enteros antes de guardarlos. Si la carga cambia a
+  mitad de la lectura, la marca no avanza. Los códigos de fase, tipo y resultado son los que la PLACSP da a esas mismas
+  licitaciones. Una fila que deja de salir no cierra nada.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige

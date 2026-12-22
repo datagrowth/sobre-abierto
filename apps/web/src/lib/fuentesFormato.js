@@ -8,7 +8,10 @@ export const FUENTES_PLACSP = {
   agregadas: 'Plataformas agregadas (CCAA y locales)',
 };
 /** Las plataformas que se leen directamente, sin esperar a que la PLACSP las agregue. */
-export const FUENTES_DIRECTAS = { madrid: 'Portal de contratación de la Comunidad de Madrid' };
+export const FUENTES_DIRECTAS = {
+  madrid: 'Portal de contratación de la Comunidad de Madrid',
+  cataluna: 'Plataforma de contratación pública de la Generalitat de Catalunya',
+};
 export const NOMBRE_FUENTE = { ...FUENTES_PLACSP, ...FUENTES_DIRECTAS, boe: 'Boletín Oficial del Estado (BOE)' };
 
 /** El estado de cada fuente: con la ingesta en marcha lo da ella; parada, lo guardado. */

@@ -1,7 +1,7 @@
 // Guardar lo que dice cada fuente en una sola licitación, la reconozca por su id de origen o por su clave.
 import { urlAnuncioBoe } from './boe/cruce.js';
 import { claveOrigen, guardarClave } from './claves.js';
-import { autoridad, type FuenteRadar } from './fuentes.js';
+import { autoridad, sinPliegos, type FuenteRadar } from './fuentes.js';
 import { fusionar, type Version } from './fusion.js';
 import { paradaDesde } from './relevo.js';
 import { VERSION_MAPPER, type LicitacionData } from './placsp/mapper.js';
@@ -98,6 +98,15 @@ export function versionConocida(db: Db, l: Identidad): string | null {
   );
 }
 
+/** Lo último que dijo una fuente de una licitación, tal como se guardó, o null. No lo hay si solo la trae la PLACSP. */
+export function ultimaVersion(db: Db, { fuente, atom_id }: Identidad): LicitacionData | null {
+  const datos = db
+    .prepare('SELECT datos FROM licitacion_fuentes WHERE fuente = ? AND id_externo = ?')
+    .pluck()
+    .get(fuente, atom_id) as string | undefined;
+  return datos ? (JSON.parse(datos) as LicitacionData) : null;
+}
+
 /** `primera`: cuándo la trajo esta fuente por primera vez, si fue antes de tener más de una. */
 function apuntar(db: Db, id: string, l: LicitacionData, mapper: number | null, primera?: string): void {
   const ahora = new Date().toISOString();
@@ -184,7 +193,7 @@ export function guardarDeFuente(
     const { mapper } = JSON.parse(fila.datos) as { mapper?: number };
     apuntar(db, id, desdeFila(fila), mapper ?? 0, fila.vista_en);
   }
-  apuntar(db, id, l, l.fuente === 'boe' ? null : VERSION_MAPPER);
+  apuntar(db, id, l, sinPliegos(l.fuente) ? null : VERSION_MAPPER);
   guardarClave(db, id, l.url);
   return { id, guardado: recomponer(db, id, l, origen) };
 }
