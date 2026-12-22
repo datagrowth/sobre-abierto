@@ -1,7 +1,7 @@
 // Fugas entre sobres: lo que la memoria (juicio de valor) no puede decir porque va en otros archivos.
 import { textoComparable } from '../temas.js';
 import type { GuionBaseData } from './guion.js';
-import { archivosEconomicos } from './guionLotes.js';
+import { archivosEconomicos, ofertasEconomicas } from './guionLotes.js';
 import { marcasVigilables } from './guionRevision.js';
 
 // Los pliegos lo castigan con la exclusión («no podrán hacer mención a ninguno de los aspectos incluidos como
@@ -16,6 +16,7 @@ import { marcasVigilables } from './guionRevision.js';
 // - importes y bajas de frases que hablan de la oferta (precio, presupuesto, coste, IVA…). Un
 //   importe que no habla de ella (el ejemplo de un método de valoración: «página a 4.000 €») no
 //   es fuga: se avisa aparte (importesSueltos) y lo revisa una persona;
+// - si lo que se oferta es un porcentaje («Comisión de agencia»), cualquier % junto a esa palabra;
 // - los anexos de esos archivos («Anexo V»);
 // - los ecos de lo que se declara en ellos: la frase dice lo mismo con otras palabras (p. ej.
 //   «accederá a lo imprescindible para resolver el problema de acceso» frente a la declaración
@@ -49,6 +50,8 @@ export type ContextoFugas = {
   rubrica?: string[];
   // Dónde va la oferta económica (para el mensaje de los importes).
   economica?: string;
+  // Qué porcentaje se oferta, por su palabra principal («comision»); vacío si se oferta en euros.
+  porcentajes?: string[];
   // Un automático de otro archivo puntúa la experiencia, titulación o certificaciones del equipo:
   // los años junto al nombre de alguien del equipo lo delatan (p. ej. un criterio de experiencia).
   meritos?: { criterio: string; archivo: string; nombres: string[] };
@@ -123,6 +126,8 @@ export function frases(texto: string): string[] {
 
 const importesDe = (frase: string): string[] =>
   IMPORTES.flatMap((re) => [...frase.matchAll(re)].map((m) => m[0].trim()));
+const porcentajesDe = (frase: string): string[] =>
+  [...frase.matchAll(/\b\d{1,3}(?:[.,]\d{1,4})?\s?(?:%|por ciento)/gi)].map((m) => m[0].trim());
 const hablaDeLaOferta = (frase: string): boolean => DE_LA_OFERTA.test(textoComparable(frase));
 
 /** Importes de frases que no hablan de la oferta: no son fuga, pero una persona debe verlos. */
@@ -321,6 +326,14 @@ function economicaDe(g: Guion): { economica?: string } {
   return a ? { economica: a } : {};
 }
 
+const nucleoDelPorcentaje = (g: Guion): string[] => [
+  ...new Set(
+    ofertasEconomicas(g as GuionBaseData).flatMap((o) =>
+      o.porcentaje ? [...conceptos(o.porcentaje.concepto)].slice(0, 1) : [],
+    ),
+  ),
+];
+
 /** Lo que se vigila en una memoria con este guion y estas decisiones (vacío si el guion no trae memoria). */
 export function contextoDeFugas(e: EntradaFugas): ContextoFugas {
   const mem = e.guion.memoria;
@@ -340,6 +353,7 @@ export function contextoDeFugas(e: EntradaFugas): ContextoFugas {
     ecos: ecosDe(e.guion, automaticos, e.decididos ?? []),
     rubrica: [...conceptos(textosRubrica(mem).join(' '))],
     ...economicaDe(e.guion),
+    porcentajes: nucleoDelPorcentaje(e.guion),
   };
 }
 
@@ -373,7 +387,9 @@ function enFrase(frase: string, n: string, ctx: ContextoFugas): Omit<Fuga, 'cita
     )
     .map(({ tipo, marca, criterio, archivo }) => ({ tipo, marca, criterio, archivo }));
   const economica = ctx.economica ?? 'el archivo de la oferta económica';
-  const importes = (hablaDeLaOferta(frase) ? importesDe(frase) : []).map((m) => ({
+  const porcentajes = (ctx.porcentajes ?? []).some((c) => deLaFrase.has(c)) ? porcentajesDe(frase) : [];
+  const deImporte = hablaDeLaOferta(frase) ? importesDe(frase) : [];
+  const importes = [...deImporte, ...porcentajes].map((m) => ({
     tipo: 'importe' as const,
     marca: m,
     criterio: 'Oferta económica',

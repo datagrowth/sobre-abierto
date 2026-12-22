@@ -148,7 +148,8 @@ export function contextoPrecio(dbLic: Db, id: string, lote: string | null): Resu
   const oe = guion ? ofertaDeLote(guion.datos, lote) : null;
   return ok({
     organo: resumenOrgano(adjudicacionesDelOrgano(dbLic, fila)),
-    un_licitador: escenarioUnLicitador(oe?.formula),
+    // Habla de bajas: en una oferta en porcentaje no las hay.
+    un_licitador: oe?.porcentaje ? null : escenarioUnLicitador(oe?.formula),
     indicios: indiciosDe(dbLic, id, lote),
     nota: NOTA_CONTEXTO,
   });

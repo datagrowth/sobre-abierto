@@ -2,8 +2,8 @@
 // importe global. Puro, con tests. Gemela de oferta/partesPrecio.ts en el servidor, que es quien deja el total
 // pendiente en los documentos.
 import { importeDeOferta } from './contextoPrecioFormato.js';
-import { TIPO_GENERAL } from './datosAnexoFormato.js';
 import { importeFijo, lineasOfertadas, referenciaPrecio } from './ofertaFormato.js';
+import { impuestoDe } from './porcentajeOferta.js';
 import { eurosPorUnidad } from './preciosFormato.js';
 
 const TOLERANCIA = 0.01;
@@ -18,12 +18,13 @@ function sumaDeLineas(oe) {
 
 /**
  * Lo que falta (o sobra, en negativo) para que Σ máximo × cantidad más las partes fijas llegue al presupuesto. null si
- * cuadra o si no se puede comparar: sin líneas, sin algún máximo o cantidad, sin presupuesto, o una oferta de varios lotes.
+ * cuadra o si no se puede comparar: sin líneas, sin algún máximo o cantidad, sin presupuesto, o una oferta de varios
+ * lotes o en porcentaje.
  */
 export function descuadreDe(oe) {
   const presupuesto = oe?.presupuesto_base;
   const lineas = sumaDeLineas(oe);
-  if (!presupuesto || lineas === null || (oe.lotes ?? []).length > 1) return null;
+  if (!presupuesto || lineas === null || (oe.lotes ?? []).length > 1 || oe.porcentaje) return null;
   const suma = centimos(lineas + importeFijo(oe));
   const diferencia = centimos(presupuesto - suma);
   if (Math.abs(diferencia) <= presupuesto * TOLERANCIA) return null;
@@ -76,13 +77,6 @@ export function preciosDerivados(importe, oe) {
   return oe.precios_unitarios
     .filter((l) => l.maximo != null)
     .map((l) => ({ concepto: l.concepto, unidad: l.unidad, precio: centimos((l.maximo * importe) / maximo) }));
-}
-
-/** El impuesto decidido en la oferta (datos del anexo) o, si no, el del guion con su tipo general; null si no se sabe. */
-function impuestoDe(datosAnexo, oe) {
-  const decidido = datosAnexo?.impuesto;
-  const nombre = decidido?.tipo ?? oe?.impuesto_aparte ?? null;
-  return nombre ? { nombre, tipo: decidido?.porcentaje ?? TIPO_GENERAL[nombre] ?? 0 } : null;
 }
 
 /**

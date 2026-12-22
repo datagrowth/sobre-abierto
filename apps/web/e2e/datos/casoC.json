@@ -3714,7 +3714,7 @@
       "avisos": [
         "Faltan datos de la empresa en Ajustes › Empresa: domicilio, correo electrónico, teléfono.",
         "El domicilio de la empresa no trae código postal y municipio (Ajustes › Empresa): el lugar de la firma queda en blanco.",
-        "El precio está sin decidir: los huecos del importe quedan vacíos.",
+        "El precio está sin decidir: los huecos del precio quedan vacíos.",
         "Según el guion la prestación está exenta de impuesto: confírmalo en el pliego antes de presentar.",
         "El precio se oferta por hora: el importe de las decisiones es el precio unitario."
       ]

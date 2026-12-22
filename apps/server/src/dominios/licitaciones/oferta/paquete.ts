@@ -704,6 +704,7 @@ type FilaRegistro = {
   presupuesto: number | null;
   unidad: string | null;
   precio_unitario: number | null;
+  porcentaje?: { concepto: string; valor: number };
 };
 export type EstadoPaquete = {
   vigente: PaqueteVigente | null;
@@ -747,6 +748,15 @@ function registroDe(db: Db, plan: Plan): FilaRegistro[] {
     .filter((o) => !o.pendiente && !hechos.has(o.lote ?? ''))
     .map((o) => {
       const oe = ofertaDeLote(g, o.lote);
+      if (oe?.porcentaje)
+        return {
+          lote: o.lote ?? '',
+          importe_ofertado: null,
+          presupuesto: null,
+          unidad: null,
+          precio_unitario: null,
+          ...(o.porcentaje == null ? {} : { porcentaje: { concepto: oe.porcentaje.concepto, valor: o.porcentaje } }),
+        };
       const una = lineaUnica(oe);
       const precio = una ? (o.unitarios.find((u) => u.concepto === una.concepto)?.precio ?? null) : null;
       return {

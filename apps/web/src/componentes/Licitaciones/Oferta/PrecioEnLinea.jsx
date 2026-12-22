@@ -34,6 +34,7 @@ import {
   textoTotal,
   totalDe,
 } from '../../../lib/desglosePrecio';
+import { impuestoDe, leerPorcentaje, textoIngresos, textoLimites } from '../../../lib/porcentajeOferta';
 import { eurosPorUnidad } from '../../../lib/preciosFormato';
 import { precioLote } from '../../../lib/idsPrueba';
 import useGuardarConImpacto from '../../../hooks/useGuardarConImpacto';
@@ -125,6 +126,45 @@ function Lineas({ lote, oe, fila, poner, umbral }) {
       etiqueta={`${u.concepto} (por ${lineas[i]?.unidad ?? 'unidad'}${lineas[i]?.cantidad != null ? ` × ${lineas[i].cantidad}` : ''})`}
     />
   ));
+}
+
+// Lo que se oferta es un porcentaje: ni baja, ni umbral, ni sugerido, ni total en euros. Los ingresos son solo para
+// quien decide: no salen en ningún documento.
+function Porcentaje({ lote, oe, fila, poner, decisiones }) {
+  const p = oe.porcentaje;
+  const { data } = leerPorcentaje(fila.porcentaje, p);
+  const ingresos = textoIngresos(data, p, impuestoDe(decisiones?.datos?.datos_anexo ?? null, oe));
+  return (
+    <>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: TIPO.texto, color: TINTA, flex: '0 1 220px' }}>{p.concepto}</span>
+        <input
+          className="input-field"
+          inputMode="decimal"
+          value={fila.porcentaje}
+          onChange={(e) => poner({ ...fila, porcentaje: e.target.value })}
+          placeholder="p. ej. 2"
+          aria-label={`${p.concepto}, en porcentaje`}
+          data-testid={precioLote(lote)}
+          data-foco={`precio.${lote}`}
+          style={{ width: 140 }}
+        />
+        <span style={{ fontSize: TIPO.texto, color: TINTA }}>%</span>
+      </div>
+      {ingresos && (
+        <div
+          className="tabular-nums"
+          data-testid={`${precioLote(lote)}-ingresos`}
+          style={{ fontSize: TIPO.pequeno, color: TINTA }}
+        >
+          {ingresos}
+        </div>
+      )}
+      <div data-testid={`${precioLote(lote)}-limites`} style={{ fontSize: TIPO.pequeno, color: TINTA_2 }}>
+        {textoLimites(p)}
+      </div>
+    </>
+  );
 }
 
 // Solo con un precio por lote: con varios conceptos, la sugerencia (del total) no dice cuál.
@@ -224,6 +264,22 @@ function Total({ lote, oe, oeGuion, fila, decisiones }) {
   );
 }
 
+function EnEuros({ lote, oe, oeGuion, fila, poner, decisiones, sugerido, conSugerencias }) {
+  return (
+    <>
+      <Lineas lote={lote} oe={oe} fila={fila} poner={poner} umbral={umbralBaja(sugerido, oe)} />
+      <Total lote={lote} oe={oe} oeGuion={oeGuion} fila={fila} decisiones={decisiones} />
+      <Resolver lote={lote} oeGuion={oeGuion} fila={fila} poner={poner} />
+      <div data-testid={`${precioLote(lote)}-umbral`} style={{ fontSize: TIPO.pequeno, color: TINTA_2 }}>
+        {textoUmbral(sugerido, oe)}
+      </div>
+      {conSugerencias && (
+        <Sugerencias lote={lote} oe={oe} sugerido={sugerido} onUsar={(n) => poner(conPrimerPrecio(fila, n))} />
+      )}
+    </>
+  );
+}
+
 // Lo que dijo el PATCH vale hasta que llega la oferta recargada (si se recarga tarde, el estado
 // no vuelve a «Pendiente» después de guardar).
 function useGuardado(decisiones, lote) {
@@ -290,7 +346,6 @@ export default function PrecioEnLinea({
     alGuardar,
   });
   const estado = estadoPrecio({ guardado, borrador: fila, sugerido });
-  const umbral = umbralBaja(sugerido, oe);
   const pedirGuardar = () => {
     const r = leerPreciosLote(fila, oeGuion);
     setError(r.error);
@@ -308,14 +363,10 @@ export default function PrecioEnLinea({
         </span>
         {sucio && <span style={{ color: RIESGO }}>● sin guardar</span>}
       </div>
-      <Lineas lote={lote} oe={oe} fila={fila} poner={poner} umbral={umbral} />
-      <Total lote={lote} oe={oe} oeGuion={oeGuion} fila={fila} decisiones={decisiones} />
-      <Resolver lote={lote} oeGuion={oeGuion} fila={fila} poner={poner} />
-      <div data-testid={`${precioLote(lote)}-umbral`} style={{ fontSize: TIPO.pequeno, color: TINTA_2 }}>
-        {textoUmbral(sugerido, oe)}
-      </div>
-      {!sinRecalcular && (
-        <Sugerencias lote={lote} oe={oe} sugerido={sugerido} onUsar={(n) => poner(conPrimerPrecio(fila, n))} />
+      {oe?.porcentaje ? (
+        <Porcentaje lote={lote} oe={oe} fila={fila} poner={poner} decisiones={decisiones} />
+      ) : (
+        <EnEuros {...{ lote, oe, oeGuion, fila, poner, decisiones, sugerido }} conSugerencias={!sinRecalcular} />
       )}
       <div>
         <Boton
@@ -334,7 +385,7 @@ export default function PrecioEnLinea({
       {otras.length > 0 && (
         <Aviso tono="aviso">Precio guardado. Sigue pendiente en otras partes: {otras.join(' ')}</Aviso>
       )}
-      {conContexto && (
+      {conContexto && !oe?.porcentaje && (
         <ContextoPrecio
           id={id}
           lote={lote}

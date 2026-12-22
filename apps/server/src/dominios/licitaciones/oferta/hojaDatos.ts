@@ -12,6 +12,7 @@ import { guionVigente, type AutomaticoGuion, type GuionBaseData, type OfertaEcon
 import { automaticoDe, claveCriterio, lineasOfertadas, ofertaDeLote, ofertaParaLotes, tramosDe } from './guionLotes.js';
 import { lotesConDescuadre } from './desglosePrecio.js';
 import { centimos, conAjustes, importeFijo } from './partesPrecio.js';
+import { textoPorcentaje } from './porcentajeOferta.js';
 import { importeDeLote, importeMaximo, preciosDerivados, type OfertaLoteData } from './preciosOferta.js';
 
 // Empresa y su representante, licitación, lotes, importe con su impuesto y la baja, y los criterios automáticos a
@@ -168,9 +169,25 @@ export function impuestoDe(
 
 const textoTipo = (n: number): string => CIFRA.format(n);
 
+const valorImpuesto = ({ impuesto, tipo }: Impuesto): string | null => {
+  if (impuesto === 'exento') return 'Exento';
+  return impuesto && tipo !== null ? `${impuesto} ${textoTipo(tipo)} %` : null;
+};
+
+// Una oferta en porcentaje no lleva importe, cuota, total ni baja: con esos huecos, alguien los rellenaría.
+function camposDelPorcentaje(f: Fuentes, x: LoteOferta, grupo: string): CampoHoja[] {
+  const n = x.o && !x.o.pendiente ? (x.o.porcentaje ?? null) : null;
+  return [
+    campo(grupo, `Porcentaje ofertado · ${x.oe!.porcentaje!.concepto}`, n === null ? null : textoPorcentaje(n)),
+    campo(grupo, 'Impuesto', valorImpuesto(impuestoDe(f.decisiones, x.oe))),
+  ];
+}
+
 function camposDeLote(f: Fuentes, x: LoteOferta, grupo: string): CampoHoja[] {
+  if (x.oe?.porcentaje) return camposDelPorcentaje(f, x, grupo);
   const importe = importeDe(f, x);
-  const { impuesto, tipo } = impuestoDe(f.decisiones, x.oe);
+  const imp = impuestoDe(f.decisiones, x.oe);
+  const { impuesto, tipo } = imp;
   const unidad = unidadUnica(x.oe);
   const euros = (n: number) => `${textoEuros(n)}${unidad ? ` por ${unidad}` : ''}`;
   const cuota = importe !== null && tipo !== null ? Math.round(importe * tipo) / 100 : null;
@@ -184,11 +201,7 @@ function camposDeLote(f: Fuentes, x: LoteOferta, grupo: string): CampoHoja[] {
     ...preciosUnitarios(f, grupo, x),
     ...partesFijas(grupo, x, importe),
     campo(grupo, 'Importe sin impuestos', importe === null ? null : euros(importe)),
-    campo(
-      grupo,
-      'Impuesto',
-      impuesto === 'exento' ? 'Exento' : impuesto && tipo !== null ? `${impuesto} ${textoTipo(tipo)} %` : null,
-    ),
+    campo(grupo, 'Impuesto', valorImpuesto(imp)),
     campo(grupo, `Cuota de ${nombre}`, cuota === null ? null : euros(cuota)),
     campo(grupo, `Total con ${nombre}`, cuota === null || importe === null ? null : euros(importe + cuota)),
     campo(grupo, 'Baja sobre el presupuesto', baja),
@@ -267,6 +280,7 @@ function avisosDe(f: Fuentes, campos: CampoHoja[]): string[] {
   const impuesto = f.decisiones?.datos_anexo?.impuesto ? null : (lotes[0]?.oe?.impuesto_aparte ?? null);
   const decidido = Boolean(f.decisiones?.datos_anexo?.impuesto);
   const unidad = unidadUnica(lotes[0]?.oe ?? null);
+  const enPorcentaje = lotes.find((x) => x.oe?.porcentaje)?.oe?.porcentaje;
   const sinTotal = lotes.filter((x) => x.o && !x.o.pendiente && f.sinTotal(x.lote));
   const pendientes = f.decisiones ? lotes.filter((x) => !x.o || x.o.pendiente) : [];
   return [
@@ -284,7 +298,7 @@ function avisosDe(f: Fuentes, campos: CampoHoja[]): string[] {
       ? 'Aún no se han fijado las decisiones de la oferta: faltan los lotes, el precio y los criterios automáticos.'
       : null,
     pendientes.length
-      ? `El precio está sin decidir${lotes.length > 1 ? ` (${pendientes.map((x) => `lote ${x.lote}`).join(', ')})` : ''}: los huecos del importe quedan vacíos.`
+      ? `El precio está sin decidir${lotes.length > 1 ? ` (${pendientes.map((x) => `lote ${x.lote}`).join(', ')})` : ''}: los huecos del precio quedan vacíos.`
       : null,
     sinTotal.length
       ? `El desglose del precio no suma el presupuesto${sinTotal[0]!.lote ? ` (${sinTotal.map((x) => `lote ${x.lote}`).join(', ')})` : ''}: el total queda vacío hasta que se resuelva en la Revisión.`
@@ -296,6 +310,9 @@ function avisosDe(f: Fuentes, campos: CampoHoja[]): string[] {
       ? `${impuesto} al ${TIPO_GENERAL[impuesto]} % (tipo general): confirma el tipo en el pliego antes de presentar.`
       : null,
     unidad ? `El precio se oferta por ${unidad}: el importe de las decisiones es el precio unitario.` : null,
+    enPorcentaje
+      ? `Se oferta un porcentaje («${enPorcentaje.concepto}»), no un importe: en el modelo va el porcentaje, nunca una cifra en euros.`
+      : null,
     f.guion && !impuesto && !decidido ? 'El guion no dice qué impuesto va aparte: confírmalo en el pliego.' : null,
   ].filter((a): a is string => a !== null);
 }

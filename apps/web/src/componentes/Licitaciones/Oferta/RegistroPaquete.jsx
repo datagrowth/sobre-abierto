@@ -1,5 +1,5 @@
 // «Registrar presentación del paquete vN»: una fila por lote precargada con lo decidido
-// (importe o precio por unidad, con la baja sobre su máximo) y un registro por lote, como
+// (importe o precio por unidad, con la baja sobre su máximo, o porcentaje) y un registro por lote, como
 // hasta ahora. Al registrarlo, la versión se copia sola a DOCUMENTACION PRESENTADA.
 // Con filas de las comprobaciones que impiden presentar (`impiden`), el botón se apaga y dice cuáles:
 // registrar es afirmar que se presentó, y el servidor también lo frena. Se puede registrar
@@ -71,6 +71,9 @@ async function enviar(id, cuerpos) {
   }
 }
 
+const queEs = (f) => f.porcentaje?.concepto ?? (f.unidad ? `Precio por ${f.unidad}` : 'Importe');
+const enQue = (f) => (f.porcentaje ? '%' : f.unidad ? `€ por ${f.unidad}` : '€ sin impuestos');
+
 function Filas({ filas, poner }) {
   return filas.map((f, i) => (
     <label
@@ -83,10 +86,10 @@ function Filas({ filas, poner }) {
         inputMode="decimal"
         value={f.valor}
         onChange={(e) => poner(i, e.target.value)}
-        aria-label={`${f.unidad ? `Precio por ${f.unidad}` : 'Importe'}${f.lote ? ` del lote ${f.lote}` : ''}`}
+        aria-label={`${queEs(f)}${f.lote ? ` del lote ${f.lote}` : ''}`}
         style={{ width: 140 }}
       />
-      <span style={{ color: TINTA_2 }}>{f.unidad ? `€ por ${f.unidad}` : '€ sin impuestos'}</span>
+      <span style={{ color: TINTA_2 }}>{enQue(f)}</span>
     </label>
   ));
 }

@@ -53,10 +53,10 @@ const comparable = (t) =>
  * El importe del lote, con la misma cuenta que el servidor (importeDeLote): sin líneas de precio
  * en el guion (o con un importe global), el total; con ellas, Σ precio × cantidad, casando el concepto sin
  * mayúsculas ni tildes (null si falta un precio o una cantidad); en los dos casos, más las partes fijas del
- * pliego. Así el margen no sale de otra cuenta.
+ * pliego. Así el margen no sale de otra cuenta. null si se oferta un porcentaje.
  */
 export function importeDeOferta(oferta, oe) {
-  if (!oferta) return null;
+  if (!oferta || oe?.porcentaje) return null;
   const lineas = lineasOfertadas(oe);
   const conFijo = (n) => Math.round((n + importeFijo(oe)) * 100) / 100;
   if (!lineas.length) return typeof oferta.importe === 'number' ? conFijo(oferta.importe) : null;

@@ -224,3 +224,56 @@ test('should_complete_the_total_and_save_the_missing_part_with_the_price', async
     { lote: '3', importe: 9_000, unitarios: [], ajuste: { tipo: 'ofertada', importe: 8_000 } },
   ]);
 });
+
+test('should_offer_a_percentage_and_never_save_it_as_euros', async ({ page }) => {
+  // Arrange: en el lote 3 se oferta una comisión del 0 al 10 % sobre una bolsa que ya la incluye
+  await servirFixture(page, 'casoC');
+  const oferta = leerDatos('casoC')[`GET ${API}/oferta`].body;
+  const comision = {
+    concepto: 'Comisión de agencia',
+    minimo: 0,
+    maximo: 10,
+    decimales: 0,
+    gana: 'menor',
+    base: { importe: 102_000, con_impuestos: false, incluye_porcentaje: true },
+  };
+  const lote3 = { ...oferta.guion.datos.oferta_economica, lotes: ['3'], precios_unitarios: [], porcentaje: comision };
+  const guion = { ...oferta.guion, datos: { ...oferta.guion.datos, ofertas_economicas: [lote3] } };
+  const guardados = [];
+  await page.route(`**${API}/oferta`, (route) => json(route, { ...oferta, guion }));
+  await page.route(`**${API}/oferta/impacto`, (route) =>
+    json(route, { afectadas: [], se_mantiene: [], resumen: 'No cambia nada de lo hecho.' }),
+  );
+  await page.route(
+    (url) => url.pathname === `${API}/oferta/decisiones/precio`,
+    (route) => {
+      guardados.push(route.request().postDataJSON().valor);
+      return json(route, { version: 2, datos: {}, avisos: [], problemas_otras: [] });
+    },
+  );
+  await page.goto(RUTA);
+  const precio = fila(page);
+  const campo = precio.getByTestId('precio-lote-3');
+
+  // Assert: sin baja, umbral ni precio sugerido
+  await expect(precio.getByTestId('precio-lote-3-limites')).toHaveText(
+    'Comisión de agencia: del 0 % al 10 %, sin decimales. Puntúa más el menor.',
+  );
+  await expect(precio.getByTestId('precio-lote-3-umbral')).toHaveCount(0);
+  await expect(precio.getByTestId('precio-lote-3-total')).toHaveCount(0);
+
+  // Act: fuera de los límites no se guarda
+  await campo.fill('12');
+  await precio.getByTestId('precio-lote-3-guardar').click();
+  await expect(precio).toContainText('la oferta se excluiría');
+  expect(guardados).toEqual([]);
+
+  // Act: un 2 %
+  await campo.fill('2');
+  await expect(precio.getByTestId('precio-lote-3-ingresos')).toContainText('Ingresos: 2.000,00 € sin impuestos');
+  await precio.getByTestId('precio-lote-3-guardar').click();
+
+  // Assert
+  await expect.poll(() => guardados.length).toBe(1);
+  expect(guardados[0]).toMatchObject([{ lote: '3', importe: null, unitarios: [], porcentaje: 2 }]);
+});

@@ -70,6 +70,7 @@ export function cambioDeRespuesta(pregunta, accion) {
   if (!pregunta || pregunta.estado !== 'hecha' || !accion) return null;
   switch (accion.tipo) {
     case 'precio':
+    case 'porcentaje':
       return { decisiones: { precio: { lote: accion.lote } } };
     case 'automatico':
       return { decisiones: { automaticos: true } };
@@ -101,6 +102,8 @@ export const tonoOpcion = (o) => (o.hermes ? 'hermes' : (TONO[o.tono] ?? 'neutro
 /** El texto de ayuda de la caja de texto, según lo que haga el texto libre de la pregunta. */
 export function ayudaTexto(p) {
   if (!p?.libre) return null;
+  if (p.opciones?.some((o) => o.pide === 'porcentaje'))
+    return 'Escribe solo el porcentaje («2 %» o «2,5»); el 0 también vale.';
   if (p.seccion === 'precio') return 'Escribe el importe sin impuestos («29.280») o la baja («8,5 % de baja»).';
   if (p.seccion === 'lotes' || p.clave === 'dato_anexo:orden_lotes') return 'Escribe los lotes («1 y 3»).';
   if (p.seccion === 'enfoque') return 'Escribe las indicaciones para la memoria.';

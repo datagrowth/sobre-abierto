@@ -1,6 +1,6 @@
 // Los textos del paquete de presentación (puro): valores a teclear en la sede, lote a lote, e INSTRUCCIONES.md.
 import { textoEuros } from '../../../nucleo/empresa.js';
-import { eurosEnLetras } from '../../../nucleo/enLetras.js';
+import { eurosEnLetras, porcentajeEnLetras } from '../../../nucleo/enLetras.js';
 import type { DecisionesData } from './decisiones.js';
 import { paresDeAutomaticos } from './decisiones.js';
 import type { AutomaticoGuion, GuionBaseData, OfertaEconomicaLoteData } from './guion.js';
@@ -8,6 +8,7 @@ import { automaticoDe, ofertaDeLote, tramosDe } from './guionLotes.js';
 import { impuestoDe } from './hojaDatos.js';
 import type { Comprobacion } from './paqueteComprobaciones.js';
 import { conAjustes, importeFijo } from './partesPrecio.js';
+import { textoPorcentaje } from './porcentajeOferta.js';
 import { importeDeLote, preciosDerivados } from './preciosOferta.js';
 import { textoComparable } from '../temas.js';
 import { sinImportes } from './comprobacionesCoherencia.js';
@@ -98,6 +99,17 @@ function valoresDeLote(
     economico: true,
   });
   if (o.pendiente) return [v('Precio', 'PENDIENTE: fíjalo en Decisiones antes de presentar')];
+  // Aunque quedara un importe de un guion anterior, aquí no sale ninguna cifra en euros.
+  if (oe?.porcentaje)
+    return [
+      v(
+        oe.porcentaje.concepto,
+        o.porcentaje == null
+          ? 'PENDIENTE: fija el porcentaje en Decisiones antes de presentar'
+          : `${textoPorcentaje(o.porcentaje)} (${porcentajeEnLetras(o.porcentaje)})`,
+      ),
+      ...valoresImpuesto(d, oe, null, v),
+    ];
   // Con un importe global, los precios de las líneas son los de la misma baja: el modelo puede pedirlos además.
   const decididos = !oe?.importe_global ? o.unitarios : sinTotal ? [] : preciosDerivados(o, oe);
   const lineas = (oe?.precios_unitarios ?? []).flatMap((l) => {

@@ -74,7 +74,13 @@ la Revisión.
   misma baja** (se pasa a un importe único para todo). Rellenan el formulario; se guarda con «Guardar precio» y se puede
   deshacer. Debajo del precio se ve en vivo el **total sin y con impuesto**, la baja y lo que es fijo; con un
   importe único, también en cuánto queda cada línea del pliego con esa baja. Son las mismas cifras que salen en la hoja
-  de datos, en los valores a teclear y en el registro. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
+  de datos, en los valores a teclear y en el registro. Si lo que se oferta es **un porcentaje** (una comisión de agencia,
+  por ejemplo), se escribe el porcentaje y nunca un importe: la fila enseña el mínimo, el máximo y los decimales que
+  admite el pliego y cuál puntúa más, y no deja guardar uno que se salga. El 0 % es una oferta; el campo vacío, no. No hay baja,
+  umbral ni precio sugerido, y tampoco escenarios ni comparación con otras adjudicaciones en euros. Si el guion dice sobre
+  qué cantidad se aplica, se ve lo que se ingresaría como mucho; cuando esa cantidad ya incluye la comisión, se calcula
+  sobre lo que queda para comprar (de 102.000 € con un 2 %, 2.000 € son comisión). Los ingresos solo salen aquí: la hoja
+  de datos, los valores a teclear y el registro llevan el porcentaje. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
   pudo comprobar** (abierto, con «Lo he comprobado» fila a fila).
 - **Detalle de la oferta** (Guion, Decisiones, Equipo, Memoria y Documentos), en la Oferta
   debajo del asistente, un apartado a la vista. Cerrarlo no pierde lo

@@ -22,6 +22,7 @@ import {
   textoParteFija,
   textoPrecioUnitario,
 } from '../../../lib/ofertaFormato';
+import { textoLimites } from '../../../lib/porcentajeOferta';
 import { Enlace, Subtitulo } from '../../comun/listas';
 import { Aviso, Boton, Chip } from '../../ui';
 import { dividirPorLotes, prohibicionesVisibles, textoCambiosGuion } from '../../../lib/guionVista';
@@ -266,6 +267,11 @@ function OfertaEconomica({ oe }) {
         {oe.modelo ? ` · modelo ${oe.modelo}` : ''} · va en {oe.archivo}
         {cita(oe) ? ` · ${cita(oe)}` : ''}
       </div>
+      {oe.porcentaje && (
+        <div className="tabular-nums" data-testid="guion-porcentaje" style={{ ...texto, marginTop: 4 }}>
+          Se oferta un porcentaje, no un importe. {textoLimites(oe.porcentaje)}
+        </div>
+      )}
       {oe.precios_unitarios.length > 0 && (
         <ul
           aria-label={`Precios unitarios${lotes ? ` del ${lotes.toLowerCase()}` : ''}`}
