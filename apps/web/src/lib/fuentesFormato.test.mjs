@@ -32,6 +32,18 @@ test('should_warn_when_only_the_gazette_has_announced_it', () => {
   );
 });
 
+test('should_cite_the_portal_it_was_read_from_and_the_date_of_its_data', () => {
+  const madrid = { fuente: 'madrid', url: 'https://madrid.example/1', actualizada_en: '2026-12-18T09:30:00+01:00' };
+  const texto = (...procedencia) => lineasProcedencia({ ...procedencia[0], procedencia }).map((l) => l.texto);
+  const [sola, ...mas] = texto(madrid);
+  assert.deepEqual(mas, []);
+  assert.match(sola, /Comunidad de Madrid, datos del [^.]*18 dic[^.]*\. La PLACSP todavía no la ha recogido\.$/);
+  const agregada = { fuente: 'agregadas', url: madrid.url };
+  const [enLasDos, ...otras] = texto(agregada, madrid);
+  assert.deepEqual(otras, [], 'no repite que viene de una plataforma autonómica');
+  assert.match(enLasDos, /La PLACSP también la recoge\.$/);
+});
+
 test('should_tell_the_gazette_apart_from_the_platform_that_publishes_it', () => {
   // La trajo antes el BOE: sigue siendo de la PLACSP en cuanto la entrega.
   const textos = (f) => lineasProcedencia(f).map((l) => l.texto);

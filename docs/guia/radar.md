@@ -21,6 +21,26 @@ La PLACSP es la fuente principal y está siempre activa. Las demás se activan e
 ([variables de entorno](../referencia/variables-de-entorno.md)) y siguen trayendo licitaciones aunque ella se pare. El
 mismo expediente se ve una sola vez, con los datos de todas.
 
+**Portal de contratación de la Comunidad de Madrid.** La PLACSP recoge lo que publica una vez al día; leído directamente
+llega a los pocos minutos y sigue llegando aunque la PLACSP se pare.
+
+- La primera vez lee todo lo que ofrece el portal, unas dos semanas; después, cada 15 minutos, lo nuevo.
+- Trae los datos, los lotes, los pliegos y las adjudicaciones. No trae el presupuesto con IVA, los criterios ni el NIF del
+  órgano: si la PLACSP los tiene, se completan al llegar su copia.
+- Manda lo que dice el portal. Si lleva 12 horas sin poder leerse, o 72 sin publicar nada, manda la copia de la PLACSP
+  en lo que haya cambiado después, y vuelve a mandar el portal cuando se recupera.
+- Si la instalación está parada más de dos semanas, el portal ya no ofrece lo anterior. **Cobertura confirmada**, en
+  Ajustes › Fuentes y filtros, empieza entonces en lo primero que se pudo volver a leer.
+
+En **Ajustes › Fuentes y filtros**, la tarjeta del portal cuenta lo visto por primera vez en los últimos 30 días: cuántas
+están ya en la PLACSP, cuántas son recientes y aún puede recogerlas, cuántas llevan más de dos días solo aquí y con
+cuánto adelanto llegaron las demás. Debajo salen las que siguen en plazo y no están en la PLACSP. Vale también en modo
+`comparar`, para decidir si compensa activar la fuente.
+
+Los datos son de la Comunidad de Madrid
+([datos abiertos](https://contratos-publicos.comunidad.madrid/perfil-contratante/datos-abiertos)). La ficha de cada
+licitación cita el portal y la fecha de sus datos.
+
 **Boletín Oficial del Estado (BOE).** Anuncia licitaciones del Estado y de sus entidades. No están las de
 comunidades y ayuntamientos ni los procedimientos que la ley permite publicar solo en el perfil del contratante, como el
 abierto simplificado: complementa a la PLACSP, no la sustituye.

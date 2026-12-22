@@ -18,7 +18,7 @@ import { condicionDesierta, SQL_DESIERTAS } from './desiertas/tabla.js';
 import { guardarClave, rellenarClaves, SQL_CLAVES } from './claves.js';
 import { detectarIncidencias, rellenarIncidencias, SQL_CALIDAD } from './calidad.js';
 import { rellenarParticipaciones, sembrarParticipaciones, SQL_PARTICIPACIONES } from './participaciones.js';
-import { RESULTADOS_ADJUDICADOS, RESULTADOS_DESIERTOS } from './placsp/codigos.js';
+import { CON_FASE_DE_SOLICITUD, RESULTADOS_ADJUDICADOS, RESULTADOS_DESIERTOS } from './placsp/codigos.js';
 import { normalizarOrgano, palabrasTexto } from './antecedentes/texto.js';
 import type { GuionBaseData } from './oferta/guion.js';
 import { lotesDeMemoria } from './oferta/memoriaLote.js';
@@ -73,6 +73,10 @@ CREATE TABLE IF NOT EXISTS anuncios_boe (
   id TEXT PRIMARY KEY, fecha TEXT NOT NULL, titulo TEXT NOT NULL, estado TEXT NOT NULL, motivo TEXT, clave TEXT,
   organo_nif TEXT, expediente TEXT, fecha_limite TEXT, intentos INTEGER NOT NULL DEFAULT 0, actualizado_en TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS anuncios_boe_estado ON anuncios_boe(estado, fecha);
+-- Lo que traería una fuente que solo se compara (LICITACIONES_FUENTE_…=comparar). Se vacía al activarla.
+CREATE TABLE IF NOT EXISTS fuentes_comparadas (
+  fuente TEXT NOT NULL, id TEXT NOT NULL, clave TEXT, titulo TEXT NOT NULL, organo TEXT NOT NULL, url TEXT,
+  estado TEXT NOT NULL, fecha_limite TEXT, primera_en TEXT NOT NULL, PRIMARY KEY (fuente, id));
 CREATE TABLE IF NOT EXISTS adjudicaciones (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL, resultado TEXT, fecha TEXT, ofertas REAL,
   oferta_min REAL, oferta_max REAL, adjudicatario_nif TEXT, adjudicatario_nombre TEXT,
@@ -344,7 +348,9 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // oportunidades.desierta_de: la desierta que alguien seguía y a la que se parece esta (desiertas/seguimiento.ts). Con la
 // marca, ningún descarte automático la mueve.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
+// licitacion_fuentes.primera_en: la primera vez que esa fuente trajo la licitación (cruceOriginales.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
+  licitacion_fuentes: { primera_en: 'TEXT' },
   sync_estado: {
     hasta_observado: 'TEXT',
     hasta_heredado: 'TEXT',
@@ -784,6 +790,9 @@ const ARREGLOS: (string | ((db: Db) => void))[] = [
   renombrarColumnaEnComprobaciones,
   // 24: la clave de origen de lo que ya había (claves.ts).
   rellenarClaves,
+  // 25: el plazo de la oferta guardado también como el de una solicitud que no existe (mapper.ts, plazoSolicitud).
+  `UPDATE licitaciones SET fecha_solicitud = NULL WHERE fecha_solicitud = fecha_limite
+    AND COALESCE(procedimiento, '') NOT IN (${CON_FASE_DE_SOLICITUD.map((c) => `'${c}'`).join(', ')})`,
 ];
 
 /** user_version de una base al día (los tests lo comparan sin contar los arreglos a mano). */

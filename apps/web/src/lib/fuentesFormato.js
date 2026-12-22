@@ -1,11 +1,15 @@
 // De dónde salen las licitaciones, en palabras y sin React: el nombre de cada fuente y la procedencia de una licitación.
 
+import { fechaCorta } from './formato.js';
+
 /** Los dos feeds de la PLACSP: solo ellos tienen histórico e intervalos que recuperar. */
 export const FUENTES_PLACSP = {
   perfiles: 'PLACSP (Estado y adheridos)',
   agregadas: 'Plataformas agregadas (CCAA y locales)',
 };
-export const NOMBRE_FUENTE = { ...FUENTES_PLACSP, boe: 'Boletín Oficial del Estado (BOE)' };
+/** Las plataformas que se leen directamente, sin esperar a que la PLACSP las agregue. */
+export const FUENTES_DIRECTAS = { madrid: 'Portal de contratación de la Comunidad de Madrid' };
+export const NOMBRE_FUENTE = { ...FUENTES_PLACSP, ...FUENTES_DIRECTAS, boe: 'Boletín Oficial del Estado (BOE)' };
 
 /** El estado de cada fuente: con la ingesta en marcha lo da ella; parada, lo guardado. */
 export const fuentesDelEstado = (estado) => estado?.ingesta?.estado?.fuentes ?? estado?.ingesta?.fuentes ?? {};
@@ -23,7 +27,14 @@ export function lineasProcedencia(f) {
       },
     ];
   const lineas = [];
-  if (f.fuente === 'agregadas')
+  // Las condiciones de los datos abiertos piden citar la fuente y la fecha de actualización.
+  const directa = fuentes.find((p) => FUENTES_DIRECTAS[p.fuente]);
+  if (directa) {
+    const enPlacsp = fuentes.some((p) => FUENTES_PLACSP[p.fuente]);
+    const placsp = enPlacsp ? 'La PLACSP también la recoge.' : 'La PLACSP todavía no la ha recogido.';
+    const nombre = FUENTES_DIRECTAS[directa.fuente];
+    lineas.push({ texto: `${nombre}, datos del ${fechaCorta(directa.actualizada_en)}. ${placsp}`, enlaces: [] });
+  } else if (f.fuente === 'agregadas')
     lineas.push({ texto: 'Publicada en una plataforma autonómica o local, agregada a la PLACSP.', enlaces: [] });
   if (boe) lineas.push({ texto: 'También la ha anunciado el BOE.', enlaces: [anuncio] });
   return lineas;

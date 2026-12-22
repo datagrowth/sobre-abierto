@@ -18,6 +18,7 @@ import {
 } from '../../src/dominios/licitaciones/planificadorIngesta.js';
 import type { FuenteActiva } from '../../src/dominios/licitaciones/fuentes.js';
 import type { DesdeIngesta } from '../../src/dominios/licitaciones/protocolo.js';
+import { datosDeIngesta } from '../helpers/ingesta.js';
 
 function reloj() {
   let ahora = Date.parse('2026-10-01T10:00:00Z');
@@ -241,13 +242,7 @@ test('should_ingest_the_healthy_feed_in_the_real_worker_while_the_other_download
   );
   const hilo = new Worker(new URL('../../src/dominios/licitaciones/worker.ts', import.meta.url), {
     execArgv: ['--import', 'tsx', '--import', pathToFileURL(red).href],
-    workerData: {
-      dataDir: dir,
-      fuentes: ['perfiles', 'agregadas'],
-      maxPaginas: 1,
-      syncMinutos: 30,
-      historicoTodo: false,
-    },
+    workerData: datosDeIngesta(dir, ['perfiles', 'agregadas']),
   });
   try {
     for await (const [msg] of on(hilo, 'message', { signal: AbortSignal.timeout(30_000) })) {
@@ -312,7 +307,7 @@ test('should_keep_observing_the_feed_if_the_archive_queue_is_full_and_retry_the_
   const vuelta = async () => {
     const hilo = new Worker(new URL('../../src/dominios/licitaciones/worker.ts', import.meta.url), {
       execArgv: ['--import', 'tsx', '--import', pathToFileURL(red).href],
-      workerData: { dataDir: dir, fuentes: ['perfiles'], maxPaginas: 1, syncMinutos: 30, historicoTodo: false },
+      workerData: datosDeIngesta(dir, ['perfiles']),
     });
     try {
       for await (const [msg] of on(hilo, 'message', { signal: AbortSignal.timeout(10_000) })) {

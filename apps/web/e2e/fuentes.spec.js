@@ -1,5 +1,5 @@
-// El BOE en la web: el cruce con la PLACSP y los anuncios por revisar en Ajustes › Fuentes y filtros, y la
-// procedencia en la ficha de una licitación que solo ha anunciado el BOE.
+// Las fuentes además de la PLACSP en la web: lo que aporta cada una y los anuncios del BOE por revisar en Ajustes ›
+// Fuentes y filtros, y la procedencia en la ficha de una licitación.
 import { test, expect } from '@playwright/test';
 import { leerDatos, servirFixture } from './api.js';
 
@@ -15,19 +15,21 @@ const ANUNCIO = {
 const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
 // La ingesta en marcha: los contadores y el estado de cada fuente.
-const EN_MARCHA = (boe) => ({
-  fase: 'esperando',
-  contadores: { total: 0, abiertas: 0, adjudicaciones: 0 },
-  fuentes: { boe },
-});
+async function conFuente(page, fuente) {
+  await servirFixture(page, 'casoE');
+  const cuerpo = leerDatos('casoE')['GET /api/licitaciones/estado'].body;
+  const estado = {
+    fase: 'esperando',
+    contadores: { total: 0, abiertas: 0, adjudicaciones: 0 },
+    fuentes: { [fuente]: { fuente, hasta: '2026-10-23T08:00:00.000Z', cobertura_desde: '2026-09-08T00:00:00+02:00' } },
+  };
+  await page.route('**/api/licitaciones/estado', (r) =>
+    r.fulfill(json({ ...cuerpo, ingesta: { activa: true, error: null, estado } })),
+  );
+}
 
 async function conBoe(page, modo) {
-  await servirFixture(page, 'casoE');
-  const estado = leerDatos('casoE')['GET /api/licitaciones/estado'].body;
-  const boe = { fuente: 'boe', hasta: '2026-10-23T08:00:00.000Z', cobertura_desde: '2026-09-08T00:00:00+02:00' };
-  await page.route('**/api/licitaciones/estado', (r) =>
-    r.fulfill(json({ ...estado, ingesta: { activa: true, error: null, estado: EN_MARCHA(boe) } })),
-  );
+  await conFuente(page, 'boe');
   const revisados = [];
   await page.route('**/api/licitaciones/boe', (r) =>
     r.fulfill(
@@ -69,12 +71,54 @@ test('should_show_what_the_gazette_adds_and_clear_a_reviewed_notice', async ({ p
   expect(revisados).toEqual([ANUNCIO.id]);
 });
 
-test('should_not_mention_the_gazette_while_it_is_off', async ({ page }) => {
+test('should_show_what_reading_a_regional_portal_directly_adds', async ({ page }) => {
+  // Arrange
+  await conFuente(page, 'madrid');
+  const url = 'https://contratos-publicos.comunidad.madrid/contrato-publico/servicio-1';
+  const items = [
+    {
+      id: 'm-1',
+      titulo: 'Servicio de datos',
+      organo: 'Consejería de Ejemplo',
+      url,
+      fecha_limite: '2026-11-20T14:00:00',
+    },
+  ];
+  await page.route('**/api/licitaciones/originales/madrid', (r) =>
+    r.fulfill(
+      json({
+        modo: 'comparar',
+        desde: '2026-09-23T10:00:00.000Z',
+        licitaciones: 412,
+        en_placsp: 380,
+        recientes: 27,
+        solo_aqui: 5,
+        adelanto: { licitaciones: 61, horas: 19 },
+        en_plazo: { total: 1, items },
+      }),
+    ),
+  );
+
+  // Act
+  await page.goto('/#/ajustes/fuentes');
+
+  // Assert
+  const madrid = page.getByTestId('directa-madrid');
+  await expect(madrid).toContainText('Portal de contratación de la Comunidad de Madrid');
+  await expect(madrid).toContainText('sus licitaciones no entran en Oportunidades');
+  await expect(madrid).toContainText('19 h');
+  await expect(madrid).toContainText('1 licitación en plazo que no está en la PLACSP');
+  await expect(madrid.getByRole('link', { name: 'Servicio de datos' })).toHaveAttribute('href', url);
+  await expect(page.getByTestId('boe')).toHaveCount(0);
+});
+
+test('should_not_mention_the_other_sources_while_they_are_off', async ({ page }) => {
   await servirFixture(page, 'casoE');
   await page.goto('/#/ajustes/fuentes');
   await expect(page.getByTestId('cobertura')).toBeVisible();
   await expect(page.getByTestId('boe')).toHaveCount(0);
-  expect(page.__sinFixture.filter((r) => r.includes('/boe'))).toEqual([]);
+  await expect(page.getByTestId('directa-madrid')).toHaveCount(0);
+  expect(page.__sinFixture.filter((r) => /boe|originales/.test(r))).toEqual([]);
 });
 
 test('should_say_on_the_tender_page_that_only_the_gazette_announced_it', async ({ page }) => {

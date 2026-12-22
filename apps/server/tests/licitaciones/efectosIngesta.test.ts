@@ -11,6 +11,7 @@ import { crearLotes, tocaCribar } from '../../src/dominios/licitaciones/criba.js
 import { prefiltrar } from '../../src/dominios/licitaciones/prefiltro.js';
 import { aplicarEfectosIngesta, encolarEfectoIngesta } from '../../src/dominios/licitaciones/efectosIngesta.js';
 import type { DesdeIngesta } from '../../src/dominios/licitaciones/protocolo.js';
+import { datosDeIngesta } from '../helpers/ingesta.js';
 import { licitacion } from '../helpers/sinteticas.js';
 
 const ahora = Date.parse('2026-10-02T10:00:00Z');
@@ -134,7 +135,7 @@ test('should_retry_in_the_worker_without_network_or_repeated_notifications_after
     BEGIN SELECT RAISE(ABORT, 'contenido privado del filtro'); END`);
   const hilo = new Worker(new URL('../../src/dominios/licitaciones/worker.ts', import.meta.url), {
     execArgv: ['--import', 'tsx'],
-    workerData: { dataDir: dir, fuentes: [], maxPaginas: 1, syncMinutos: 30, historicoTodo: false },
+    workerData: datosDeIngesta(dir, []),
     stderr: true,
     env: { ...process.env, NODE_ENV: 'development', LOG_LEVEL: 'error' },
   });

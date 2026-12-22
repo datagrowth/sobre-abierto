@@ -5,13 +5,18 @@ export const FUENTES_RADAR = ['perfiles', 'agregadas', 'madrid', 'cataluna', 'bo
 export type FuenteRadar = (typeof FUENTES_RADAR)[number];
 
 /** Las que se consultan: los dos feeds de la PLACSP, siempre, y las demás si se activan en la configuración. */
-export type FuenteActiva = FuenteId | 'boe';
+export type FuenteActiva = FuenteId | FuenteOriginal | 'boe';
+/** Las plataformas que publican ellas mismas lo que la PLACSP agrega. */
+export const ORIGINALES = ['madrid'] as const;
+export type FuenteOriginal = (typeof ORIGINALES)[number];
 type Ritmo = Pick<Fuente, 'corto' | 'sinNovedadesHoras'> & {
   /** Cada cuánto se consulta, si no es el intervalo general. */
   minutos?: number;
 };
 export const RITMOS: Record<FuenteActiva, Ritmo> = {
   ...FUENTES,
+  // Publica a los pocos segundos de cada cambio, pero nada en festivo: en un puente pasan más de dos días.
+  madrid: { corto: 'Portal de contratación de la Comunidad de Madrid', sinNovedadesHoras: 72, minutos: 15 },
   // Un boletín al día, a primera hora, y ninguno los domingos: con un lunes festivo pasan más de tres días.
   boe: { corto: 'Boletín Oficial del Estado (BOE)', sinNovedadesHoras: 96, minutos: 180 },
 };

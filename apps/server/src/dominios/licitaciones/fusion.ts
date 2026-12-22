@@ -16,11 +16,16 @@ export type Version = { l: LicitacionData; baja: Baja | null; mapper: number | n
 const FASES = ['PRE', 'PUB', 'EV', 'ADJ', 'RES'];
 const ms = (v: Version) => Date.parse(v.l.actualizada_en);
 
-function porAutoridad(a: Version, b: Version): number {
-  return (
-    autoridad(a.l.fuente, claveOrigen(a.l.url)) - autoridad(b.l.fuente, claveOrigen(b.l.url)) ||
-    FUENTES_RADAR.indexOf(a.l.fuente) - FUENTES_RADAR.indexOf(b.l.fuente)
+const manda = (v: Version) => autoridad(v.l.fuente, claveOrigen(v.l.url));
+
+// Si el original está parado desde `parada`, una copia posterior sabe cosas que él ya no puede contar: manda ella. Los
+// boletines no relevan a nadie, porque solo traen el anuncio.
+function porAutoridad(versiones: Version[], parada: string | null): Version[] {
+  const orden = [...versiones].sort(
+    (a, b) => manda(a) - manda(b) || FUENTES_RADAR.indexOf(a.l.fuente) - FUENTES_RADAR.indexOf(b.l.fuente),
   );
+  const relevo = orden.find((v) => parada !== null && manda(v) === 1 && ms(v) > Date.parse(parada));
+  return relevo ? [relevo, ...orden.filter((v) => v !== relevo)] : orden;
 }
 
 /** ¿Seguía admitiendo ofertas en ese instante, según ella misma? */
@@ -167,11 +172,12 @@ function organo(vs: Version[]): LicitacionData['organo'] {
 
 /**
  * Junta lo último que dijo cada fuente (una versión por fuente, al menos una). `lotesGuardados`: los códigos de lote con
- * los que la licitación está ya en la base. El id, el id de origen y la fuente son los de quien más manda; quien guarda
- * pone los de la fila que ya existe.
+ * los que la licitación está ya en la base. `parada`: la última vez que se supo algo del original, si no va al día
+ * (relevo.ts). El id, el id de origen y la fuente son los de quien más manda; quien guarda pone los de la fila que ya
+ * existe.
  */
-export function fusionar(versiones: Version[], lotesGuardados: string[] = []): Version {
-  const orden = [...versiones].sort(porAutoridad);
+export function fusionar(versiones: Version[], lotesGuardados: string[] = [], parada: string | null = null): Version {
+  const orden = porAutoridad(versiones, parada);
   const codigo = codigosDeLote(orden, lotesGuardados);
   const vs = orden.map((v) => conCodigos(v, codigo));
   const [base, ...copias] = vs as [Version, ...Version[]];

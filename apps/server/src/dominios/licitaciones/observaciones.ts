@@ -1,8 +1,9 @@
 // Guardar lo que dice cada fuente en una sola licitación, la reconozca por su id de origen o por su clave.
 import { urlAnuncioBoe } from './boe/cruce.js';
 import { claveOrigen, guardarClave } from './claves.js';
-import type { FuenteRadar } from './fuentes.js';
+import { autoridad, type FuenteRadar } from './fuentes.js';
 import { fusionar, type Version } from './fusion.js';
+import { paradaDesde } from './relevo.js';
 import { VERSION_MAPPER, type LicitacionData } from './placsp/mapper.js';
 import {
   apuntarBaja,
@@ -97,13 +98,15 @@ export function versionConocida(db: Db, l: Identidad): string | null {
   );
 }
 
-function apuntar(db: Db, id: string, l: LicitacionData, mapper: number | null): void {
+/** `primera`: cuándo la trajo esta fuente por primera vez, si fue antes de tener más de una. */
+function apuntar(db: Db, id: string, l: LicitacionData, mapper: number | null, primera?: string): void {
+  const ahora = new Date().toISOString();
   db.prepare(
-    `INSERT INTO licitacion_fuentes (fuente, id_externo, licitacion_id, actualizada_en, datos, mapper, vista_en)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO licitacion_fuentes (fuente, id_externo, licitacion_id, actualizada_en, datos, mapper, vista_en, primera_en)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(fuente, id_externo) DO UPDATE SET actualizada_en = excluded.actualizada_en, datos = excluded.datos,
       mapper = excluded.mapper, vista_en = excluded.vista_en`,
-  ).run(l.fuente, l.atom_id, id, l.actualizada_en, JSON.stringify(l), mapper, new Date().toISOString());
+  ).run(l.fuente, l.atom_id, id, l.actualizada_en, JSON.stringify(l), mapper, ahora, primera ?? ahora);
 }
 
 const numero = (v: Version) => Number(/\d+$/.exec(v.l.id)?.[0] ?? NaN);
@@ -151,9 +154,12 @@ export function procedencia(db: Db, id: string): Procedencia[] {
 function recomponer(db: Db, id: string, nueva: Identidad, origen: Origen): Guardado {
   const fila = obtenerLicitacion(db, id);
   const guardada = fila && desdeFila(fila);
+  const versiones = versionesDe(db, id);
+  const original = versiones.find((v) => autoridad(v.l.fuente, claveOrigen(v.l.url)) === 0);
   const { l, baja, mapper } = fusionar(
-    versionesDe(db, id),
+    versiones,
     guardada?.lotes.map((x) => x.id),
+    original && paradaDesde(db, original.l.fuente),
   );
   const { atom_id, fuente } = guardada ?? nueva;
   return guardarLicitacion(db, { ...l, id, atom_id, fuente }, origen, { baja, mapper });
@@ -176,11 +182,29 @@ export function guardarDeFuente(
     // Las retiradas anteriores a `licitaciones_bajas` solo constan en la fila.
     if (fila.borrada_en) apuntarBaja(db, fila.atom_id, { cuando: fila.borrada_en, motivo: fila.borrada_motivo });
     const { mapper } = JSON.parse(fila.datos) as { mapper?: number };
-    apuntar(db, id, desdeFila(fila), mapper ?? 0);
+    apuntar(db, id, desdeFila(fila), mapper ?? 0, fila.vista_en);
   }
   apuntar(db, id, l, l.fuente === 'boe' ? null : VERSION_MAPPER);
   guardarClave(db, id, l.url);
   return { id, guardado: recomponer(db, id, l, origen) };
+}
+
+/** Las licitaciones de una fuente de las que otra ha dicho algo después de `desde`. */
+export function conCopiaPosterior(db: Db, fuente: FuenteRadar, desde: string): string[] {
+  return db
+    .prepare(
+      `SELECT DISTINCT c.licitacion_id FROM licitacion_fuentes c JOIN licitacion_fuentes o
+      ON o.licitacion_id = c.licitacion_id AND o.fuente = ? WHERE c.fuente <> o.fuente
+      AND julianday(c.actualizada_en) > julianday(?)`,
+    )
+    .pluck()
+    .all(fuente, desde) as string[];
+}
+
+/** Vuelve a componer la licitación con lo que ya se sabe de cada fuente. Devuelve si ha cambiado. */
+export function volverAComponer(db: Db, id: string): boolean {
+  const fila = obtenerLicitacion(db, id);
+  return fila !== null && recomponer(db, id, desdeFila(fila), 'feed') !== 'igual';
 }
 
 /** Apunta que una fuente retira su entrada. Devuelve el id de la licitación si con eso cambia; si no, null. */

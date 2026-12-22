@@ -17,6 +17,10 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   queda apuntado para revisarlo.
 - **Lo que anuncia el BOE, en Ajustes › Fuentes y filtros**: cuántos anuncios están ya en la PLACSP, cuántos solo en el
   BOE y cuáles hay que revisar a mano. La ficha de cada licitación dice si la ha anunciado el BOE.
+- **La Comunidad de Madrid como fuente directa del radar**, apagada de serie (`LICITACIONES_FUENTE_MADRID`). Lee su
+  portal cada 15 minutos en vez de esperar a la copia diaria de la PLACSP, y sigue si ella se para. Si es el portal el que
+  no responde, manda la copia de la PLACSP hasta que vuelve. Ajustes › Fuentes y filtros dice qué licitaciones no están
+  en la PLACSP y con cuánto adelanto llegan, también en modo `comparar`.
 - **Una sola licitación aunque llegue por varias fuentes**: si comparten la clave de origen, los datos se juntan en la
   que ya existía, con su id, su carpeta y su ficha. Manda la plataforma que publica el expediente y las demás completan
   lo que no trae; las adjudicaciones no se cuentan dos veces.
@@ -29,6 +33,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   no salían hasta que se publicaba el plazo de la oferta, cuando ya solo podía presentarla quien lo había pedido.
 - Cuando la PLACSP vuelve a publicar un expediente agregado con otro número, se actualiza la licitación que ya había en
   vez de crear otra y dejar la primera parada en su última fase. Las parejas ya guardadas no se juntan.
+- El plazo de la oferta ya no sale como «Solicitud de participación» en los contratos de una sola fase. Algunas
+  plataformas, como la de la Comunidad de Madrid, repiten la misma fecha en los dos campos; lo ya guardado se corrige al
+  arrancar.
 
 ## [0.3.0] - 2026-12-22
 

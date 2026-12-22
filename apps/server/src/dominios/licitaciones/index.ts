@@ -163,6 +163,7 @@ import { registrarEventosComprobaciones } from './oferta/comprobacionesEventos.j
 import type { Db as DbNucleo } from '../../nucleo/db.js';
 import { syncEstado, type Db } from './store.js';
 import { FUENTES } from './placsp/fuentes.js';
+import type { ModoFuente } from '../../nucleo/config.js';
 import { RITMOS, type FuenteActiva } from './fuentes.js';
 
 // En cada vuelta: descartes automáticos, criba, carpetas de Conocimiento, pliegos, fichas, guiones y memorias de
@@ -251,8 +252,9 @@ export type AlertaOperacion =
   | { motivo: 'criba_con_fallos'; fallidos: number; total: number };
 
 const FUENTES_PLACSP: FuenteActiva[] = Object.values(FUENTES).map((f) => f.id);
-const fuentesActivas = (): FuenteActiva[] =>
-  nucleo().config.licitaciones.fuenteBoe === 'apagada' ? FUENTES_PLACSP : [...FUENTES_PLACSP, 'boe'];
+const FUENTES_OPCIONALES = ['madrid', 'boe'] as const;
+const enModo = (modo: ModoFuente) => FUENTES_OPCIONALES.filter((f) => nucleo().config.licitaciones.fuentes[f] === modo);
+const fuentesActivas = (): FuenteActiva[] => [...FUENTES_PLACSP, ...enModo('comparar'), ...enModo('activa')];
 
 export function leerFuentes(db: Db, activas = FUENTES_PLACSP) {
   const pendientes = db
@@ -269,11 +271,11 @@ export function leerFuentes(db: Db, activas = FUENTES_PLACSP) {
 }
 
 /**
- * La cobertura común solo llega hasta la menor marca confirmada de las dos fuentes de la PLACSP. El BOE no cuenta: repite
- * una parte de lo que publica la PLACSP, así que ni la sustituye ni le quita lo que ya se tiene.
+ * La cobertura común solo llega hasta la menor marca confirmada de las dos fuentes de la PLACSP. Las demás no cuentan:
+ * repiten una parte de lo que publica la PLACSP, así que ni la sustituyen ni le quitan lo que ya se tiene.
  */
 export function alDiaHasta(db: Db, todas = leerFuentes(db)): string | null {
-  const fuentes = todas.filter((f) => f.fuente !== 'boe');
+  const fuentes = todas.filter((f) => FUENTES_PLACSP.includes(f.fuente));
   const ms = Math.min(...fuentes.map((f) => Date.parse(f.hasta ?? '')));
   if (!Number.isFinite(ms) || fuentes.some((f) => f.cobertura_desde && Date.parse(f.cobertura_desde) > ms)) return null;
   return new Date(ms).toISOString();
@@ -948,10 +950,10 @@ export function iniciarLicitaciones(): void {
     }, VUELTA_MS).unref();
     return;
   }
-  const { maxPaginas, syncMinutos, historicoTodo, fuenteBoe } = config.licitaciones;
-  const compararBoe = fuenteBoe === 'comparar';
+  const { maxPaginas, syncMinutos, historicoTodo } = config.licitaciones;
+  const comparar = enModo('comparar');
   iniciarIngesta(
-    { dataDir: config.dataDir, fuentes: fuentesActivas(), maxPaginas, syncMinutos, historicoTodo, compararBoe },
+    { dataDir: config.dataDir, fuentes: fuentesActivas(), maxPaginas, syncMinutos, historicoTodo, comparar },
     () => {
       programarCriba();
     },

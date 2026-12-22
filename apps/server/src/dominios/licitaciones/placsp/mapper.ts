@@ -4,8 +4,8 @@ import { decodificarEntidades } from '../../../nucleo/entidades.js';
 import { z } from 'zod';
 import { fail, ok, type Result } from '../../../nucleo/result.js';
 import { FUENTES_RADAR } from '../fuentes.js';
-import { esUrlDePlataforma, idCorto, type FuenteId } from './fuentes.js';
-import { PRESENTACION_LOTES } from './codigos.js';
+import { esUrlDePlataforma, idCorto, type FuenteCodice } from './fuentes.js';
+import { CON_FASE_DE_SOLICITUD, PRESENTACION_LOTES } from './codigos.js';
 
 // Órgano, importes, CPV, plazo, criterios, requisitos, pliegos, lotes (con la regla de presentación por lotes) y
 // resultados. Todo se valida con zod antes de tocar la base de datos.
@@ -162,7 +162,7 @@ type Nodo = Record<string, unknown> | undefined;
 
 function txt(v: unknown): string | null {
   if (v === undefined || v === null) return null;
-  if (typeof v === 'string') return decodificarEntidades(v) || null;
+  if (typeof v === 'string') return decodificarEntidades(v).trim() || null;
   if (typeof v === 'object' && '#text' in (v as object)) return txt((v as Record<string, unknown>)['#text']);
   return null;
 }
@@ -470,6 +470,14 @@ function plazo(proceso: Nodo, campo = 'TenderSubmissionDeadlinePeriod'): string 
     : `${fecha.slice(0, 10)}T23:59:59`;
 }
 
+// Alguna plataforma repite el plazo de la oferta como plazo de solicitud también en los abiertos, donde no se pide
+// participar.
+function plazoSolicitud(proceso: Nodo): string | null {
+  const solicitud = plazo(proceso, 'ParticipationRequestReceptionPeriod');
+  const conFase = CON_FASE_DE_SOLICITUD.includes(txt(proceso?.['ProcedureCode']) ?? '');
+  return !conFase && solicitud === plazo(proceso) ? null : solicitud;
+}
+
 function duracion(proyecto: Nodo): LicitacionData['duracion'] {
   const medida = nodo(nodo(proyecto?.['PlannedPeriod'])?.['DurationMeasure']);
   const valor = num(medida);
@@ -477,7 +485,7 @@ function duracion(proyecto: Nodo): LicitacionData['duracion'] {
   return valor !== null && unidad ? { valor, unidad } : null;
 }
 
-function construir(fuente: FuenteId, entry: Record<string, unknown>): unknown {
+function construir(fuente: FuenteCodice, entry: Record<string, unknown>): unknown {
   const cfs = nodo(entry['ContractFolderStatus']);
   const proyecto = nodo(cfs?.['ProcurementProject']);
   const presupuesto = nodo(proyecto?.['BudgetAmount']);
@@ -506,7 +514,7 @@ function construir(fuente: FuenteId, entry: Record<string, unknown>): unknown {
     periodo: periodo(proyecto),
     publicada_en: publicadaEn(cfs),
     fecha_limite: plazo(nodo(cfs?.['TenderingProcess'])),
-    fecha_solicitud: plazo(nodo(cfs?.['TenderingProcess']), 'ParticipationRequestReceptionPeriod'),
+    fecha_solicitud: plazoSolicitud(nodo(cfs?.['TenderingProcess'])),
     criterios: criterios(cfs),
     requisitos: requisitos(cfs),
     garantias: garantias(nodo(cfs?.['TenderingTerms'])),
@@ -518,7 +526,7 @@ function construir(fuente: FuenteId, entry: Record<string, unknown>): unknown {
 }
 
 /** Parsea y valida una entrada. Nunca lanza: una entrada rara no para la ingesta. */
-export function mapearEntrada(fuente: FuenteId, xml: string): Result<LicitacionData> {
+export function mapearEntrada(fuente: FuenteCodice, xml: string): Result<LicitacionData> {
   try {
     const entry = nodo(nodo(parser.parse(xml))?.['entry']);
     if (!entry) return fail('entrada_vacia', 'La entrada no tiene contenido.');

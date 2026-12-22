@@ -5,7 +5,9 @@ import { idAtomValido, instanteAtomValido, leerPaginaAtom, type Borrada } from '
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
 import { esUrlDePlataforma, FUENTES, type Fuente } from './placsp/fuentes.js';
 import { leerConTope, pedirPermitida, retryAfterMs } from './placsp/descarga.js';
-import { guardarDeFuente, idCanonico, retirarDeFuente } from './observaciones.js';
+import type { FuenteOriginal } from './fuentes.js';
+import { conCopiaPosterior, guardarDeFuente, idCanonico, retirarDeFuente, volverAComponer } from './observaciones.js';
+import { paradaDesde } from './relevo.js';
 import {
   guardarSyncEstado,
   syncEstado,
@@ -221,6 +223,34 @@ export function aplicarPagina(db: Db, p: Pick<Preparada, 'altas' | 'bajas'>, ori
     encolarEfectoIngesta(db, id);
   }
   return [...cambiadas];
+}
+
+/** Revisa quién manda en las licitaciones de `fuente` de las que otra ha dicho algo después de `desde`. */
+export function recomponerCopias(db: Db, fuente: FuenteOriginal, desde: string): string[] {
+  const estadoDe = db.prepare('SELECT id, estado, titulo FROM licitaciones WHERE id = ?');
+  const leer = (id: string) => estadoDe.get(id) as Pick<FilaLicitacion, 'id' | 'estado' | 'titulo'>;
+  const recomponer = db.transaction(() =>
+    conCopiaPosterior(db, fuente, desde).filter((id) => {
+      const { estado } = leer(id);
+      if (!volverAComponer(db, id)) return false;
+      avisarCambio(db, leer(id), estado);
+      encolarEfectoIngesta(db, id);
+      return true;
+    }),
+  );
+  return recomponer.immediate();
+}
+
+/** Una vuelta de una fuente original. Si estaba parada o lo está ahora, revisa quién manda en lo que cambió sin ella. */
+export async function conRelevo(
+  db: Db,
+  fuente: FuenteOriginal,
+  vuelta: () => Promise<ResultadoSync>,
+): Promise<ResultadoSync> {
+  const antes = paradaDesde(db, fuente);
+  const r = await vuelta();
+  const desde = antes ?? paradaDesde(db, fuente);
+  return desde ? { ...r, cambiadas: [...r.cambiadas, ...recomponerCopias(db, fuente, desde)] } : r;
 }
 
 export function procesarPagina(db: Db, fuente: Fuente, xml: string) {
