@@ -104,21 +104,36 @@ function Mensaje({ m, acciones }) {
   return <Burbuja quien={m.quien}>{m.texto}</Burbuja>;
 }
 
-// Una opción que necesita un dato más (el importe de «Otro precio», con qué se acredita un criterio).
+const PIDE = {
+  importe: {
+    nombre: 'Importe sin impuestos',
+    leer: (t) => ({ importe: Number(t.replace(/\./g, '').replace(',', '.')) }),
+  },
+  // Con coma o con punto: en un porcentaje no hay miles.
+  porcentaje: {
+    nombre: 'Porcentaje que ofertas',
+    leer: (t) => {
+      const n = Number(t.replace(/[\s%]/g, '').replace(',', '.'));
+      return Number.isNaN(n) ? {} : { porcentaje: n };
+    },
+  },
+  evidencia: { nombre: 'Con qué se acredita', leer: (t) => ({ evidencia: t.trim() }) },
+};
+
+// Una opción que necesita un dato más (el importe de «Otro precio», el porcentaje, con qué se acredita un criterio).
 function DatoDeOpcion({ opcion, onEnviar, ocupado }) {
   const [valor, setValor] = useState('');
-  const importe = opcion.pide === 'importe';
-  const enviar = () =>
-    onEnviar(importe ? { importe: Number(valor.replace(/\./g, '').replace(',', '.')) } : { evidencia: valor.trim() });
+  const pide = PIDE[opcion.pide] ?? PIDE.evidencia;
+  const enviar = () => onEnviar(pide.leer(valor));
   return (
     <span className="flex gap-1.5 items-center flex-wrap mt-2">
       <Entrada
-        aria-label={importe ? 'Importe sin impuestos' : 'Con qué se acredita'}
+        aria-label={pide.nombre}
         value={valor}
         onChange={(e) => setValor(e.target.value)}
-        placeholder={importe ? 'Importe sin impuestos' : 'Con qué se acredita'}
+        placeholder={pide.nombre}
         className="max-w-xs"
-        inputMode={importe ? 'decimal' : undefined}
+        inputMode={pide === PIDE.evidencia ? undefined : 'decimal'}
       />
       <Boton
         tamano="pequeno"

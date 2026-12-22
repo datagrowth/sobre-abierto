@@ -12,10 +12,11 @@ import { contextoAsistente, type ContextoAsistente } from './asistenteContexto.j
 import { anotarHilo, cambiarEstado, mensajeDe } from './asistenteHilo.js';
 import { encolarInterpretacion } from './asistenteInterpretar.js';
 import { preguntasDeOferta } from './asistentePreguntas.js';
-import { baseDelLote, esBaja, importeDeTexto } from './asistentePrecio.js';
+import { baseDelLote, esBaja, importeDeTexto, porcentajeDelLote } from './asistentePrecio.js';
 import { seccionDeAccion, type AccionData, type Pregunta } from './asistenteTipos.js';
 import { rolesNombrados } from './coherencia.js';
 import { decisionesDe, presupuestosDeLotes, type DecisionesData } from './decisiones.js';
+import { porcentajeDeTexto, textoPorcentaje } from './porcentajeOferta.js';
 import { problemasDePrecios } from './preciosOferta.js';
 import { guardarSeccion } from './decisionesSecciones.js';
 
@@ -25,7 +26,7 @@ const Texto = (min: number, max: number) => z.string().trim().min(min).max(max);
 // código si puede (un importe, unos lotes, el enfoque) y si no lo interpreta Hermes (trabajo de cola), que deja
 // una decisión para que la persona la confirme. Nada se guarda sin una acción de la persona. Cambiar una
 // respuesta ya dada es responder otra vez: «Qué cambia» se ve antes en la web y solo se rehace lo afectado.
-// Una de tres: la opción elegida (con el importe o la evidencia que pida), un texto libre o la
+// Una de tres: la opción elegida (con el importe, el porcentaje o la evidencia que pida), un texto libre o la
 // interpretación de Hermes que se confirma o se rechaza.
 const RespuestaEntrada = z
   .strictObject({
@@ -38,6 +39,7 @@ const RespuestaEntrada = z
       .describe('La versión de las decisiones que se vio (GET …/oferta/preguntas)'),
     opcion: Texto(1, 120).optional(),
     importe: z.number().finite().positive().optional(),
+    porcentaje: z.number().finite().optional(),
     evidencia: Texto(3, 600).optional(),
     texto: Texto(1, 4000).optional(),
     interpretacion: z.number().int().positive().optional(),
@@ -71,8 +73,17 @@ function lotesDeTexto(texto: string, ids: string[]): string[] {
     .map((x) => x.id);
 }
 
+const accionDePorcentaje = (lote: string | null, valor: number | null): Result<AccionData> =>
+  valor === null
+    ? fail(
+        'invalid_input',
+        'Aquí se oferta un porcentaje, no un importe ni una baja: escribe solo ese número («2 %», «2,5» o «0»).',
+      )
+    : ok({ tipo: 'porcentaje', lote, valor });
+
 function accionDeTexto(c: ContextoAsistente, p: Pregunta, texto: string): Result<AccionData> {
   if (p.seccion === 'precio') {
+    if (porcentajeDelLote(c, p.lote)) return accionDePorcentaje(p.lote, porcentajeDeTexto(texto));
     const base = baseDelLote(c, p.lote);
     if (esBaja(texto) && !base)
       return fail(
@@ -171,6 +182,18 @@ function cambiosDe(d: DecisionesData, a: AccionData): Cambio[] {
         },
       ];
     }
+    case 'porcentaje': {
+      const previa = d.ofertas.find((o) => o.lote === a.lote);
+      const nueva = {
+        lote: a.lote,
+        pendiente: false,
+        importe: null,
+        coste_estimado: previa?.coste_estimado ?? null,
+        unitarios: [],
+        porcentaje: a.valor,
+      };
+      return [{ seccion: 'precio', valor: [...d.ofertas.filter((o) => o.lote !== a.lote), nueva] }];
+    }
     case 'automatico': {
       const { tipo: _t, ...nuevo } = a;
       const otros = d.automaticos.filter(
@@ -251,6 +274,8 @@ export function describirAccion(dbNucleo: DbNucleo, a: AccionData): string {
       return `${a.rol} a incorporar${a.acreditar_antes ? `: acreditarlo hacia el ${a.acreditar_antes} si nos proponen` : ''}`;
     case 'precio':
       return `Precio${a.lote ? ` del lote ${a.lote}` : ''}${a.concepto ? ` por ${a.concepto.toLowerCase()}` : ''}: ${eurosTexto(a.importe)}`;
+    case 'porcentaje':
+      return `Porcentaje${a.lote ? ` del lote ${a.lote}` : ''}: ${textoPorcentaje(a.valor)}`;
     case 'automatico':
       return a.nos_acogemos
         ? `Nos acogemos a «${a.criterio}»${a.tramo ? `: ${a.tramo}` : ''}`
@@ -338,6 +363,10 @@ function accionDeOpcion(p: Pregunta, r: RespuestaEntradaData): Result<{ accion: 
       accion: { tipo: 'precio', lote: p.lote, importe: r.importe, ...(o.concepto ? { concepto: o.concepto } : {}) },
       texto: eurosTexto(r.importe),
     });
+  }
+  if (o.pide === 'porcentaje') {
+    const accion = accionDePorcentaje(p.lote, r.porcentaje ?? null);
+    return accion.error ? accion : ok({ accion: accion.data, texto: textoPorcentaje(r.porcentaje!) });
   }
   if (!o.accion) return fail('invalid_input', 'Esa opción se resuelve en la Revisión.');
   if (o.pide === 'evidencia') {

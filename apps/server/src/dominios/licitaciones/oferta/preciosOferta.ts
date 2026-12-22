@@ -2,11 +2,12 @@
 import type { GuionBaseData, OfertaEconomicaLoteData, PrecioUnitarioData } from './guion.js';
 import { lineasOfertadas, ofertaDeLote, umbralIlegible } from './guionLotes.js';
 import { centimos, conAjustes, importeFijo, maximoOfertado, type AjustePrecioData } from './partesPrecio.js';
+import { porcentajeDeMas, problemasDePorcentaje } from './porcentajeOferta.js';
 import { textoEuros } from '../../../nucleo/empresa.js';
 import { textoComparable } from '../temas.js';
 
-// Cada lote decidido lleva su precio (o «pendiente»): un importe total o un precio por cada línea de
-// precios_unitarios de su oferta económica en el guion. Lo que excluye la oferta (pasar del máximo, un lote sin
+// Cada lote decidido lleva su precio (o «pendiente»): un importe total, un precio por cada línea de
+// precios_unitarios de su oferta económica en el guion o, si es lo que se oferta, un porcentaje. Lo que excluye la oferta (pasar del máximo, un lote sin
 // precio) es un error al guardar; bajar del umbral de anormalidad se guarda con aviso (un precio unitario por
 // debajo del umbral del pliego). Los mensajes no dicen el precio decidido: también los lee Hermes.
 type PrecioConceptoData = { concepto: string; precio: number };
@@ -15,6 +16,7 @@ export type OfertaLoteData = {
   pendiente: boolean;
   importe: number | null;
   unitarios: PrecioConceptoData[];
+  porcentaje?: number | null;
   ajuste?: AjustePrecioData | null;
 };
 
@@ -40,8 +42,9 @@ const delLote = (lote: string | null) => (lote ? ` del lote ${lote}` : '');
 const recorte = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
 const mismo = (a: string, b: string) => textoComparable(a.trim()) === textoComparable(b.trim());
 
-/** Lo que se oferta, sin las partes fijas: Σ precio × cantidad, o el importe; null si falta algún precio o cantidad. */
+/** Lo que se oferta, sin las partes fijas: Σ precio × cantidad, o el importe; null si falta algo o si es un porcentaje. */
 function importeOfertado(o: OfertaLoteData, oferta: OfertaEconomicaLoteData | null): number | null {
+  if (oferta?.porcentaje) return null;
   const lineas = lineasOfertadas(oferta);
   if (!lineas.length) return o.importe;
   let total = 0;
@@ -255,6 +258,9 @@ function avisoUmbralIlegible(lote: string | null, oferta: OfertaEconomicaLoteDat
 function problemasDeOferta(o: OfertaLoteData, g: GuionBaseData, ctx: ContextoPrecios): ProblemaPrecio[] {
   if (o.pendiente) return [];
   const oferta = ofertaDeLote(g, o.lote);
+  if (oferta?.porcentaje) return problemasDePorcentaje(o, oferta.porcentaje);
+  const deMas = porcentajeDeMas(o, oferta);
+  if (deMas.length) return deMas;
   if (oferta && lineasOfertadas(oferta).length)
     return [...problemasDeUnitarios(o, oferta, ctx), ...avisoUmbralIlegible(o.lote, oferta)];
   if (o.importe === null)

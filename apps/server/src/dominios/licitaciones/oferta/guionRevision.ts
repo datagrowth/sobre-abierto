@@ -428,7 +428,7 @@ const POR_UNIDAD =
 // La fórmula puede puntuar un precio por informe mientras el guion trae solo el presupuesto total.
 function problemasDePrecioUnitario(g: GuionBaseData): string[] {
   return ofertasEconomicas(g).flatMap((o) => {
-    if (o.precios_unitarios.length || o.importe_global || o.presupuesto_base === null) return [];
+    if (o.precios_unitarios.length || o.importe_global || o.porcentaje || o.presupuesto_base === null) return [];
     const m = POR_UNIDAD.exec(`${o.formula} ${o.modelo ?? ''}`);
     return m
       ? [

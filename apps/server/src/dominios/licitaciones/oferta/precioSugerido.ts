@@ -78,6 +78,8 @@ function baseDe(db: Db, id: string, lotes: string[]): Base {
   const g = guionVigente(db, id)?.datos;
   const oe = g ? ofertaParaLotes(conAjustes(g, decisionesDe(db, id)?.datos.ofertas ?? []), lotes) : null;
   const lote = lotes.length === 1 ? lotes[0] : undefined;
+  // Las bajas de otros contratos no dicen qué comisión ofertar: sin base no hay sugerencia.
+  if (oe?.porcentaje) return { base: null, unidad: null, referencia: 'presupuesto', lote };
   const unitario = lineasOfertadas(oe)[0];
   if (unitario) return { base: unitario.maximo, unidad: unitario.unidad, referencia: 'precio_unitario', lote };
   const delLote = lote ? lotesDeLicitacion(db, id)?.lotes.find((x) => x.id === lote)?.presupuesto_sin_iva : null;

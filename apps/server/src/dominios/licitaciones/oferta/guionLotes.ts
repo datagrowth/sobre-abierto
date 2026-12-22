@@ -90,10 +90,10 @@ export function ofertaDeLote(g: GuionBaseData, lote: string | null): OfertaEcono
   return delLote ?? todas.find((o) => !o.lotes.length) ?? (todas.length === 1 && lote === null ? todas[0]! : null);
 }
 
-/** Las líneas en las que se teclea un precio: ninguna si se oferta un importe global, aunque el pliego lo desglose. */
+/** Las líneas en las que se teclea un precio: ninguna si se oferta un importe global o un porcentaje, aunque el pliego lo desglose. */
 export const lineasOfertadas = (
-  oferta: Pick<OfertaEconomicaLoteData, 'precios_unitarios' | 'importe_global'> | null,
-): PrecioUnitarioData[] => (oferta && !oferta.importe_global ? oferta.precios_unitarios : []);
+  oferta: Pick<OfertaEconomicaLoteData, 'precios_unitarios' | 'importe_global' | 'porcentaje'> | null,
+): PrecioUnitarioData[] => (oferta && !oferta.importe_global && !oferta.porcentaje ? oferta.precios_unitarios : []);
 
 /** La oferta de referencia para unos lotes: la del lote si es uno; si no, la primera (la del contrato en un guion antiguo). */
 export function ofertaParaLotes(g: GuionBaseData, lotes: string[]): OfertaEconomicaLoteData | null {

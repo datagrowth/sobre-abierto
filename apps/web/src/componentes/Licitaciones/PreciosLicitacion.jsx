@@ -160,7 +160,16 @@ function Formulario({ inicial, onCalcular }) {
   );
 }
 
-function Escenarios({ e, n, formulario }) {
+function Escenarios({ e, n, formulario, enPorcentaje }) {
+  if (enPorcentaje)
+    return (
+      <>
+        <Subtitulo>Escenarios de oferta</Subtitulo>
+        <div data-testid="escenarios-porcentaje" style={{ fontSize: 12.5, color: TINTA_2 }}>
+          En este contrato se oferta un porcentaje, no un importe: las bajas de otros contratos no dicen cuál poner.
+        </div>
+      </>
+    );
   return (
     <>
       <Subtitulo>Escenarios de oferta</Subtitulo>
@@ -278,6 +287,7 @@ export default function PreciosLicitacion({ id, version }) {
     <Bloque titulo="ESCENARIOS DE OFERTA">
       <LoteCalculado lote={lote} interes={interes} onElegir={(l) => cambiar({ lote: l })} />
       <Escenarios
+        enPorcentaje={Boolean(estado.datos.en_porcentaje)}
         e={escenarios}
         n={estadistica.n}
         formulario={<Formulario inicial={opciones} onCalcular={cambiar} />}

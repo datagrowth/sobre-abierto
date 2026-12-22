@@ -43,6 +43,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   pide un importe único para todo. El total, sin y con impuesto, se ve al escribir el precio y es el mismo en la hoja de
   datos, los valores a teclear y el registro. Si a Hermes le faltó una parte, primero se le pide que vuelva a mirar el
   pliego y, si sigue sin cuadrar, dos botones la resuelven con la diferencia ya calculada.
+- **Ofertas en porcentaje**, como una comisión de agencia: el porcentaje se escribe y se guarda como tal, con el mínimo, el
+  máximo y los decimales del pliego, y llega así a la hoja de datos, los valores a teclear y el registro. El 0 % vale como
+  oferta. Al escribirlo se ve lo que se ingresaría como mucho. Antes solo se podía guardar un importe en euros.
 
 ### Corregido
 

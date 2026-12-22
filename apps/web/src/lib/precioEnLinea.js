@@ -12,6 +12,7 @@ import {
   textoPrecio,
   textoUmbralPrecio,
 } from './ofertaFormato.js';
+import { leerPorcentaje } from './porcentajeOferta.js';
 
 const PORCENTAJE = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
 
@@ -23,9 +24,10 @@ export const ETIQUETA_ESTADO_PRECIO = {
 
 const conImporte = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
-/** Lo guardado de un lote lleva algún precio (y no está marcado pendiente). */
+/** Lo guardado de un lote lleva algún precio (y no está marcado pendiente). Un 0 % también lo es. */
 function tienePrecio(guardado) {
   if (!guardado || guardado.pendiente) return false;
+  if (typeof guardado.porcentaje === 'number') return true;
   return conImporte(guardado.importe) || (guardado.unitarios ?? []).some((u) => conImporte(u.precio));
 }
 
@@ -145,6 +147,14 @@ export function leerPrecio(texto, { maximo = null, unidad = null } = {}) {
  * @returns {{ data: object | null, error: string | null }}
  */
 export function leerPreciosLote(fila, oeGuion) {
+  if (oeGuion?.porcentaje) {
+    const { data, error } = leerPorcentaje(fila.porcentaje, oeGuion.porcentaje);
+    if (error) return { data: null, error };
+    return {
+      data: { lote: fila.lote, pendiente: data === null, importe: null, unitarios: [], porcentaje: data },
+      error: null,
+    };
+  }
   const oe = conAjuste(oeGuion, fila.ajuste);
   const lineas = lineasOfertadas(oe);
   const ajuste = fila.ajuste ? { ajuste: fila.ajuste } : {};
@@ -169,9 +179,11 @@ export function leerPreciosLote(fila, oeGuion) {
 
 /**
  * La fila del formulario de un lote a partir de lo guardado: un precio por concepto de su oferta
- * en el guion (o el importe total), como texto. Gemela de ofertasIniciales para un solo lote.
+ * en el guion (o el importe total), como texto. Gemela de ofertasIniciales para un solo lote. Si se oferta un
+ * porcentaje, solo ese campo: un importe de antes no se arrastra.
  */
 export function filaInicial(oe, lote, guardado = null) {
+  if (oe?.porcentaje) return { lote, importe: '', unitarios: [], porcentaje: importeFormulario(guardado?.porcentaje) };
   const ajuste = ajusteVigente(oe, guardado?.ajuste);
   const lineas = lineasOfertadas(conAjuste(oe, ajuste));
   const solo =

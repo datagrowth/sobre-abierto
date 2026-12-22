@@ -79,6 +79,14 @@ export function enteroEnLetras(n: number): string {
     .join(' ');
 }
 
+/** Un porcentaje en letras: «dos por ciento», «dos coma cero cinco por ciento». */
+export function porcentajeEnLetras(n: number): string {
+  const [entero, decimales = ''] = String(n).split('.');
+  const ceros = decimales.length - decimales.replace(/^0+/, '').length;
+  const coma = decimales ? ` coma ${'cero '.repeat(ceros)}${enteroEnLetras(Number(decimales))}` : '';
+  return `${enteroEnLetras(Number(entero))}${coma} por ciento`;
+}
+
 /** Un importe en euros en letras: «setenta y dos euros con cincuenta céntimos». */
 export function eurosEnLetras(importe: number): string {
   const centimos = Math.round(importe * 100);

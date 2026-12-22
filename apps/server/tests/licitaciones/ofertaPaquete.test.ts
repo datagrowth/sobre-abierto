@@ -51,6 +51,9 @@ const { NuevaPropuesta, borrarPropuesta, registrarPropuesta } =
 const { copiarPaquetesPresentados } = await import('../../src/dominios/licitaciones/presentadas.js');
 const { aplicarAccionBloqueo } = await import('../../src/dominios/licitaciones/oferta/comprobacionesBloqueos.js');
 const { hojaDeDatos } = await import('../../src/dominios/licitaciones/oferta/hojaDatos.js');
+const { contextoPrecio } = await import('../../src/dominios/licitaciones/oferta/contextoPrecio.js');
+const { preciosSugeridos } = await import('../../src/dominios/licitaciones/oferta/precioSugerido.js');
+const { OpcionesPrecios, preciosDeLicitacion } = await import('../../src/dominios/licitaciones/precios/index.js');
 const { comprobadoDelPaquete, textoInstrucciones, valoresATeclear } =
   await import('../../src/dominios/licitaciones/oferta/paqueteTextos.js');
 
@@ -1034,4 +1037,65 @@ test('should_offer_a_single_amount_once_the_missing_part_is_marked_as_offered_to
   const [registro] = (await estadoPaquete(db, raicesActuales(), id, AHORA)).data!.registro;
   assert.equal(registro!.importe_ofertado, 18_000);
   assert.equal(registro!.presupuesto, 20_000);
+});
+
+// Lo que se oferta es una comisión del 0 al 10 %, no un importe.
+async function casoEnPorcentaje(id: string, porcentaje: number): Promise<void> {
+  await casoC(id);
+  const g = guionVigente(db, id)!;
+  const comision = { concepto: 'Comisión de agencia', minimo: 0, maximo: 10, decimales: 0, gana: 'menor', base: null };
+  const oferta = { ...g.datos.ofertas_economicas![0]!, precios_unitarios: [], porcentaje: comision };
+  db.prepare('UPDATE guiones SET datos = ? WHERE id = ?').run(
+    JSON.stringify({ ...g.datos, ofertas_economicas: [oferta] }),
+    g.id,
+  );
+  resolver(id, { importe: null, unitarios: [], pendiente: false, porcentaje, coste_estimado: 50 });
+}
+
+test('should_put_the_percentage_in_every_document_and_no_amount_in_euros', async () => {
+  const id = 'p-casoC-64';
+  await casoEnPorcentaje(id, 2);
+
+  const paquete = (await generarPaquete(c(), id, AHORA)).data!;
+  const hoja = hojaDeDatos(db, nucleo().db, id).data!;
+  const [registro] = (await estadoPaquete(db, raicesActuales(), id, AHORA)).data!.registro;
+
+  const etiquetas = hoja.campos.filter((x) => x.grupo === 'Oferta').map((x) => x.etiqueta);
+  assert.equal(hoja.campos.find((x) => x.etiqueta === 'Porcentaje ofertado · Comisión de agencia')!.valor, '2 %');
+  assert.ok(!etiquetas.some((x) => /importe|cuota|total|baja/i.test(x)), etiquetas.join(' · '));
+  assert.match(hoja.avisos.join(' '), /va el porcentaje, nunca una cifra en euros/);
+  assert.match(valoresDe(paquete.ruta), /Comisión de agencia\*\*: 2 % \(dos por ciento\)/);
+  assert.doesNotMatch(valoresDe(paquete.ruta), /€|Importe total/);
+  assert.equal(paquete.manifiesto.comprobaciones.filter((x) => x.tipo === 'precio').length, 0);
+  assert.deepEqual(registro, {
+    lote: '3',
+    importe_ofertado: null,
+    presupuesto: null,
+    unidad: null,
+    precio_unitario: null,
+    porcentaje: { concepto: 'Comisión de agencia', valor: 2 },
+  });
+});
+
+test('should_take_zero_percent_as_decided_with_no_suggested_price_margin_or_scenarios', async () => {
+  const id = 'p-casoC-65';
+  await casoEnPorcentaje(id, 0);
+
+  const claves = comprobacionesDe(db, nucleo().db, id).data!.bloqueos.map((b) => b.clave);
+  const mercado = preciosDeLicitacion(db, id, OpcionesPrecios.parse({ lote: '3' }), 1).data!;
+
+  assert.ok(!claves.some((k) => /^precio/.test(k)), claves.join(', '));
+  assert.deepEqual(preciosSugeridos(db, id, ['3'], 1), { 3: null });
+  assert.equal(contextoPrecio(db, id, '3').data!.un_licitador, null);
+  assert.deepEqual([mercado.en_porcentaje, mercado.escenarios], [true, null]);
+});
+
+test('should_never_tell_agents_the_offered_percentage', async () => {
+  const id = 'p-casoC-66';
+  await casoEnPorcentaje(id, 7);
+  await generarPaquete(c(), id, AHORA);
+
+  const agente = JSON.stringify(await paqueteParaAgente(db, raicesActuales(), id));
+
+  assert.doesNotMatch(agente, /\b7 %|siete por ciento/);
 });

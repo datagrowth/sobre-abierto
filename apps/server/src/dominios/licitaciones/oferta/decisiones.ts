@@ -64,11 +64,19 @@ const OfertaLote = z
       .max(20)
       .default([])
       .describe('Un precio por cada línea de precios_unitarios del guion'),
+    porcentaje: z
+      .number()
+      .finite()
+      .min(0)
+      .max(100)
+      .nullable()
+      .optional()
+      .describe('Lo ofertado cuando es un porcentaje (2 = 2 %): el 0 es una oferta, null es sin decidir'),
     ajuste: AjustePrecio.nullable()
       .optional()
       .describe('La parte del presupuesto que no leyó el guion, resuelta por una persona'),
   })
-  .refine((o) => (o.importe === null && !o.unitarios.length) || !o.pendiente, {
+  .refine((o) => (o.importe === null && !o.unitarios.length && o.porcentaje == null) || !o.pendiente, {
     message: 'Con precio, el lote ya no está pendiente: pon «pendiente» a false.',
     path: ['pendiente'],
   });
@@ -417,6 +425,7 @@ const NOMBRE_CAMPO: Record<string, string> = {
   pendiente: 'pendiente',
   importe: 'importe',
   unitarios: 'precios unitarios',
+  porcentaje: 'porcentaje ofertado',
   ajuste: 'parte que faltaba en el desglose',
   concepto: 'concepto',
   precio: 'precio',

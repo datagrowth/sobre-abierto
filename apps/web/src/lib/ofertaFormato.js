@@ -515,14 +515,18 @@ export function ofertasEconomicas(datos) {
   ];
 }
 
-/** Las líneas en las que se teclea un precio: ninguna si se oferta un importe global, aunque el pliego lo desglose. */
-export const lineasOfertadas = (oe) => (oe?.importe_global ? [] : (oe?.precios_unitarios ?? []));
+/** Las líneas en las que se teclea un precio: ninguna si se oferta un importe global o un porcentaje, aunque el pliego lo desglose. */
+export const lineasOfertadas = (oe) => (oe?.importe_global || oe?.porcentaje ? [] : (oe?.precios_unitarios ?? []));
 
 /** Lo que el pliego paga sin que se oferte: se suma al total y ninguna baja lo toca. */
 export const importeFijo = (oe) => Math.round((oe?.partes_fijas ?? []).reduce((t, p) => t + p.importe, 0) * 100) / 100;
 
-/** Contra qué se compara el precio: el precio unitario máximo si se oferta por unidad; si no, el presupuesto sin las partes fijas. */
+/**
+ * Contra qué se compara el precio: el precio unitario máximo si se oferta por unidad; si no, el presupuesto sin las
+ * partes fijas. Un porcentaje no se compara con ningún importe.
+ */
 export function referenciaPrecio(oe) {
+  if (oe?.porcentaje) return { base: null, unidad: null };
   const u = lineasOfertadas(oe)[0] ?? (oe?.importe_global ? null : oe?.precio_unitario);
   if (u) return { base: u.maximo ?? null, unidad: u.unidad };
   const queda = oe?.presupuesto_base == null ? null : Math.round((oe.presupuesto_base - importeFijo(oe)) * 100) / 100;

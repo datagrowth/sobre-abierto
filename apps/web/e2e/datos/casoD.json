@@ -3078,7 +3078,7 @@
       "avisos": [
         "Faltan datos de la empresa en Ajustes › Empresa: domicilio, correo electrónico, teléfono.",
         "El domicilio de la empresa no trae código postal y municipio (Ajustes › Empresa): el lugar de la firma queda en blanco.",
-        "El precio está sin decidir: los huecos del importe quedan vacíos.",
+        "El precio está sin decidir: los huecos del precio quedan vacíos.",
         "IGIC al 7 % (tipo general): confirma el tipo en el pliego antes de presentar."
       ]
     }

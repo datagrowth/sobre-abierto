@@ -31,12 +31,13 @@ function sumaDeLineas(oferta: OfertaEconomicaLoteData | null): number | null {
 
 /**
  * Lo máximo que se puede ofertar, sin las partes fijas: Σ máximo × cantidad si se teclea por líneas; si se oferta
- * un importe (o uno global), lo que queda del presupuesto.
+ * un importe (o uno global), lo que queda del presupuesto. null si se oferta un porcentaje: no hay tope en euros.
  */
 export function maximoOfertado(
   oferta: OfertaEconomicaLoteData | null,
   presupuesto: number | null = oferta?.presupuesto_base ?? null,
 ): number | null {
+  if (oferta?.porcentaje) return null;
   if (lineasOfertadas(oferta).length) return sumaDeLineas(oferta);
   if (presupuesto === null) return sumaDeLineas(oferta);
   const queda = centimos(presupuesto - importeFijo(oferta));
@@ -45,13 +46,13 @@ export function maximoOfertado(
 
 /**
  * Lo que falta (o sobra, en negativo) para que Σ máximo × cantidad más las partes fijas llegue al presupuesto. null
- * si cuadra o si no se puede comparar: sin líneas, sin algún máximo o cantidad, sin presupuesto, o una oferta de
- * varios lotes (su presupuesto no dice de cuál es).
+ * si cuadra o si no se puede comparar: sin líneas, sin algún máximo o cantidad, sin presupuesto, una oferta de varios
+ * lotes (su presupuesto no dice de cuál es) o en porcentaje (no hay total en euros que completar).
  */
 export function descuadreDe(oferta: OfertaEconomicaLoteData | null): Descuadre | null {
   const presupuesto = oferta?.presupuesto_base;
   const lineas = sumaDeLineas(oferta);
-  if (!oferta || !presupuesto || lineas === null || oferta.lotes.length > 1) return null;
+  if (!oferta || !presupuesto || lineas === null || oferta.lotes.length > 1 || oferta.porcentaje) return null;
   const suma = centimos(lineas + importeFijo(oferta));
   const diferencia = centimos(presupuesto - suma);
   if (Math.abs(diferencia) <= presupuesto * TOLERANCIA) return null;
