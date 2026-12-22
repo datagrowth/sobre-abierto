@@ -2,7 +2,7 @@
 // errores técnicos se acompañan de una explicación en castellano.
 import { useEffect, useMemo, useState } from 'react';
 
-const ID_EN_TEXTO = /\b[pamcb]-[A-Za-z0-9_-]{1,30}\b/g;
+const ID_EN_TEXTO = /\b[pamckb]-[A-Za-z0-9_-]{1,30}\b/g;
 const MAX_IDS = 50;
 
 /** Ids de licitación («p-123», «a-9») que aparecen en un texto, sin repetir y como mucho 50. */

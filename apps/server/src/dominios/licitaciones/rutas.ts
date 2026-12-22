@@ -57,6 +57,7 @@ import { EXTENSIONES_PLIEGO, MAX_PLIEGO_SUBIDA, subirPliego } from './pliegosSub
 import { AnotacionAutonomica, anotarAutonomica, informeCobertura } from './cobertura.js';
 import { cruceBoe, darPorRevisado } from './boe/cruce.js';
 import { detallesSinLeer } from './cataluna/detalles.js';
+import { fichasSinLeer } from './euskadi/fichas.js';
 import { cruceOriginal } from './cruceOriginales.js';
 import { ORIGINALES } from './fuentes.js';
 import { ensayoCarpetaUnica } from './carpetaUnica.js';
@@ -474,8 +475,8 @@ export function rutasLicitaciones(): Router {
     const fuente = z.enum(ORIGINALES).safeParse(req.params['fuente']);
     if (!fuente.success) return invalido(res, fuente.error);
     const modo = nucleo().config.licitaciones.fuentes[fuente.data];
-    const detalles = fuente.data === 'cataluna' ? detallesSinLeer(dbLicitaciones()) : null;
-    res.json({ modo, ...cruceOriginal(dbLicitaciones(), fuente.data, modo), detalles });
+    const sinLeer = { madrid: () => null, cataluna: detallesSinLeer, euskadi: fichasSinLeer }[fuente.data];
+    res.json({ modo, ...cruceOriginal(dbLicitaciones(), fuente.data, modo), detalles: sinLeer(dbLicitaciones()) });
   });
   r.post('/boe/anuncios/:id/revisado', (req, res) => {
     const id = IdAnuncioBoe.safeParse(req.params['id']);

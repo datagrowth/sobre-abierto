@@ -19,7 +19,7 @@ const MENSAJES = new Set([
 export function errorPublicoIngesta(error: string | null): string | null {
   if (!error) return null;
   if (MENSAJES.has(error)) return error;
-  const http = /^(?:HTTP |(?:placsp|boe|madrid|cataluna)_http_)([1-5]\d{2})(?:\b|$)/.exec(error);
+  const http = /^(?:HTTP |(?:placsp|boe|madrid|cataluna|euskadi)_http_)([1-5]\d{2})(?:\b|$)/.exec(error);
   if (http) return `HTTP ${http[1]}`;
   if (error.startsWith('Entrada inválida en la página')) return 'Entrada inválida en la página.';
   if (error.startsWith('atom_invalido:')) return 'Formato Atom inválido.';

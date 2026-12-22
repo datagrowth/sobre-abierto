@@ -145,6 +145,18 @@ flowchart TD
   licitaciones. Una fila que deja de salir no cierra nada. Los pliegos y los criterios están en otro sitio, un JSON por
   publicación (`detalles_cataluna`): se lee solo el de las oportunidades en plazo, a una petición por segundo y en el
   horario de su `robots.txt`, y se guarda aparte para que la carga siguiente no lo borre.
+- **Euskadi (`euskadi/`) es una lista y una ficha.** La API del Gobierno Vasco da los anuncios, pero no los CPV, los lotes ni
+  la hora del plazo: están en la ficha web, y se leen de sus filas de etiqueta y valor. Cada vuelta pide todo lo abierto y,
+  de lo publicado desde la última, solo mira lo que ya se seguía. Lo que hay que leer se apunta antes en `fichas_euskadi`
+  con la versión que da la API, así que un corte no pierde nada y una ficha no se lee dos veces sin motivo. La pestaña de
+  los contactos no se lee. La API abierta se retira el 1 de abril de 2027; la que la sustituye
+  (`/procurements/v1`) da los mismos campos con una credencial que se pide en
+  [Open Data Euskadi](https://api.euskadi.eus/opendata-apikey).
+- **Los lotes se reconocen por su código o, si no comparten ninguno, por su nombre.** La PLACSP da códigos propios a los de
+  Euskadi. Se conserva la numeración que ya estaba guardada, porque de ella cuelgan los lotes elegidos, y lo que no se sabe
+  emparejar no se suma: contaría dos veces las adjudicaciones.
+- **Sin NIF, el órgano lleva el nombre que le da la PLACSP.** Por él se encuentran sus licitaciones anteriores, y cada
+  plataforma lo escribe a su manera.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige

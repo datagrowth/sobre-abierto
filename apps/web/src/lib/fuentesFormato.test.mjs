@@ -17,6 +17,14 @@ test('should_say_how_many_tenders_still_lack_their_documents', () => {
   assert.match(textoDetalles({ pendientes: 12, fallidos: 2 }), /^12 oportunidades esperan .* los de 2 oportunidades: /);
 });
 
+test('should_not_promise_a_night_reading_when_the_platform_admits_any_hour', () => {
+  assert.equal(textoDetalles({ pendientes: 0, fallidos: 0 }, 'euskadi'), null);
+  assert.equal(
+    textoDetalles({ pendientes: 1, fallidos: 2 }, 'euskadi'),
+    '1 ficha por leer: se sigue en la próxima vuelta. 2 fichas no se han podido leer: míralas en la plataforma.',
+  );
+});
+
 test('should_find_the_sources_with_the_ingestion_running_or_stopped', () => {
   const fuentes = { boe: {} };
   assert.equal(fuentesDelEstado({ ingesta: { estado: { fuentes } } }), fuentes);

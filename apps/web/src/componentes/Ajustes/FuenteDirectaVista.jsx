@@ -39,8 +39,8 @@ function EnPlazo({ total, items }) {
   );
 }
 
-function Contenido({ d }) {
-  const detalles = textoDetalles(d.detalles);
+function Contenido({ d, fuente }) {
+  const detalles = textoDetalles(d.detalles, fuente);
   return (
     <div className="grid gap-4">
       {d.modo === 'comparar' && (
@@ -93,7 +93,7 @@ export default function FuenteDirectaVista({ fuente }) {
     >
       {carga.kind === 'loading' && <Esqueleto lineas={3} />}
       {carga.kind === 'error' && <Aviso tono="error">{carga.message}</Aviso>}
-      {carga.kind === 'ready' && <Contenido d={carga.data} />}
+      {carga.kind === 'ready' && <Contenido d={carga.data} fuente={fuente} />}
     </Tarjeta>
   );
 }

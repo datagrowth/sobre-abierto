@@ -9,6 +9,7 @@ import { conRelevo, sincronizarFuente, type ResultadoSync } from './sincronizar.
 import { sincronizarBoe } from './boe/sincronizar.js';
 import { sincronizarMadrid } from './madrid/sincronizar.js';
 import { sincronizarCataluna } from './cataluna/sincronizar.js';
+import { sincronizarEuskadi } from './euskadi/sincronizar.js';
 import { RITMOS, type FuenteActiva } from './fuentes.js';
 import { prefiltrar, reevaluarCandidatas, reprocesarLotes } from './prefiltro.js';
 import { aplicarEfectosIngesta, causaFalloPrefiltro } from './efectosIngesta.js';
@@ -137,6 +138,7 @@ function sincronizar(f: FuenteActiva): Promise<ResultadoSync> {
   if (f === 'boe') return sincronizarBoe(db, { comparar });
   if (f === 'madrid') return conRelevo(db, f, () => sincronizarMadrid(db, { comparar }));
   if (f === 'cataluna') return conRelevo(db, f, () => sincronizarCataluna(db, { comparar }));
+  if (f === 'euskadi') return conRelevo(db, f, () => sincronizarEuskadi(db, { comparar }));
   return vueltaPlacsp(f);
 }
 

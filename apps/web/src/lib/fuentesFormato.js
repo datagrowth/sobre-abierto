@@ -11,21 +11,29 @@ export const FUENTES_PLACSP = {
 export const FUENTES_DIRECTAS = {
   madrid: 'Portal de contratación de la Comunidad de Madrid',
   cataluna: 'Plataforma de contratación pública de la Generalitat de Catalunya',
+  euskadi: 'Contratación pública en Euskadi',
 };
 export const NOMBRE_FUENTE = { ...FUENTES_PLACSP, ...FUENTES_DIRECTAS, boe: 'Boletín Oficial del Estado (BOE)' };
 
 /** El estado de cada fuente: con la ingesta en marcha lo da ella; parada, lo guardado. */
 export const fuentesDelEstado = (estado) => estado?.ingesta?.estado?.fuentes ?? estado?.ingesta?.fuentes ?? {};
 
-/** A cuántas oportunidades les faltan aún los pliegos y los criterios, que se leen aparte. Null si a ninguna. */
-export function textoDetalles(detalles) {
+/** Lo que falta por leer de cada licitación, que en alguna fuente va aparte de la lista. Null si no falta nada. */
+export function textoDetalles(detalles, fuente) {
   const { pendientes = 0, fallidos = 0 } = detalles ?? {};
-  const frases = [
-    pendientes > 0 &&
-      `${plural(pendientes, 'oportunidad espera', 'oportunidades esperan')} sus pliegos y criterios. Se leen de noche, el horario que admite la plataforma.`,
-    fallidos > 0 &&
-      `No se han podido leer los de ${plural(fallidos, 'oportunidad', 'oportunidades')}: míralos en su ficha de la plataforma.`,
-  ];
+  const frases =
+    fuente === 'euskadi'
+      ? [
+          pendientes > 0 && `${plural(pendientes, 'ficha', 'fichas')} por leer: se sigue en la próxima vuelta.`,
+          fallidos > 0 &&
+            `${plural(fallidos, 'ficha no se ha podido', 'fichas no se han podido')} leer: míralas en la plataforma.`,
+        ]
+      : [
+          pendientes > 0 &&
+            `${plural(pendientes, 'oportunidad espera', 'oportunidades esperan')} sus pliegos y criterios. Se leen de noche, el horario que admite la plataforma.`,
+          fallidos > 0 &&
+            `No se han podido leer los de ${plural(fallidos, 'oportunidad', 'oportunidades')}: míralos en su ficha de la plataforma.`,
+        ];
   return frases.filter(Boolean).join(' ') || null;
 }
 

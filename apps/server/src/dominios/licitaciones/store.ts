@@ -82,6 +82,11 @@ CREATE TABLE IF NOT EXISTS fuentes_comparadas (
 CREATE TABLE IF NOT EXISTS detalles_cataluna (
   uuid TEXT PRIMARY KEY, url TEXT NOT NULL, publicacion TEXT NOT NULL, leida TEXT, datos TEXT,
   intentos INTEGER NOT NULL DEFAULT 0);
+-- Las licitaciones de Euskadi que se siguen y su ficha (euskadi/fichas.ts). version: la vigente según la API; leida: aquella
+-- con la que se leyó la ficha; datos: lo que da la API.
+CREATE TABLE IF NOT EXISTS fichas_euskadi (
+  expediente TEXT PRIMARY KEY, version TEXT NOT NULL, leida TEXT, datos TEXT NOT NULL,
+  intentos INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS adjudicaciones (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL, resultado TEXT, fecha TEXT, ofertas REAL,
   oferta_min REAL, oferta_max REAL, adjudicatario_nif TEXT, adjudicatario_nombre TEXT,
