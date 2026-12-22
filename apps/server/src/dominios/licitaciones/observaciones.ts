@@ -1,4 +1,5 @@
 // Guardar lo que dice cada fuente en una sola licitación, la reconozca por su id de origen o por su clave.
+import { urlAnuncioBoe } from './boe/cruce.js';
 import { claveOrigen, guardarClave } from './claves.js';
 import type { FuenteRadar } from './fuentes.js';
 import { fusionar, type Version } from './fusion.js';
@@ -128,6 +129,23 @@ function versionesDe(db: Db, id: string): Version[] {
     if (!elegida || (acabada(elegida) && !acabada(v) && numero(v) > numero(elegida))) vigentes.set(l.fuente, v);
   }
   return [...vigentes.values()];
+}
+
+export type Procedencia = { fuente: FuenteRadar; url: string | null; actualizada_en: string };
+
+/** Qué fuentes traen una licitación y dónde se ve en cada una; la primera, la que la trajo. */
+export function procedencia(db: Db, id: string): Procedencia[] {
+  const fila = obtenerLicitacion(db, id);
+  if (!fila) return [];
+  const versiones = versionesDe(db, id).map(({ l }) => l);
+  const primera = (f: string) => (f === fila.fuente ? 0 : 1);
+  const todas = versiones.length ? versiones.sort((a, b) => primera(a.fuente) - primera(b.fuente)) : [desdeFila(fila)];
+  return todas.map((l) => ({
+    fuente: l.fuente,
+    // La URL de un anuncio del BOE es la de la ficha que anuncia.
+    url: l.fuente === 'boe' ? urlAnuncioBoe(l.id.replace('b-', 'BOE-B-')) : l.url,
+    actualizada_en: l.actualizada_en,
+  }));
 }
 
 function recomponer(db: Db, id: string, nueva: Identidad, origen: Origen): Guardado {

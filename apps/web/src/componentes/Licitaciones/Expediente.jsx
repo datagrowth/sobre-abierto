@@ -33,6 +33,7 @@ import FichaGoNoGo from './FichaGoNoGo';
 import LotesLicitacion from './LotesLicitacion';
 import SubirPliego from './SubirPliego';
 import { etiquetaOrigen, subidosSinIndexar } from '../../lib/pliegosFormato';
+import { lineasProcedencia } from '../../lib/fuentesFormato';
 import { carpetaDeOferta, rutaCarpetaBiblioteca } from '../../lib/bibliotecaCarpeta';
 import { rutaA } from '../../lib/rutas';
 
@@ -306,6 +307,25 @@ function PorQuePrefiltro({ f }) {
   );
 }
 
+function Procedencia({ f }) {
+  return lineasProcedencia(f).map((l) => (
+    <div key={l.texto} data-testid="procedencia" style={{ fontSize: 12, color: TINTA_2, marginTop: 8 }}>
+      {l.texto}
+      {l.enlaces
+        .filter((e) => urlEnlazable(e.url))
+        .map((e) => (
+          <span key={e.texto}>
+            {' '}
+            <a href={urlEnlazable(e.url)} target="_blank" rel="noreferrer" style={{ color: TINTA }}>
+              {e.texto}
+            </a>
+            .
+          </span>
+        ))}
+    </div>
+  ));
+}
+
 function Datos({ f }) {
   return (
     <Bloque titulo="DATOS">
@@ -321,11 +341,7 @@ function Datos({ f }) {
         {textoIdiomaTitulo(f.idioma) && <Dato label="Idioma del título">{IDIOMAS[f.idioma]}</Dato>}
       </div>
       <PorQuePrefiltro f={f} />
-      {f.fuente === 'agregadas' && (
-        <div style={{ fontSize: 12, color: TINTA_2, marginTop: 8 }}>
-          Publicada en una plataforma autonómica o local, agregada a la PLACSP.
-        </div>
-      )}
+      <Procedencia f={f} />
     </Bloque>
   );
 }

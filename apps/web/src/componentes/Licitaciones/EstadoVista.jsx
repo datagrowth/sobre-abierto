@@ -16,6 +16,7 @@ import {
 } from '../../lib/licitacionesFormato';
 import { fechaHora } from '../../lib/formato';
 import { textoRecuperacion } from '../../lib/alertas';
+import { FUENTES_PLACSP, fuentesDelEstado, NOMBRE_FUENTE } from '../../lib/fuentesFormato';
 import { ESTADOS_HISTORICO, progresoHistorico } from '../../lib/preciosFormato';
 import { KPI, SectionCard } from '../Biblioteca/bibliotecaUi';
 import { Aviso, Boton, Chip } from '../ui';
@@ -39,8 +40,6 @@ const ACCIONES = {
   pausar_regeneracion: { texto: 'Pausar', fn: () => licitacionesApi.regeneracionFichas('pausar') },
   reanudar_regeneracion: { texto: 'Reanudar', fn: () => licitacionesApi.regeneracionFichas('reanudar') },
 };
-
-const NOMBRE_FUENTE = { perfiles: 'PLACSP (Estado y adheridos)', agregadas: 'Plataformas agregadas (CCAA y locales)' };
 
 function Conteos({ titulo, datos, etiqueta = (k) => k }) {
   const filas = Object.entries(datos ?? {});
@@ -247,7 +246,7 @@ function PedirIntervalo({ onPedido }) {
       <label style={{ fontSize: 12, color: TINTA_2 }}>
         Fuente
         <select className="input-field" value={fuente} onChange={(e) => setFuente(e.target.value)} style={campo}>
-          {Object.entries(NOMBRE_FUENTE).map(([id, nombre]) => (
+          {Object.entries(FUENTES_PLACSP).map(([id, nombre]) => (
             <option key={id} value={id}>
               {nombre}
             </option>
@@ -595,7 +594,7 @@ export function EstadoFuentes({ estado, onRecargar = () => {} }) {
         </div>
       </div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        {Object.entries(ing?.fuentes ?? estado.ingesta?.fuentes ?? {}).map(([id, f]) => (
+        {Object.entries(fuentesDelEstado(estado)).map(([id, f]) => (
           <Fuente key={id} id={id} f={f} activa={estado.ingesta.activa} plan={ing?.planificacion?.[id]} />
         ))}
       </div>
