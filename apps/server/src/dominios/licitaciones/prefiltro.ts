@@ -13,6 +13,7 @@ import {
   type LoteDatos,
 } from './lotes.js';
 import { descartarSola } from './gonogo.js';
+import { plazoDeEntrada } from './plazoEntrada.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 
 // Pasa una licitación abierta que case por CPV o por palabra clave, dentro del rango de importe, del tipo y del
@@ -87,7 +88,15 @@ function normalizadas(palabras: readonly string[]): string[] {
 
 type Candidata = Pick<
   FilaLicitacion,
-  'titulo' | 'estado' | 'cpvs' | 'presupuesto_sin_iva' | 'tipo_contrato' | 'nuts' | 'fecha_limite' | 'borrada_en'
+  | 'titulo'
+  | 'estado'
+  | 'cpvs'
+  | 'presupuesto_sin_iva'
+  | 'tipo_contrato'
+  | 'nuts'
+  | 'fecha_limite'
+  | 'fecha_solicitud'
+  | 'borrada_en'
 > &
   Partial<Pick<FilaLicitacion, 'datos' | 'presentacion_lotes' | 'max_lotes_oferta'>>;
 
@@ -96,15 +105,16 @@ export function dentroDeImporte(f: FiltrosData, importe: number | null): boolean
   return (f.importe_min === null || importe >= f.importe_min) && (f.importe_max === null || importe <= f.importe_max);
 }
 
-// Sin fecha límite no se sabe si sigue abierta y casi siempre es una antigua que nadie
+// Sin ningún plazo no se sabe si sigue abierta y casi siempre es una antigua que nadie
 // cerró en la PLACSP; si publica su plazo, llega como cambio y entra entonces. El plazo
 // está en hora local de España: se compara con «ahora» en esa misma hora.
 export function sigueAbierta(
-  l: Pick<FilaLicitacion, 'estado' | 'fecha_limite' | 'borrada_en'>,
+  l: Pick<FilaLicitacion, 'estado' | 'fecha_limite' | 'fecha_solicitud' | 'borrada_en'>,
   ahoraMs: number,
 ): boolean {
-  if (!ESTADOS_ABIERTOS.has(l.estado) || l.borrada_en || !l.fecha_limite) return false;
-  return l.fecha_limite > horaLocalEspana(ahoraMs);
+  const plazo = plazoDeEntrada(l);
+  if (!ESTADOS_ABIERTOS.has(l.estado) || l.borrada_en || !plazo) return false;
+  return plazo > horaLocalEspana(ahoraMs);
 }
 
 /**
