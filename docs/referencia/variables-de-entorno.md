@@ -28,6 +28,7 @@ mismas variables. Descomenta solo lo que necesites cambiar y aplica con `docker 
 | `HERMES_RUNS_A_LA_VEZ` | `3` en la plantilla (`2` si no se pone) | Trabajos de IA simultáneos (1–8). Más es más rápido, pero agota antes el cupo de tu proveedor. |
 | `LICITACIONES_SYNC_MINUTES` | `15` | Intervalo normal de consulta por fuente; los fallos aplican espera y reintento independientes. |
 | `LICITACIONES_MAX_PAGINAS` | `10` | Presupuesto de páginas nuevas por fuente y vuelta (1-500). Si queda un tramo pendiente, se reanuda en las siguientes vueltas; no se adelanta la cobertura confirmada. La comprobación de continuidad al reanudar puede requerir una consulta adicional. |
+| `LICITACIONES_FUENTE_BOE` | `0` | Los anuncios de licitación del BOE como fuente del radar, cada 3 horas: `0` apagada, `comparar` los lee sin guardar licitaciones y `1` activa. Apagarla no borra lo que trajo. |
 | `LICITACIONES_CRIBAS_DIA` | `2` | Cribas automáticas al día; `0` las desactiva (se pueden lanzar a mano). |
 | `LICITACIONES_FICHA_AUTO` | `1` | Prepara la ficha de lo que encaja sin esperar a que alguien la pida. |
 | `LICITACIONES_HISTORICO_DESDE` | `2018` | Desde qué año se carga el histórico de adjudicaciones. |

@@ -15,6 +15,27 @@ vista del Pipeline.
   territorio: un desplegable para marcar las comunidades autónomas que interesan; ninguna = toda España). Al guardar los filtros se aplican también a lo que espera en «Sin cribar»:
   lo que ya no pasa sale y, si se vuelve a admitir, entra de nuevo.
 
+## Fuentes además de la PLACSP
+
+La PLACSP es la fuente principal y está siempre activa. Las demás se activan en la configuración de la instalación
+([variables de entorno](../referencia/variables-de-entorno.md)) y siguen trayendo licitaciones aunque ella se pare. El
+mismo expediente se ve una sola vez, con los datos de todas.
+
+**Boletín Oficial del Estado (BOE).** Anuncia licitaciones del Estado y de sus entidades. No están las de
+comunidades y ayuntamientos ni los procedimientos que la ley permite publicar solo en el perfil del contratante, como el
+abierto simplificado: complementa a la PLACSP, no la sustituye.
+
+- La primera vez lee los últimos 45 días; después, cada 3 horas, lo nuevo y los últimos días otra vez.
+- De cada anuncio salen el órgano, el objeto, el expediente, los CPV, el lugar, el valor estimado y el plazo. No trae
+  presupuesto, lotes ni pliegos: llegan solos cuando la PLACSP publica el expediente. Mientras tanto la licitación
+  espera en Nuevas, con el enlace a su ficha, y no se descarta por no tener pliegos.
+- Si el BOE anuncia un plazo más largo que el conocido, se aplica. Nunca acorta uno.
+- Las correcciones de errores y los anuncios que no enlazan a su ficha o cuyo plazo no se entiende no crean
+  licitaciones: quedan apuntados para revisarlos.
+
+Los datos son de la Agencia Estatal Boletín Oficial del Estado ([aviso legal](https://www.boe.es/informacion/aviso_legal/index.php)),
+adaptados por Sobre Abierto. Solo es oficial el texto publicado en [boe.es](https://www.boe.es).
+
 ## Lotes
 
 Una licitación de 1 M€ puede tener un lote de 100.000 € al que se puede ir

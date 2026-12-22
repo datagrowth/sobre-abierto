@@ -36,7 +36,7 @@ export function semanasCerradas(hoy: string, n = SEMANAS_AUDITORIA): string[] {
   return Array.from({ length: n }, (_, i) => sumarDias(ultima, -7 * (n - 1 - i)));
 }
 
-type Fila = { fuente: string; nuts: string | null; cpvs: string; titulo: string; datos: string };
+type Fila = { fuente: string | null; nuts: string | null; cpvs: string; titulo: string; datos: string };
 type Cuenta = { agregadas: number; perfiles: number };
 
 function comunidadDe(nuts: string | null): string {
@@ -53,12 +53,15 @@ function lotesDe(datos: string): { cpvs: string[] }[] {
 function contarSemana(db: Db, sector: Sector, lunes: string): Map<string, Cuenta> {
   const filas = db
     .prepare(
-      `SELECT fuente, nuts, cpvs, titulo, datos FROM licitaciones
-    WHERE publicada_en >= ? AND publicada_en < ?`,
+      `SELECT CASE WHEN fuente <> 'boe' THEN fuente ELSE (SELECT x.fuente FROM licitacion_fuentes x
+        WHERE x.licitacion_id = licitaciones.id AND x.fuente IN ('perfiles', 'agregadas') LIMIT 1) END AS fuente,
+      nuts, cpvs, titulo, datos FROM licitaciones WHERE publicada_en >= ? AND publicada_en < ?`,
     )
     .all(lunes, sumarDias(lunes, 7)) as Fila[];
   const cuentas = new Map<string, Cuenta>();
   for (const f of filas) {
+    // Lo que solo ha anunciado el BOE no lo ha traído la PLACSP, que es lo que se audita.
+    if (!f.fuente) continue;
     const l = { titulo: f.titulo, cpvs: f.cpvs.split(',').filter(Boolean), lotes: lotesDe(f.datos) };
     if (!esDelSector(sector, l as Parameters<typeof esDelSector>[1])) continue;
     const c = cuentas.get(comunidadDe(f.nuts)) ?? { agregadas: 0, perfiles: 0 };

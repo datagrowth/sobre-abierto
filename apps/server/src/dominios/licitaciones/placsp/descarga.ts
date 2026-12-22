@@ -44,6 +44,15 @@ export async function pedirPermitida(
   }
 }
 
+/** Lo que pide esperar el servidor (Retry-After, en segundos o con fecha), si lo dice. */
+export function retryAfterMs(res: Response): number | undefined {
+  const raw = res.headers.get('retry-after');
+  if (!raw) return undefined;
+  const ahora = Date.now();
+  const ms = /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - ahora;
+  return Number.isFinite(ms) && ms >= 0 ? Math.min(ms, Date.parse('9999-12-31T23:59:59Z') - ahora) : undefined;
+}
+
 /** El cuerpo entero, o `demasiado_grande` en cuanto pasa de `maxBytes` (y se deja de leer). */
 export async function leerConTope(res: Response, maxBytes: number): Promise<Result<Buffer>> {
   if (!res.body) return ok(Buffer.alloc(0));

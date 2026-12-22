@@ -75,6 +75,7 @@ const SIN_RUTAS = new Set([
   'cobertura_semanal',
   'licitacion_claves',
   'licitacion_fuentes',
+  'anuncios_boe',
   'cobertura_autonomica',
   'seguidos',
   'carpetas_unicas',

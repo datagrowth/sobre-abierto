@@ -122,6 +122,10 @@ flowchart TD
   función pura (`fusion.ts`), así que el resto de módulos no cambia. Las fechas solo se comparan dentro de cada fuente.
   Manda quien publica el expediente, luego la copia agregada y por último el BOE; un dato vacío no borra otro. Una copia
   no cierra, anula ni retira lo que el original da en plazo, y un anuncio del BOE puede ampliar el plazo, no acortarlo.
+- **Cada fuente, su lector.** El hilo de ingesta reparte las vueltas y cada fuente tiene su ritmo, sus reintentos y su
+  marca: si una falla, las demás siguen. El BOE (`boe/`) no se convierte a Atom: apunta cada anuncio del sumario en
+  `anuncios_boe` antes de leerlo, para reanudar un corte, y lee solo los apartados que el formulario del boletín escribe
+  siempre igual. Un día no se da por confirmado mientras le quede un anuncio por leer.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige

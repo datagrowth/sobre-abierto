@@ -1,4 +1,4 @@
-// Hilo de ingesta de licitaciones: sincroniza las fuentes PLACSP, pasa el prefiltro a lo nuevo y cuenta su estado.
+// Hilo de ingesta de licitaciones: sincroniza las fuentes, pasa el prefiltro a lo nuevo y cuenta su estado.
 import { parentPort, workerData } from 'node:worker_threads';
 import { setImmediate } from 'node:timers/promises';
 import { FUENTES, type FuenteId } from './placsp/fuentes.js';
@@ -6,6 +6,8 @@ import { abrirLicitaciones, contarLicitaciones, guardarSyncEstado, syncEstado } 
 import { clavesRepetidas } from './claves.js';
 import { abrirNucleo } from '../../nucleo/db.js';
 import { sincronizarFuente, type ResultadoSync } from './sincronizar.js';
+import { sincronizarBoe } from './boe/sincronizar.js';
+import { RITMOS, type FuenteActiva } from './fuentes.js';
 import { prefiltrar, reevaluarCandidatas, reprocesarLotes } from './prefiltro.js';
 import { aplicarEfectosIngesta, causaFalloPrefiltro } from './efectosIngesta.js';
 import { cargarHistorico } from './historicoCarga.js';
@@ -21,7 +23,7 @@ const datos = workerData as DatosIngesta;
 // nucleo.db se crea antes de adjuntarla a licitaciones.db.
 abrirNucleo(datos.dataDir).close();
 const db = abrirLicitaciones(datos.dataDir);
-const ultimas: Partial<Record<FuenteId, ResumenVuelta>> = {};
+const ultimas: Partial<Record<FuenteActiva, ResumenVuelta>> = {};
 const PLAZO_VUELTA_MS = 10 * 60_000;
 let archivosEnCurso = false;
 let archivosSolicitados = false;
@@ -114,18 +116,23 @@ function registrarIntervalo(f: FuenteId): boolean {
   return true;
 }
 
-async function vueltaFuente(f: FuenteId): Promise<ResultadoSync> {
+async function vueltaPlacsp(f: FuenteId): Promise<ResultadoSync> {
+  const bloqueada = syncEstado(db, f).recuperacion?.estado === 'bloqueada';
+  const reintentarBloqueo = bloqueada && registrarIntervalo(f);
+  // Si registrar el hueco falla no se desbloquea en silencio; el feed se intentará de nuevo.
+  const r = await sincronizarFuente(db, FUENTES[f], datos.maxPaginas, undefined, {
+    plazoMs: PLAZO_VUELTA_MS,
+    reintentarBloqueo,
+    observarBloqueo: bloqueada && !reintentarBloqueo,
+  });
+  if (syncEstado(db, f).recuperacion?.estado === 'bloqueada') registrarIntervalo(f);
+  return r;
+}
+
+async function vueltaFuente(f: FuenteActiva): Promise<ResultadoSync> {
   let r: ResultadoSync = { cambiadas: [], paginas: 0, entradas: 0, errores: 0, error: null };
   try {
-    const bloqueada = syncEstado(db, f).recuperacion?.estado === 'bloqueada';
-    const reintentarBloqueo = bloqueada && registrarIntervalo(f);
-    // Si registrar el hueco falla no se desbloquea en silencio; el feed se intentará de nuevo.
-    r = await sincronizarFuente(db, FUENTES[f], datos.maxPaginas, undefined, {
-      plazoMs: PLAZO_VUELTA_MS,
-      reintentarBloqueo,
-      observarBloqueo: bloqueada && !reintentarBloqueo,
-    });
-    if (syncEstado(db, f).recuperacion?.estado === 'bloqueada') registrarIntervalo(f);
+    r = f === 'boe' ? await sincronizarBoe(db, { comparar: datos.compararBoe }) : await vueltaPlacsp(f);
   } catch {
     r.error = 'Fallo de ingesta de la fuente.';
     logIngesta.error('vuelta de una fuente fallida', { fuente: f });
@@ -143,14 +150,14 @@ async function vueltaFuente(f: FuenteId): Promise<ResultadoSync> {
     cambiadas: r.cambiadas.length,
     error: r.error,
   };
-  // El otro feed no espera esta vuelta ni su red, pero los efectos se despachan en serie.
+  // Las otras fuentes no esperan esta vuelta ni su red, pero los efectos se despachan en serie.
   await solicitarDespacho();
   return r;
 }
 
 const planificador = new PlanificadorIngesta({
   fuentes: datos.fuentes,
-  intervaloMs: datos.syncMinutos * 60_000,
+  intervaloMs: (f) => (RITMOS[f].minutos ?? datos.syncMinutos) * 60_000,
   ejecutar: vueltaFuente,
   alEstado: publicarEstado,
   persistencia: agendaSqlite(db),
