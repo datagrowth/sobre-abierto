@@ -24,6 +24,7 @@ import {
   preciosDeLicitacion,
 } from '../../src/dominios/licitaciones/precios/index.js';
 import { guardarLicitacion } from '../../src/dominios/licitaciones/store.js';
+import { contarConsultas } from '../helpers/consultas.js';
 import { licitacion } from '../helpers/sinteticas.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'precios-'));
@@ -547,4 +548,79 @@ test('should_fold_same_organ_awards_with_another_subject', () => {
     ['Formación Parecida SL', true, false],
     ['Otra Cosa SA', true, true],
   ]);
+});
+
+const HISTORICO = /FROM adjudicaciones a JOIN licitaciones l/;
+
+test('should_read_the_award_history_once_for_every_offer_priced', (t) => {
+  varias(12, { cpv: '72212100' });
+  const lecturas = contarConsultas(t, db, HISTORICO);
+
+  const primera = elegirSegmento(db, consulta(), 10);
+  elegirSegmento(db, consulta({ presupuesto: 120_000, procedimiento: '9' }), 10);
+  const repetida = elegirSegmento(db, consulta(), 10);
+
+  assert.equal(lecturas(), 1, 'con 200.000 adjudicaciones cada lectura para el servidor más de un segundo');
+  assert.deepEqual(repetida, primera);
+});
+
+test('should_leave_the_studied_tender_out_of_a_history_already_read', () => {
+  const propia = adjudicada({ cpv: '72212100', baja: 0.6 });
+  varias(12, { cpv: '72212100' });
+  assert.equal(elegirSegmento(db, consulta(), 10).segmento.n, 13);
+
+  const { segmento, observaciones } = elegirSegmento(db, consulta({ excluir: propia }), 10);
+
+  assert.equal(segmento.n, 12);
+  assert.equal(
+    observaciones.some((o) => o.baja === 0.6),
+    false,
+  );
+});
+
+test('should_count_an_award_as_soon_as_this_connection_saves_it', () => {
+  varias(12, { cpv: '72212100' });
+  const antes = elegirSegmento(db, consulta(), 5).segmento.n;
+
+  guardarLicitacion(
+    db,
+    licitacion({
+      titulo: 'Desarrollo a medida',
+      publicada: '2026-09-20',
+      presupuesto: 100_000,
+      cpv: '72212100',
+      ganadores: [{ nif: 'B00000000', nombre: 'Empresa SL', importe: 88_000, ofertas: 3 }],
+    }),
+  );
+
+  assert.equal(elegirSegmento(db, consulta(), 5).segmento.n, antes + 1);
+});
+
+test('should_count_what_the_ingestion_thread_saved_after_half_an_hour', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-22T08:00:00Z') });
+  varias(12, { cpv: '72212100' });
+  assert.equal(elegirSegmento(db, consulta(), 10).segmento.n, 12);
+  // Como la ingesta, que guarda con su propia conexión: esta no se entera.
+  adjudicada({ cpv: '72212100', baja: 0.2 });
+
+  t.mock.timers.tick(29 * 60_000);
+  assert.equal(elegirSegmento(db, consulta(), 10).segmento.n, 12);
+  t.mock.timers.tick(60_000);
+  assert.equal(elegirSegmento(db, consulta(), 10).segmento.n, 13);
+});
+
+test('should_keep_only_the_last_histories_used', (t) => {
+  const divisiones = ['72', '79', '48', '80', '71', '50', '45'];
+  for (const d of divisiones) varias(2, { cpv: `${d}212100` });
+  const lecturas = contarConsultas(t, db, HISTORICO);
+  const leer = (d: string) => elegirSegmento(db, consulta({ cpv: `${d}212100` }), 1);
+
+  for (const d of divisiones.slice(0, 6)) leer(d);
+  leer('72');
+  assert.equal(lecturas(), 6);
+  leer('45');
+  leer('72');
+  assert.equal(lecturas(), 7, 'el usado hace poco sigue');
+  leer('79');
+  assert.equal(lecturas(), 8, 'el que llevaba más sin usarse se soltó');
 });
