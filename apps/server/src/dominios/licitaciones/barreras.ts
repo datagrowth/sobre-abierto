@@ -298,15 +298,43 @@ function fueraEn(db: Db, id: string): string[] {
   ];
 }
 
+type Seguida = { id: string; estado: string; ficha: number; descarte: number | null };
+const fueraConocido = new WeakMap<Db, Map<string, { firma: string; claves: string[] }>>();
+
+// Lo que dejó fuera a una licitación solo cambia si llega otra ficha u otro descarte (ninguno se edita una vez
+// guardado). Se cuenta por cada oferta de Hoy, de las listas y de la Mesa: releer todas las fichas cada vez paraba el
+// servidor casi un segundo por oferta.
+function fueraEnSeguida(db: Db, s: Seguida): string[] {
+  const conocido = fueraConocido.get(db) ?? new Map<string, { firma: string; claves: string[] }>();
+  fueraConocido.set(db, conocido);
+  const firma = `${s.ficha}|${s.descarte ?? ''}`;
+  const previo = conocido.get(s.id);
+  if (previo?.firma === firma) return previo.claves;
+  const claves = [...new Set(fueraEn(db, s.id))];
+  conocido.set(s.id, { firma, claves });
+  return claves;
+}
+
 /**
  * Cuántas licitaciones seguidas dejó fuera a la empresa cada barrera (clave de «Qué nos falta»). La
  * licitación `excepto` (la de las comprobaciones) solo cuenta si ya está descartada: la que se prepara aún no dejó fuera a la empresa.
  */
 export function vecesFueraPorClave(db: Db, excepto: string | null = null): Map<string, number> {
   const veces = new Map<string, number>();
-  for (const f of seguidasDesde(db, '')) {
-    if (f.id === excepto && f.op_estado !== 'descartada') continue;
-    for (const clave of new Set(fueraEn(db, f.id))) veces.set(clave, (veces.get(clave) ?? 0) + 1);
+  // Sin ficha no se sabe qué la dejó fuera: no cuenta.
+  const seguidas = db
+    .prepare(
+      `SELECT * FROM (SELECT o.licitacion_id AS id, o.estado,
+        (SELECT f.id FROM fichas f WHERE f.licitacion_id = l.id AND f.estado = 'aprobada'
+          ORDER BY f.revisada_en DESC, f.id DESC LIMIT 1) AS ficha,
+        (SELECT MAX(d.id) FROM descartes_historial d WHERE d.licitacion_id = l.id) AS descarte
+      FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id WHERE o.estado <> 'candidata')
+    WHERE ficha IS NOT NULL`,
+    )
+    .all() as Seguida[];
+  for (const s of seguidas) {
+    if (s.id === excepto && s.estado !== 'descartada') continue;
+    for (const clave of fueraEnSeguida(db, s)) veces.set(clave, (veces.get(clave) ?? 0) + 1);
   }
   return veces;
 }
