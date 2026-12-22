@@ -116,6 +116,13 @@ test('should_never_count_the_same_award_twice', () => {
   assert.deepEqual(lotesDe(con('madrid', uno), con('agregadas', entero)), [['1', 'B00000018']]);
 });
 
+test('should_not_take_awards_from_a_copy_while_the_original_is_in_term', () => {
+  const con = (limite: string) => version('madrid', '2026-12-01', { estado: 'PUB', fecha_limite: limite });
+  const copia = version('agregadas', '2026-12-10', { estado: 'RES', resultados: [ganador(null, 'B00000000')] });
+  assert.deepEqual(juntar(con('2026-12-20T14:00:00'), copia).l.resultados, []);
+  assert.equal(juntar(con('2026-12-05T14:00:00'), copia).l.resultados.length, 1);
+});
+
 test('should_replace_a_masked_tax_id_with_the_complete_one', () => {
   const con = (fuente: 'madrid' | 'agregadas', nif: string) =>
     version(fuente, '2026-12-01', { estado: 'RES', resultados: [ganador('1', nif)] });

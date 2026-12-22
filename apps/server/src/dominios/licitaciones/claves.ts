@@ -49,11 +49,12 @@ export function guardarClave(db: Db, id: string, url: string | null): void {
   if (clave) db.prepare('INSERT OR IGNORE INTO licitacion_claves (clave, licitacion_id) VALUES (?, ?)').run(clave, id);
 }
 
-/** Lo guardado antes de que existieran las claves (una vez, al actualizar). */
+/** Lo que no tiene clave: lo guardado antes de que existieran o con una versión anterior, si se volvió a ella. */
 export function rellenarClaves(db: Db): void {
   db.function('clave_origen', { deterministic: true }, claveOrigen);
   db.exec(`INSERT OR IGNORE INTO licitacion_claves (clave, licitacion_id)
-    SELECT clave, id FROM (SELECT clave_origen(url) AS clave, id FROM licitaciones) WHERE clave IS NOT NULL`);
+    SELECT clave, id FROM (SELECT clave_origen(url) AS clave, id FROM licitaciones
+      WHERE id NOT IN (SELECT licitacion_id FROM licitacion_claves)) WHERE clave IS NOT NULL`);
 }
 
 /** Las claves que comparten dos o más licitaciones y cuáles son (las primeras 20). */

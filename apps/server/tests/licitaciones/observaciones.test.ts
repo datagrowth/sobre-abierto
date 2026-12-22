@@ -85,6 +85,32 @@ test('should_follow_an_entry_that_its_platform_publishes_again_under_another_num
   assert.equal(obtenerLicitacion(db, 'a-1')!.borrada_en, null);
 });
 
+test('should_keep_the_republished_tender_alive_when_the_old_entry_is_cancelled', (t) => {
+  const db = base(t);
+  const estado = () => {
+    const f = obtenerLicitacion(db, 'p-1')!;
+    return [f.estado, f.fecha_limite, f.borrada_en];
+  };
+  const nueva = { fecha_limite: '2027-01-30T14:00:00' };
+  guardarDeFuente(db, entrada('perfiles', 'p-1', '2026-12-01'));
+  guardarDeFuente(db, entrada('perfiles', 'p-2', '2026-12-05', nueva));
+  // Se anula y se retira la publicación vieja, no la que la sustituyó.
+  assert.equal(guardarDeFuente(db, entrada('perfiles', 'p-1', '2026-12-06', { estado: 'ANUL' })).guardado, 'igual');
+  assert.equal(retirarDeFuente(db, 'atom:p-1', '2026-12-07T10:00:00Z', 'Cierre'), null);
+  assert.deepEqual(estado(), ['PUB', '2027-01-30T14:00:00', null]);
+  // Y al anular la nueva, la vieja no la devuelve a la vida.
+  guardarDeFuente(db, entrada('perfiles', 'p-2', '2026-12-20', { ...nueva, estado: 'ANUL' }));
+  assert.equal(estado()[0], 'ANUL');
+});
+
+test('should_not_revive_a_cancelled_tender_with_its_older_entry', (t) => {
+  const db = base(t);
+  guardarDeFuente(db, entrada('perfiles', 'p-1', '2026-12-01'));
+  guardarDeFuente(db, entrada('perfiles', 'p-2', '2026-12-05'));
+  guardarDeFuente(db, entrada('perfiles', 'p-2', '2026-12-10', { estado: 'ANUL' }));
+  assert.equal(obtenerLicitacion(db, 'p-1')!.estado, 'ANUL');
+});
+
 test('should_join_a_new_source_to_the_latest_of_two_tenders_already_repeated', (t) => {
   const db = base(t);
   guardarDeFuente(db, entrada('agregadas', 'a-1', '2026-12-01', { url: ficha('A'.repeat(22)) }));
