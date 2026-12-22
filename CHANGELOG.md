@@ -38,6 +38,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 - La Biblioteca cuenta también las ofertas de licitaciones de plataformas agregadas al decir en cuántas se ha usado
   una nota; antes solo contaba las de perfiles de contratante.
+- Las licitaciones en dos fases (procedimiento restringido) entran en el radar mientras se pueda pedir participar. Antes
+  no salían hasta que se publicaba el plazo de la oferta, cuando ya solo podía presentarla quien lo había pedido.
 - Cuando la PLACSP vuelve a publicar un expediente agregado con otro número, se actualiza la licitación que ya había en
   vez de crear otra y dejar la primera parada en su última fase. Las parejas ya guardadas no se juntan.
 - El plazo de la oferta ya no sale como «Solicitud de participación» en los contratos de una sola fase. Algunas

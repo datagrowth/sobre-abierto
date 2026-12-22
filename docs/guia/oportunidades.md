@@ -11,7 +11,8 @@ la propia fila. Por fecha de cierre, la más cercana primero. Pestañas **Por re
 cribar**, **Errores**, **Descartadas** y **Desiertas** (más abajo). Lo que descartó Hermes (la criba o una ficha «No go»)
 va a Descartadas **apagado**, con su motivo, junto a lo que descartó una persona, y se puede
 aplicar igual. Pasadas las 50 primeras, **Ver más**. En un procedimiento en dos fases, el cierre
-que se ve (y por el que se ordena) es el de la solicitud de participación mientras siga abierta.
+que se ve (y por el que se ordena) es el de la solicitud de participación mientras siga abierta. Si aún no hay plazo para la
+oferta, la licitación entra en el radar con ese plazo y sale de Por revisar cuando vence.
 A la izquierda, los filtros del prefiltro a la vista: opinión de Hermes (con sus cuentas), qué puntúa (más abajo,
 «Qué puntúa»), comunidades autónomas (casillas; ninguna marcada, todas), importe por lote, prefijos CPV, palabras clave, palabras que descartan, tipo
 de contrato y lenguas a descartar. Mientras nadie guarde los filtros del radar, que son de ejemplo,

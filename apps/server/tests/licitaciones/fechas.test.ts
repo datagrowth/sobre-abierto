@@ -38,7 +38,7 @@ test('should_not_depend_on_the_process_time_zone', () => {
 });
 
 test('should_close_a_tender_once_its_local_deadline_passes_in_spain', () => {
-  const l = { estado: 'PUB', fecha_limite: '2026-10-15T08:00:00', borrada_en: null };
+  const l = { estado: 'PUB', fecha_limite: '2026-10-15T08:00:00', fecha_solicitud: null, borrada_en: null };
   // 06:30 UTC son las 08:30 en Madrid: ya cerró, aunque en UTC aún no sean las 08:00.
   assert.equal(sigueAbierta(l, Date.parse('2026-10-15T06:30:00Z')), false);
   assert.equal(sigueAbierta(l, Date.parse('2026-10-15T05:30:00Z')), true);
