@@ -6,6 +6,11 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Corregido
+
+- Las licitaciones en dos fases (procedimiento restringido) entran en el radar mientras se pueda pedir participar. Antes
+  no salían hasta que se publicaba el plazo de la oferta, cuando ya solo podía presentarla quien lo había pedido.
+
 ## [0.3.0] - 2026-12-22
 
 ### Añadido

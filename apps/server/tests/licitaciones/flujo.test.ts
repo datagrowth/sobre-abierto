@@ -142,6 +142,7 @@ const base = {
   tipo_contrato: '2',
   nuts: 'ES300',
   fecha_limite: '2026-10-20T10:00:00',
+  fecha_solicitud: null,
   borrada_en: null,
 };
 

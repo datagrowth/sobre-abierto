@@ -15,6 +15,10 @@ import {
   retirarCandidatasCerradas,
   tocaCribar,
 } from '../../src/dominios/licitaciones/criba.js';
+import { horaLocalEspana } from '../../src/nucleo/fechas.js';
+import { Busqueda, buscar } from '../../src/dominios/licitaciones/buscador.js';
+import { pipeline, totalPorRevisar } from '../../src/dominios/licitaciones/pipeline.js';
+import { FiltroRevision, listaRevision } from '../../src/dominios/licitaciones/revision.js';
 import { colaCriba } from '../../src/dominios/licitaciones/programado.js';
 import { nuevasDeBusqueda } from '../../src/dominios/licitaciones/busquedasGuardadas.js';
 import {
@@ -75,6 +79,27 @@ function fallarLote(db: Db, lote: number): void {
     VALUES ('licitaciones.cribar', 'licitaciones', ?, '{}', 'fallido', 'x', 'x')`,
   ).run(`cribar-lote-${lote}`);
 }
+
+test('should_follow_a_restricted_tender_until_its_request_deadline', () => {
+  const { db } = conCandidatas([]);
+  // En dos fases, la PLACSP publica primero solo el plazo para pedir participar.
+  const l = licitacion({ titulo: 'Plataforma de datos', publicada: '2026-10-01', procedimiento: '2' });
+  guardarLicitacion(db, { ...l, fecha_solicitud: '2026-10-20T14:00:00' });
+  const VENCIDA = Date.parse('2026-10-21T12:00:00Z');
+  const enPlazo = (ahora: number) => ({
+    pipeline: totalPorRevisar(db, horaLocalEspana(ahora)),
+    oportunidades: listaRevision(db, FiltroRevision.parse({ pestana: 'por_revisar' }), ahora).total,
+    buscador: buscar(db, Busqueda.parse({ q: 'plataforma', abiertas: '1' }), null, ahora).agregados.abiertas,
+  });
+
+  assert.equal(prefiltrar(db, [l.id], VENCIDA), 0);
+  assert.equal(prefiltrar(db, [l.id], AHORA), 1);
+  assert.equal(retirarCandidatasCerradas(db, AHORA), 0);
+  db.prepare("UPDATE oportunidades SET estado = 'nueva'").run();
+  assert.deepEqual(enPlazo(AHORA), { pipeline: 1, oportunidades: 1, buscador: 1 });
+  assert.equal(pipeline(db, AHORA).por_revisar.proximas[0]?.fecha_limite, '2026-10-20T14:00:00');
+  assert.deepEqual(enPlazo(VENCIDA), { pipeline: 0, oportunidades: 0, buscador: 0 });
+});
 
 test('should_retire_candidates_whose_deadline_passed_without_deadline_or_awarded_before_the_criba', () => {
   const { db, ids } = conCandidatas([

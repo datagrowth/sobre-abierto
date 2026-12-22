@@ -134,17 +134,17 @@ export function liberarLotesFallidos(db: Db): number {
 
 /**
  * Las candidatas que cierran antes de la criba (plazo vencido, adjudicada, anulada,
- * retirada del feed o sin fecha límite) salen del embudo: ya no se puede presentar nada, así que ni esperan
+ * retirada del feed o sin ningún plazo) salen del embudo: ya no se puede presentar nada, así que ni esperan
  * en «Sin cribar» ni gastan IA. Si la licitación reabre (plazo ampliado), llega como
  * cambio y el prefiltro la vuelve a crear. Las que ya están en un lote esperan su veredicto.
  */
 export function retirarCandidatasCerradas(db: Db, ahoraMs = Date.now()): number {
   const filas = db
     .prepare(
-      `SELECT l.id, l.estado, l.fecha_limite, l.borrada_en FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id
+      `SELECT l.id, l.estado, l.fecha_limite, l.fecha_solicitud, l.borrada_en FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id
     WHERE o.estado = 'candidata' AND o.lote_criba IS NULL`,
     )
-    .all() as Pick<FilaLicitacion, 'id' | 'estado' | 'fecha_limite' | 'borrada_en'>[];
+    .all() as Pick<FilaLicitacion, 'id' | 'estado' | 'fecha_limite' | 'fecha_solicitud' | 'borrada_en'>[];
   const cerradas = filas.filter((l) => !sigueAbierta(l, ahoraMs)).map((l) => l.id);
   const borrar = db.prepare(
     "DELETE FROM oportunidades WHERE licitacion_id = ? AND estado = 'candidata' AND lote_criba IS NULL",
