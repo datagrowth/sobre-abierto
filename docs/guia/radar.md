@@ -90,6 +90,29 @@ habiendo trabajo pendiente, el Radar muestra **prefiltro pendiente** y la ingest
 reintenta en la siguiente vuelta. Si la recuperación se bloquea,
 revisa el motivo y comprueba directamente en la fuente las publicaciones del intervalo.
 
+### Recuperar un periodo de interrupción
+
+En **Ajustes > Fuentes y filtros > Recuperación de intervalos** un administrador puede seleccionar una fuente
+y dos días UTC (ambos incluidos, máximo 366 días por solicitud). La consulta usa las fechas de actualización
+de las versiones y de las retiradas, no la fecha de presentación de ofertas. No borra la base ni reinicia
+la marca confirmada. Si el tramo bloqueado tiene fechas conocidas, se registra automáticamente.
+
+La recuperación lee los ZIP oficiales por mes (anuales antes de 2018), sin filtro sectorial, y conserva el
+progreso tras un reinicio. Es distinta del histórico de adjudicaciones y no se ejecuta a la vez que él.
+Cada ZIP admite hasta 1 GiB; se reservan al menos 512 MiB de espacio libre tras presupuestar una nueva descarga,
+y los temporales de recuperación se limitan a 2 GiB. La cola admite hasta 64 intervalos activos; si se satura,
+la fuente sigue observando la cabecera sin confirmar el hueco, hasta poder registrarlo. Los archivos que superen
+los límites quedan en error para revisar, no se marcan como recuperados.
+Un archivo ausente, incompleto o aún abierto sigue visible con su próximo intento; se recuperan las versiones
+disponibles, pero una instantánea del proveedor no demuestra que haya conservado todas las publicaciones
+y retiradas. Por eso se muestra **Instantánea recuperada (cobertura no acreditada)**, sin adelantar por
+ella la marca confirmada del feed. Si la incidencia continúa, el hueco sigue explícito. Repetir solicita
+otra lectura sin duplicar licitaciones ni retirar decisiones previas.
+
+Las fuentes tienen sus propias vueltas y reintentos; una conexión lenta no obliga a esperar a la otra.
+La acción de sincronizar durante una vuelta deja una solicitud pendiente, respetando los plazos de reintento.
+Las semanas de publicación afectadas se vuelven a contar en la auditoría al cerrarse, incluso si son antiguas.
+
 La lista va ordenada por
 plazo con lo que sigue abierto primero y lo vencido al final. Una fila abre la ficha en su
 propia página (ver **Ficha de la licitación**). La ficha lleva arriba, fija al

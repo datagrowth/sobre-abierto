@@ -2,12 +2,16 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { setImmediate } from 'node:timers/promises';
 import { FUENTES, type FuenteId } from './placsp/fuentes.js';
-import { abrirLicitaciones, contarLicitaciones, syncEstado } from './store.js';
+import { abrirLicitaciones, contarLicitaciones, guardarSyncEstado, syncEstado } from './store.js';
 import { abrirNucleo } from '../../nucleo/db.js';
-import { sincronizarFuente } from './sincronizar.js';
+import { sincronizarFuente, type ResultadoSync } from './sincronizar.js';
 import { prefiltrar, reevaluarCandidatas, reprocesarLotes } from './prefiltro.js';
 import { aplicarEfectosIngesta, causaFalloPrefiltro } from './efectosIngesta.js';
 import { cargarHistorico } from './historicoCarga.js';
+import { siguienteHistorico } from './historico.js';
+import { registrarBloqueo, hayRecuperacionPendiente } from './recuperacionIntervalos.js';
+import { cargarIntervaloPendiente, limpiarTemporalesRecuperacion } from './recuperacionCarga.js';
+import { PlanificadorIngesta, agendaSqlite } from './planificadorIngesta.js';
 import { logger } from '../../nucleo/log.js';
 import type { DatosIngesta, DesdeIngesta, EstadoIngesta, HaciaIngesta, ResumenVuelta } from './protocolo.js';
 
@@ -17,11 +21,19 @@ const datos = workerData as DatosIngesta;
 abrirNucleo(datos.dataDir).close();
 const db = abrirLicitaciones(datos.dataDir);
 const ultimas: Partial<Record<FuenteId, ResumenVuelta>> = {};
-let fase: EstadoIngesta['fase'] = 'esperando';
-let despertar: (() => void) | null = null;
-let historico: Promise<void> | null = null;
+const PLAZO_VUELTA_MS = 10 * 60_000;
+let archivosEnCurso = false;
+let archivosSolicitados = false;
+let temporizadorArchivos: ReturnType<typeof setTimeout> | null = null;
+let despacho: Promise<void> | null = null;
+let repetirDespacho = false;
 const log = logger('licitaciones.historico');
 const logIngesta = logger('licitaciones');
+try {
+  limpiarTemporalesRecuperacion(db, datos.dataDir);
+} catch {
+  log.error('no se pudieron limpiar los temporales de recuperación');
+}
 
 function post(msg: DesdeIngesta): void {
   parentPort?.postMessage(msg);
@@ -31,7 +43,22 @@ function estado(): EstadoIngesta {
   const fuentes = Object.fromEntries(
     datos.fuentes.map((f) => [f, { ...syncEstado(db, f), ultima: ultimas[f] ?? null }]),
   );
-  return { fase, fuentes, contadores: contarLicitaciones(db) };
+  const planificacion = planificador.estado();
+  const activa = datos.fuentes.find((f) => planificacion[f]?.en_curso);
+  return {
+    fase: activa ? `sincronizando ${activa}` : 'esperando',
+    fuentes,
+    contadores: contarLicitaciones(db),
+    planificacion,
+  };
+}
+
+function publicarEstado(): void {
+  try {
+    post({ type: 'estado', estado: estado() });
+  } catch {
+    logIngesta.error('no se pudo leer el estado de ingesta');
+  }
 }
 
 async function despacharPendientes(): Promise<void> {
@@ -56,66 +83,129 @@ async function despacharPendientes(): Promise<void> {
   if (candidatas > 0) post({ type: 'candidatas', nuevas: candidatas });
 }
 
-async function vuelta(): Promise<void> {
-  // Una caída tras guardar la página puede dejar trabajo incluso si ahora solo hay 304.
-  await despacharPendientes();
-  for (const f of datos.fuentes) {
-    fase = `sincronizando ${f}`;
-    post({ type: 'estado', estado: estado() });
-    const r = await sincronizarFuente(db, FUENTES[f], datos.maxPaginas);
-    ultimas[f] = {
-      en: new Date().toISOString(),
-      paginas: r.paginas,
-      entradas: r.entradas,
-      errores: r.errores,
-      cambiadas: r.cambiadas.length,
-      error: r.error,
-    };
-    await despacharPendientes();
-  }
-  fase = 'esperando';
-  post({ type: 'estado', estado: estado() });
-}
-
-function dormir(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    despertar = () => {
-      clearTimeout(t);
-      resolve();
-    };
+// La agenda de cada fuente y los ZIP comparten una sola ejecución de la cola durable.
+function solicitarDespacho(): Promise<void> {
+  repetirDespacho = true;
+  despacho ??= (async () => {
+    do {
+      repetirDespacho = false;
+      await despacharPendientes();
+    } while (repetirDespacho);
+  })().finally(() => {
+    despacho = null;
   });
+  return despacho;
 }
 
-async function bucle(): Promise<void> {
-  for (;;) {
-    await vuelta();
-    await dormir(datos.syncMinutos * 60_000);
+function registrarIntervalo(f: FuenteId): boolean {
+  const r = registrarBloqueo(db, f);
+  if (r.error) {
+    logIngesta.error('no se pudo registrar el intervalo de ingesta');
+    return false;
   }
+  if (r.data.pedidos > 0) lanzarArchivos();
+  return true;
 }
 
-// El histórico corre en este mismo hilo, intercalado con la sincronización: cede el
-// turno entre trozos del ZIP, así que el feed en vivo sigue al día mientras tanto.
-function lanzarHistorico(): void {
-  if (historico) return;
-  const alCandidatas = (nuevas: number) => post({ type: 'candidatas', nuevas });
-  historico = cargarHistorico(db, { dataDir: datos.dataDir, todo: datos.historicoTodo, alCandidatas })
-    .then((r) => {
-      if (r.error) log.error('carga del histórico fallida', { error: r.error.message });
-    })
-    .finally(() => {
-      historico = null;
+async function vueltaFuente(f: FuenteId): Promise<ResultadoSync> {
+  let r: ResultadoSync = { cambiadas: [], paginas: 0, entradas: 0, errores: 0, error: null };
+  try {
+    const bloqueada = syncEstado(db, f).recuperacion?.estado === 'bloqueada';
+    const reintentarBloqueo = bloqueada && registrarIntervalo(f);
+    // Si registrar el hueco falla no se desbloquea en silencio; el feed se intentará de nuevo.
+    r = await sincronizarFuente(db, FUENTES[f], datos.maxPaginas, undefined, {
+      plazoMs: PLAZO_VUELTA_MS,
+      reintentarBloqueo,
+      observarBloqueo: bloqueada && !reintentarBloqueo,
     });
+    if (syncEstado(db, f).recuperacion?.estado === 'bloqueada') registrarIntervalo(f);
+  } catch {
+    r.error = 'Fallo de ingesta de la fuente.';
+    logIngesta.error('vuelta de una fuente fallida', { fuente: f });
+    try {
+      guardarSyncEstado(db, { ...syncEstado(db, f), ultimo_error: r.error, ultima_vuelta: new Date().toISOString() });
+    } catch {
+      /* La agenda y el siguiente intento siguen; el disco puede no admitir escrituras. */
+    }
+  }
+  ultimas[f] = {
+    en: new Date().toISOString(),
+    paginas: r.paginas,
+    entradas: r.entradas,
+    errores: r.errores,
+    cambiadas: r.cambiadas.length,
+    error: r.error,
+  };
+  // El otro feed no espera esta vuelta ni su red, pero los efectos se despachan en serie.
+  await solicitarDespacho();
+  return r;
+}
+
+const planificador = new PlanificadorIngesta({
+  fuentes: datos.fuentes,
+  intervaloMs: datos.syncMinutos * 60_000,
+  ejecutar: vueltaFuente,
+  alEstado: publicarEstado,
+  persistencia: agendaSqlite(db),
+  alFalloAgenda: (fuente) => logIngesta.error('no se pudo persistir la agenda de una fuente', { fuente }),
+});
+
+// Un solo trabajo de archivos a la vez. Se prioriza la reconciliación de huecos;
+// mientras termina una descarga ya iniciada de histórico, el feed sigue en paralelo.
+function lanzarArchivos(ms = 0): void {
+  if (temporizadorArchivos) clearTimeout(temporizadorArchivos);
+  if (archivosEnCurso) {
+    archivosSolicitados = true;
+    return;
+  }
+  temporizadorArchivos = setTimeout(() => {
+    void procesarArchivos();
+  }, ms);
+}
+
+async function procesarArchivos(): Promise<void> {
+  archivosEnCurso = true;
+  archivosSolicitados = false;
+  let avance = false;
+  try {
+    if (hayRecuperacionPendiente(db)) {
+      const r = await cargarIntervaloPendiente(db, { dataDir: datos.dataDir });
+      if (r.error) log.error('recuperación del intervalo fallida');
+      else avance = r.data.procesadas > 0;
+      await solicitarDespacho();
+    } else if (siguienteHistorico(db)) {
+      const r = await cargarHistorico(db, {
+        dataDir: datos.dataDir,
+        todo: datos.historicoTodo,
+        alCandidatas: (nuevas) => post({ type: 'candidatas', nuevas }),
+        ceder: () => hayRecuperacionPendiente(db),
+      });
+      if (r.error) log.error('carga del histórico fallida');
+      else avance = hayRecuperacionPendiente(db);
+    }
+  } catch {
+    log.error('trabajo de archivos interrumpido');
+  } finally {
+    archivosEnCurso = false;
+    lanzarArchivos(archivosSolicitados ? 0 : avance ? 5_000 : 60_000);
+  }
 }
 
 parentPort?.on('message', (msg: HaciaIngesta) => {
-  if (msg.type === 'sync') despertar?.();
-  if (msg.type === 'historico') lanzarHistorico();
-  if (msg.type === 'prefiltrar') {
-    reevaluarCandidatas(db);
-    const nuevas = prefiltrar(db, 'todas');
-    post({ type: 'estado', estado: estado() });
-    if (nuevas > 0) post({ type: 'candidatas', nuevas });
+  try {
+    if (msg.type === 'sync') {
+      if (datos.fuentes.length) planificador.pedir(msg.persistida);
+      else void solicitarDespacho().then(publicarEstado);
+    }
+    if (msg.type === 'historico' || msg.type === 'recuperacion') lanzarArchivos();
+    if (msg.type === 'prefiltrar') {
+      reevaluarCandidatas(db);
+      const nuevas = prefiltrar(db, 'todas');
+      publicarEstado();
+      if (nuevas > 0) post({ type: 'candidatas', nuevas });
+    }
+  } catch {
+    logIngesta.error('petición de ingesta interrumpida');
   }
 });
 
@@ -129,8 +219,12 @@ try {
   logIngesta.error('reproceso del prefiltro por lote fallido', { error: causaFalloPrefiltro(err) });
 }
 // Lo que quedó a medias en el arranque anterior se reanuda solo.
-lanzarHistorico();
-bucle().catch((err: unknown) => {
-  post({ type: 'fatal', error: err instanceof Error ? err.message : String(err) });
-  process.exit(1);
-});
+solicitarDespacho()
+  .then(() => {
+    planificador.iniciar();
+    lanzarArchivos();
+  })
+  .catch(() => {
+    post({ type: 'fatal', error: 'Fallo al arrancar la agenda de ingesta.' });
+    process.exit(1);
+  });

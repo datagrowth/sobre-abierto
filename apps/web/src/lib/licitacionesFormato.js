@@ -981,3 +981,22 @@ export function textoIngesta(estado) {
   if (!conCobertura) return { valor: 'cobertura sin verificar', pista };
   return { valor: pista ? 'al día' : 'sin cobertura común', pista };
 }
+/** Una descarga íntegra de un ZIP no prueba todas las publicaciones y bajas de su intervalo. */
+export function resumenRecuperacionIntervalo(r) {
+  const estados = {
+    pendiente: ['Pendiente', 'neutro'],
+    descargando: ['Descargando', 'neutro'],
+    procesando: ['Procesando', 'neutro'],
+    esperando: ['Esperando archivo o cierre de periodo', 'neutro'],
+    parcial: ['Instantánea recuperada (cobertura no acreditada)', 'riesgo'],
+    error: ['Error de recuperación', 'impide'],
+  };
+  const [texto, tono] = estados[r.estado] ?? ['Sin estado conocido', 'neutro'];
+  return {
+    texto,
+    tono,
+    guardadas: (r.piezas ?? []).reduce((n, p) => n + (p.guardadas ?? 0), 0),
+    bajas: (r.piezas ?? []).reduce((n, p) => n + (p.bajas ?? 0), 0),
+    errores: (r.piezas ?? []).reduce((n, p) => n + (p.errores ?? 0), 0),
+  };
+}

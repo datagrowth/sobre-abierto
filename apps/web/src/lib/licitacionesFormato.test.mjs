@@ -1113,3 +1113,16 @@ test('should_carry_the_quote_check_of_each_ficha_requirement_by_order', () => {
   assert.equal(a.comprobacion_cita.pagina, 3);
   assert.deepEqual([b.cita, b.comprobacion_cita], [null, null]);
 });
+// La recuperación de archivos no equivale a certificar todas las publicaciones del periodo.
+test('should_describe_recovery_of_a_snapshot_without_claiming_full_coverage', async () => {
+  const { resumenRecuperacionIntervalo } = await import('./licitacionesFormato.js');
+  const r = resumenRecuperacionIntervalo({
+    estado: 'parcial',
+    piezas: [{ estado: 'parcial', guardadas: 14, bajas: 2, errores: 0 }],
+  });
+  assert.equal(r.texto, 'Instantánea recuperada (cobertura no acreditada)');
+  assert.equal(r.guardadas, 14);
+  assert.equal(r.bajas, 2);
+  assert.equal(r.errores, 0);
+  assert.equal(resumenRecuperacionIntervalo({ estado: 'esperando', piezas: [] }).tono, 'neutro');
+});

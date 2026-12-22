@@ -4,6 +4,8 @@ import { Worker } from 'node:worker_threads';
 import type { DatosIngesta, DesdeIngesta, EstadoIngesta, HaciaIngesta } from './protocolo.js';
 import { logger } from '../../nucleo/log.js';
 import { errorPublicoIngesta } from './erroresIngesta.js';
+import { agendaSqlite } from './planificadorIngesta.js';
+import { dbLicitaciones } from './db.js';
 
 const REINICIO_MS = 30_000;
 const log = logger('licitaciones.ingesta');
@@ -12,6 +14,7 @@ let hilo: Worker | null = null;
 let ultimoEstado: EstadoIngesta | null = null;
 let fallo: string | null = null;
 let alHaberCandidatas: (nuevas: number) => void = () => {};
+let fuentes: DatosIngesta['fuentes'] | null = null;
 
 // En desarrollo (tsx) el hilo se carga desde el .ts; compilado, desde el .js.
 function urlHilo(): URL {
@@ -41,6 +44,7 @@ function arrancar(datos: DatosIngesta): void {
 }
 
 export function iniciarIngesta(datos: DatosIngesta, onCandidatas: (nuevas: number) => void): void {
+  fuentes = datos.fuentes;
   alHaberCandidatas = onCandidatas;
   if (!hilo) arrancar(datos);
   log.info('ingesta de licitaciones iniciada', { fuentes: datos.fuentes.join(','), cada_min: datos.syncMinutos });
@@ -51,9 +55,21 @@ function enviar(msg: HaciaIngesta): boolean {
   return hilo !== null;
 }
 
-export const pedirSync = (): boolean => enviar({ type: 'sync' });
+export function pedirSync(): boolean {
+  if (!fuentes) return false;
+  // El servidor registra el pedido antes de despertar al hilo: si cae entre ambos,
+  // el arranque de la agenda vuelve a encontrar el pedido pendiente.
+  try {
+    agendaSqlite(dbLicitaciones()).pedir(fuentes);
+    enviar({ type: 'sync', persistida: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
 export const pedirPrefiltro = (): boolean => enviar({ type: 'prefiltrar' });
 export const pedirCargaHistorico = (): boolean => enviar({ type: 'historico' });
+export const pedirRecuperacionIntervalos = (): boolean => enviar({ type: 'recuperacion' });
 
 export function estadoIngesta(): { activa: boolean; error: string | null; estado: EstadoIngesta | null } {
   return { activa: hilo !== null, error: fallo, estado: ultimoEstado };

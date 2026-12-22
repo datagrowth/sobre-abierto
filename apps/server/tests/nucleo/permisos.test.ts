@@ -417,6 +417,51 @@ const variantes = (r: string): string[] => {
   ];
 };
 
+test('should_only_allow_an_admin_to_request_durable_interval_recovery', async () => {
+  const ruta = '/api/licitaciones/recuperaciones';
+  const pedido = { fuente: 'perfiles', desde: '2026-10-01', hasta: '2026-10-03', motivo: 'incidencia' };
+  for (const rol of ['lector', 'editor'] as const) {
+    const email = `recuperacion.${rol}@example.com`;
+    await crearUsuario(nucleo().db, { email, nombre: `Recuperación ${rol}`, rol, contrasena: CLAVE });
+    nucleo().db.prepare('UPDATE usuarios SET debe_cambiarla = 0 WHERE email = ?').run(email);
+    const cookie = await entrar(email);
+    assert.equal((await pedir(cookie, 'POST', ruta, pedido)).status, 403);
+  }
+  const admin = await entrar('admin@example.com');
+  assert.equal((await pedir(admin, 'POST', ruta, { ...pedido, fuente: 'otra' })).status, 400);
+  assert.equal((await pedir(admin, 'POST', ruta, { ...pedido, motivo: 'bloqueo_feed' })).status, 400);
+  const r = await pedir(admin, 'POST', ruta, pedido);
+  assert.equal(r.status, 202);
+  assert.equal(r.body.pedidos, 1);
+  assert.equal(r.body.en_marcha, false);
+  const repetido = await pedir(admin, 'POST', ruta, pedido);
+  assert.equal(repetido.status, 202);
+  assert.equal(repetido.body.id, r.body.id);
+  assert.equal(repetido.body.pedidos, 0);
+  const lector = await entrar('recuperacion.lector@example.com');
+  const lista = await pedir(lector, 'GET', ruta);
+  assert.equal(lista.status, 200);
+  assert.match(lista.texto, /2026-10-01/);
+  assert.doesNotMatch(lista.texto, /https:\/\/contrataciondelestado|\.zip|\.part|huella/);
+  assert.equal((await pedir(lector, 'GET', `${ruta}?limite=1000`)).status, 400);
+  assert.deepEqual((await pedir(lector, 'GET', `${ruta}?offset=100&limite=1`)).body, { recuperaciones: [] });
+
+  // La copia SQLite conserva los trabajos incluso con la ingesta apagada; no exige reconstruir ni resetear.
+  const { nucleoFile } = await import('../../src/nucleo/db.js');
+  const { abrirLicitaciones, licitacionesFile } = await import('../../src/dominios/licitaciones/store.js');
+  const { listarRecuperaciones } = await import('../../src/dominios/licitaciones/recuperacionIntervalos.js');
+  const dir = path.join(tmp, 'copia-recuperacion');
+  fs.mkdirSync(dir);
+  await nucleo().db.backup(nucleoFile(dir));
+  await db.backup(licitacionesFile(dir));
+  const copia = abrirLicitaciones(dir);
+  try {
+    assert.ok(listarRecuperaciones(copia).some((f) => f.id === r.body.id && f.estado === 'pendiente'));
+  } finally {
+    copia.close();
+  }
+});
+
 test('should_apply_every_rule_to_its_path_written_in_any_case_or_with_extra_slashes', () => {
   assert.ok(REGLAS.length >= 10);
   for (const regla of REGLAS) {

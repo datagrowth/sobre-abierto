@@ -336,3 +336,93 @@ test('should_hold_a_partial_network_error_at_the_last_checked_link', async (t) =
   await b.leer(async (u) => ok(u === url(1) ? null : pagina(12)));
   assert.equal(b.estado().hasta, fecha(19));
 });
+
+test('should_stop_at_a_page_boundary_when_the_slice_budget_expires_and_resume_without_advancing_coverage', async (t) => {
+  const b = base(t, true);
+  const cancelar = new AbortController();
+  let pedidas = 0;
+  const descargar: Descargar = async (u, _, signal) => {
+    assert.ok(signal);
+    pedidas++;
+    assert.equal(u, url(1));
+    cancelar.abort();
+    return ok(pagina(19, 2));
+  };
+  const r = await sincronizarFuente(b.db, fuente, 100, descargar, { signal: cancelar.signal });
+  assert.equal(pedidas, 1);
+  assert.equal(r.error, null);
+  assert.equal(b.estado().hasta, null);
+  assert.equal(b.estado().recuperacion?.siguiente, url(2));
+  b.reiniciar();
+  await b.leer(async (u) => ok(u === url(1) ? null : pagina(12)));
+  assert.equal(b.estado().hasta, fecha(19));
+});
+
+test('should_revisit_blocked_feeds_without_hiding_the_gap_until_the_same_interval_is_verified', async (t) => {
+  const b = base(t, true);
+  const truncada: Descargar = async () => ok(pagina(19));
+  for (let i = 0; i < 3; i++) await b.leer(truncada);
+  assert.equal(b.estado().recuperacion?.estado, 'bloqueada');
+  const objetivo = b.estado().recuperacion?.objetivo;
+  await sincronizarFuente(b.db, fuente, 1, async () => fail('placsp_http_503', 'caída'), { reintentarBloqueo: true });
+  assert.equal(b.estado().recuperacion?.estado, 'bloqueada');
+  assert.equal(b.estado().recuperacion?.objetivo, objetivo);
+  await sincronizarFuente(b.db, fuente, 1, async () => ok(pagina(20)), { reintentarBloqueo: true });
+  assert.equal(b.estado().recuperacion?.estado, 'bloqueada');
+  assert.equal(b.estado().hasta_observado, fecha(20));
+  assert.equal(b.estado().hasta, null);
+  await sincronizarFuente(
+    b.db,
+    fuente,
+    1,
+    async () => ok({ xml: feed(baja(20) + baja(12)), lastModified: marca(20) }),
+    {
+      reintentarBloqueo: true,
+    },
+  );
+  assert.equal(b.estado().recuperacion, null);
+  assert.equal(b.estado().hasta, objetivo);
+  assert.equal(b.estado().hasta_observado, fecha(20));
+});
+
+test('should_pass_a_valid_http_retry_after_to_the_independent_scheduler', async (t) => {
+  const b = base(t);
+  const fetchOriginal = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = fetchOriginal;
+  });
+  globalThis.fetch = async () => new Response(null, { status: 429, headers: { 'Retry-After': '180' } });
+  const r = await sincronizarFuente(b.db, fuente, 1);
+  assert.match(r.error ?? '', /429/);
+  assert.equal(r.reintentarDespuesMs, 180_000);
+});
+
+test('should_preserve_rejected_versions_and_provider_cooldown_during_observation_without_archive_capacity', async (t) => {
+  const b = base(t, true);
+  for (let i = 0; i < 3; i++)
+    await b.leer(async () => ok({ xml: feed(alta(19) + alta(18, true) + alta(12)), lastModified: marca(19) }));
+  const anterior = b.estado().recuperacion;
+  assert.equal(anterior?.estado, 'bloqueada');
+  assert.equal(anterior.rechazadas, 1);
+  const observada = await sincronizarFuente(
+    b.db,
+    fuente,
+    100,
+    async () => ok({ xml: feed(alta(20, true) + alta(19) + alta(18) + alta(12), url(2)), lastModified: marca(20) }),
+    { observarBloqueo: true },
+  );
+  assert.equal(observada.paginas, 1);
+  assert.match(observada.error ?? '', /registrar/);
+  assert.deepEqual(b.estado().recuperacion, { ...anterior, rechazadas: 2 });
+  assert.equal(b.estado().hasta, null);
+  const limitada = await sincronizarFuente(
+    b.db,
+    fuente,
+    1,
+    async () => ({ data: null, error: { code: 'placsp_http_429', message: 'límite', reintentarDespuesMs: 180_000 } }),
+    { observarBloqueo: true },
+  );
+  assert.equal(limitada.reintentarDespuesMs, 180_000);
+  assert.match(limitada.error ?? '', /429/);
+  assert.deepEqual(b.estado().recuperacion, { ...anterior, rechazadas: 2 });
+});

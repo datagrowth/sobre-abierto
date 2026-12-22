@@ -60,6 +60,7 @@ import { errorPublicoIngesta } from './erroresIngesta.js';
 import { herramientasLicitaciones } from './tools.js';
 import { revisarRequisitos } from './gonogo.js';
 import { resumenHistorico } from './historico.js';
+import { listarRecuperaciones } from './recuperacionIntervalos.js';
 import {
   aplicarFichasPendientes,
   encolarFichasAuto,
@@ -444,6 +445,7 @@ export function estadoLicitaciones(): Record<string, unknown> {
       desde_por_defecto: config.licitaciones.historicoDesde,
       guarda_todo: config.licitaciones.historicoTodo,
     },
+    recuperaciones_intervalos: listarRecuperaciones(db),
     carpetas: estadoCarpetas(),
   };
 }

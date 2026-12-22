@@ -6,6 +6,13 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Recuperación de intervalos PLACSP** por fuente y días UTC, automática ante bloqueos de fechas conocidas
+  y solicitada por administradores. Reutiliza archivos oficiales, conserva progreso y procesa sus datos sin
+  filtro sectorial. Las instantáneas recuperadas no acreditan la continuidad del feed; la auditoría vuelve a
+  contar las semanas de publicación afectadas.
+
 ### Corregido
 
 - **Recuperación de la ingesta PLACSP por fuente**: el límite de páginas ya no da por cubierto un tramo
@@ -16,6 +23,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - Los cambios de las páginas quedan en una cola de prefiltro y revisión de lotes persistente, para que
   un fallo transitorio no deje licitaciones sin procesar. Las retiradas se conservan aunque lleguen antes
   del alta; una versión más antigua no puede reabrirlas ni generar avisos de cambio de estado.
+- Cada fuente tiene planificación y reintentos independientes; las solicitudes manuales durante una vuelta
+  conservan el turno pendiente. El histórico ordinario y una recuperación por archivos no compiten entre sí.
 
 ## [0.2.0] - 2026-12-21
 
