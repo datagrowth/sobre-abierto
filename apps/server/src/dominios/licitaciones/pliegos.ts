@@ -143,7 +143,8 @@ const EVENTO_PLIEGOS_PUBLICADOS = 'licitacion.pliegos_publicados';
 
 /**
  * Nuevas sin nada que bajar: sin pliegos no hay ficha y se quedarían en Nuevas para siempre.
- * Solo las que el código puede mover (nadie las tocó a mano) y sin ficha.
+ * Solo las que el código puede mover (nadie las tocó a mano) y sin ficha. Las que solo ha anunciado el BOE esperan:
+ * no publica pliegos, y hasta que lleguen los datos de la plataforma no se sabe si los hay.
  */
 export function descartarSinPliegos(db: Db): number {
   const filas = db
@@ -151,7 +152,8 @@ export function descartarSinPliegos(db: Db): number {
       `SELECT o.licitacion_id AS id, l.datos FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id
     WHERE o.estado = 'nueva' AND o.cambiada_a_mano = 0
       AND NOT EXISTS (SELECT 1 FROM fichas f WHERE f.licitacion_id = o.licitacion_id AND f.estado = 'aprobada')
-      AND NOT EXISTS (SELECT 1 FROM pliegos p WHERE p.licitacion_id = o.licitacion_id)`,
+      AND NOT EXISTS (SELECT 1 FROM pliegos p WHERE p.licitacion_id = o.licitacion_id)
+      AND (l.fuente <> 'boe' OR EXISTS (SELECT 1 FROM licitacion_fuentes x WHERE x.licitacion_id = l.id AND x.fuente <> 'boe'))`,
     )
     .all() as { id: string; datos: string }[];
   return filas.filter(

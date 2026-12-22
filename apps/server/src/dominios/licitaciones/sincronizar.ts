@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 import { idAtomValido, instanteAtomValido, leerPaginaAtom, type Borrada } from './placsp/atom.js';
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
 import { esUrlDePlataforma, FUENTES, type Fuente } from './placsp/fuentes.js';
-import { leerConTope, pedirPermitida } from './placsp/descarga.js';
+import { leerConTope, pedirPermitida, retryAfterMs } from './placsp/descarga.js';
 import { guardarDeFuente, idCanonico, retirarDeFuente } from './observaciones.js';
 import {
   guardarSyncEstado,
@@ -53,14 +53,6 @@ function paginaPermitida(fuente: Fuente, raw: string): boolean {
 
 // Las redirecciones se validan salto a salto (pedirPermitida): el feed no puede llevarnos
 // fuera de la PLACSP.
-function retryAfterMs(res: Response): number | undefined {
-  const raw = res.headers.get('retry-after');
-  if (!raw) return undefined;
-  const ahora = Date.now();
-  const ms = /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - ahora;
-  return Number.isFinite(ms) && ms >= 0 ? Math.min(ms, Date.parse('9999-12-31T23:59:59Z') - ahora) : undefined;
-}
-
 export const descargarPagina: Descargar = async (url, desde, signal) => {
   const fuente = Object.values(FUENTES).find((f) => paginaPermitida(f, url));
   if (!fuente) return fail('url_no_permitida', 'La página está fuera del canal PLACSP.');

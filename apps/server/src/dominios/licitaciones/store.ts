@@ -67,6 +67,12 @@ CREATE TABLE IF NOT EXISTS licitacion_fuentes (
   datos TEXT NOT NULL, mapper INTEGER, vista_en TEXT NOT NULL, PRIMARY KEY (fuente, id_externo));
 CREATE INDEX IF NOT EXISTS licitacion_fuentes_licitacion ON licitacion_fuentes(licitacion_id);
 CREATE INDEX IF NOT EXISTS licitacion_fuentes_externo ON licitacion_fuentes(id_externo);
+-- Los anuncios de licitación del BOE y qué se hizo con cada uno (boe/sincronizar.ts). estado: pendiente, comparado,
+-- guardado, o revisar si no se pudo leer solo (motivo).
+CREATE TABLE IF NOT EXISTS anuncios_boe (
+  id TEXT PRIMARY KEY, fecha TEXT NOT NULL, titulo TEXT NOT NULL, estado TEXT NOT NULL, motivo TEXT, clave TEXT,
+  organo_nif TEXT, expediente TEXT, fecha_limite TEXT, intentos INTEGER NOT NULL DEFAULT 0, actualizado_en TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS anuncios_boe_estado ON anuncios_boe(estado, fecha);
 CREATE TABLE IF NOT EXISTS adjudicaciones (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL, resultado TEXT, fecha TEXT, ofertas REAL,
   oferta_min REAL, oferta_max REAL, adjudicatario_nif TEXT, adjudicatario_nombre TEXT,

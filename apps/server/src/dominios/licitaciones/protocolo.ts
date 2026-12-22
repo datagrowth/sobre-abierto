@@ -1,15 +1,16 @@
 // Mensajes entre el servidor y el hilo de ingesta de licitaciones.
-import type { FuenteId } from './placsp/fuentes.js';
+import type { FuenteActiva } from './fuentes.js';
 import type { SyncEstado } from './store.js';
 import type { PlanificacionFuentes } from './planificadorIngesta.js';
 
-// historicoTodo: el histórico guarda también lo que no es del sector.
+// historicoTodo: el histórico guarda también lo que no es del sector. compararBoe: el BOE se lee sin guardar licitaciones.
 export type DatosIngesta = {
   dataDir: string;
-  fuentes: FuenteId[];
+  fuentes: FuenteActiva[];
   maxPaginas: number;
   syncMinutos: number;
   historicoTodo: boolean;
+  compararBoe: boolean;
 };
 
 export type ResumenVuelta = {
@@ -22,7 +23,7 @@ export type ResumenVuelta = {
 };
 
 export type EstadoIngesta = {
-  fase: 'esperando' | `sincronizando ${FuenteId}`;
+  fase: 'esperando' | `sincronizando ${FuenteActiva}`;
   fuentes: Record<string, SyncEstado & { ultima: ResumenVuelta | null }>;
   contadores: { total: number; abiertas: number; adjudicaciones: number };
   planificacion?: PlanificacionFuentes;
