@@ -53,13 +53,14 @@ export type PuntuacionVigente = {
   propuesta: Propuesta | null;
 };
 
+// Se aplican a la fórmula normalizada, con un espacio como mucho entre signos.
 // (PBL − Oi) / (PBL − Omin) o Bi / Bmax. Con otro denominador («/ PBL», «/ Omin») la cuenta es otra.
 const BAJA_ENTRE_LA_MAYOR =
-  /\([^()]*-[^()]*\)\s*\/\s*\(+[^()]*-|\b(?:b|bi|baja\w*)\s*\/\s*(?:bmax|bm|baja\s+maxima|mayor\s+baja)\b/;
-const UNO_MAS_LOG = /1\s*\+\s*log\s*_?\s*(?:10)?\s*\(/;
-const CON_TOPE = /\bsaciedad\b|\bmin(?:imo)?\s*\(|\btope\b/;
+  /\([^()-]*-[^()]*\) ?\/ ?\(+[^()-]*-|\b(?:b|bi|bajas?) ?\/ ?(?:bmax|bm|baja maxima|mayor baja)\b/;
+const UNO_MAS_LOG = /1 ?\+ ?log ?_?(?:10)? ?\(/;
+const CON_TOPE = /\bsaciedad\b|\bmin(?:imo)? ?\(|\btope\b/;
 // El coeficiente de cada oferta entre el más alto: la media se cancela y queda la proporcional.
-const COEFICIENTE_MAXIMO = /\bcoe\w*\s*\/\s*coe\w*max/;
+const COEFICIENTE_MAXIMO = /\bcoe\w{0,10} ?\/ ?coe\w{0,10}max/;
 const POTENCIA = /[²³⁴√^]|\bra[ií]z\b|\belevad[ao]\b/i;
 // Un denominador que no es la mejor oferta sin más («el menor de los siguientes valores», un umbral).
 const MEJOR_CON_LIMITE = /\bmenor de (?:los|las|ambos|estos|estas)\b|\bsaciedad\b|\bumbral de puntuacion\b/;

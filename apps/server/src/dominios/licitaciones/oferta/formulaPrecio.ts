@@ -71,6 +71,6 @@ export function contraLaMejor(formula: string): boolean {
 export function puntosDeLaFormula(formula: string): number | null {
   const m =
     /=\s*(\d+(?:[.,]\d+)?)\s*(?:×|x|\*|∗|·)/i.exec(formula) ??
-    /(\d+(?:[.,]\d+)?)\s*puntos(?!\s+porcentual)/i.exec(formula);
+    /\b(\d{1,3}(?:[.,]\d{1,4})?)\s?puntos(?!\sporcentual)/i.exec(formula);
   return m ? Number(m[1]!.replace(',', '.')) : null;
 }
