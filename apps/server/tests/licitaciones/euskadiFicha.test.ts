@@ -30,6 +30,18 @@ test('should_put_the_main_code_first_and_leave_the_contacts_out', () => {
   assert.doesNotMatch(JSON.stringify(l), /Persona A|example\.org|P0000004B/);
 });
 
+test('should_not_read_what_the_page_has_commented_out', () => {
+  const l = leer({
+    objeto: [
+      fila('CPV', '72310000-1 - Datos (Principal)'),
+      `<!-- ${fila('CPV', '45000000-7 - Obras')} -->`,
+      fila('CPV', '72320000-4 - Bases de datos'),
+      `<!-- ${fila('CPV', '79000000-4 - Servicios')}`,
+    ],
+  });
+  assert.deepEqual(l.cpvs, ['72310000', '72320000'], 'el que no se cierra llega hasta el final');
+});
+
 test('should_classify_the_documents_and_link_them_where_they_are_downloaded', () => {
   const l = leer({
     ficheros: [

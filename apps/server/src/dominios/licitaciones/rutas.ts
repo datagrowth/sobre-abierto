@@ -475,8 +475,12 @@ export function rutasLicitaciones(): Router {
     const fuente = z.enum(ORIGINALES).safeParse(req.params['fuente']);
     if (!fuente.success) return invalido(res, fuente.error);
     const modo = nucleo().config.licitaciones.fuentes[fuente.data];
-    const sinLeer = { madrid: () => null, cataluna: detallesSinLeer, euskadi: fichasSinLeer }[fuente.data];
-    res.json({ modo, ...cruceOriginal(dbLicitaciones(), fuente.data, modo), detalles: sinLeer(dbLicitaciones()) });
+    const db = dbLicitaciones();
+    // Madrid no tiene detalles aparte: su feed es como el de la PLACSP.
+    let detalles = null;
+    if (fuente.data === 'cataluna') detalles = detallesSinLeer(db);
+    if (fuente.data === 'euskadi') detalles = fichasSinLeer(db);
+    res.json({ modo, ...cruceOriginal(db, fuente.data, modo), detalles });
   });
   r.post('/boe/anuncios/:id/revisado', (req, res) => {
     const id = IdAnuncioBoe.safeParse(req.params['id']);

@@ -27,12 +27,18 @@ const limpio = (html: string) =>
     .trim()
     .slice(0, MAX_TEXTO);
 
+/** Lo que la página deja comentado no está publicado. Un comentario que no se cierra llega hasta el final. */
+const sinComentarios = (html: string) => {
+  const [antes, ...resto] = html.split('<!--');
+  return [antes, ...resto.map((t) => t.split('-->').slice(1).join('-->'))].join('');
+};
+
 function leerFilas(html: string): Fila[] {
   const filas: Fila[] = [];
   let pestana = 0;
   // La etiqueta que espera su valor: hay celdas sueltas, como los avisos de una pestaña vacía, que no son de ninguna.
   let abierta: Fila | null = null;
-  for (const trozo of html.replace(/<!--[\s\S]*?-->/g, '').split('<div ')) {
+  for (const trozo of sinComentarios(html).split('<div ')) {
     const fin = trozo.indexOf('>');
     const atributos = trozo.slice(0, fin);
     const contenido = trozo.slice(fin + 1);
