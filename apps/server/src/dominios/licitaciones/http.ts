@@ -2,8 +2,9 @@
 // comunes (responder, invalido, fallo) son del núcleo.
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import { ES_ID_LICITACION } from './idLicitacion.js';
 
-const Id = z.string().regex(/^[pa]-[A-Za-z0-9_-]{1,30}$/);
+const Id = z.string().regex(ES_ID_LICITACION);
 
 /** «?confirmar=1»: la persona ya vio el aviso (p. ej. que queda poco plazo) y lo pide igualmente. */
 export function confirmado(req: Request): boolean {

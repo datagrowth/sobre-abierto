@@ -13,6 +13,7 @@ import { MAX_ZIP_RECUPERACION, recorrerAtomsVerificados } from './placsp/zip.js'
 import { leerPaginaAtom, instanteAtomValido, idAtomValido, type Borrada } from './placsp/atom.js';
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
 import { siguientePiezaRecuperacion, type PiezaPendiente } from './recuperacionIntervalos.js';
+import { idCanonico, versionConocida } from './observaciones.js';
 import { aplicarPagina } from './sincronizar.js';
 import { encolarEfectoIngesta } from './efectosIngesta.js';
 import { marcarSemanaCoberturaPendiente } from './cobertura.js';
@@ -284,15 +285,17 @@ function confirmarAtom(db: Db, p: PiezaPendiente, hoy: Date, xml: string, indice
   const preparada = prepararAtom(p, xml);
   db.transaction(() => {
     const consultar = db.prepare('SELECT publicada_en FROM licitaciones WHERE id=?').pluck();
-    const version = db.prepare('SELECT actualizada_en FROM licitaciones WHERE id=?').pluck();
     const previas = new Map<string, string | null>();
-    for (const l of preparada.altas) previas.set(l.id, (consultar.get(l.id) as string | null) ?? null);
+    for (const l of preparada.altas) {
+      const id = idCanonico(db, l);
+      previas.set(id, (consultar.get(id) as string | null) ?? null);
+    }
     // Una instantánea no sustituye ninguna versión ya conocida con igual updated:
     // dos copias contradictorias no se pueden ordenar ni deben alternar avisos.
     // Una baja vigente sí conserva su autoridad. También deduplicamos dentro del Atom.
     const vistas = new Map<string, number>();
     const altas = preparada.altas.filter((l) => {
-      const previa = vistas.get(l.id) ?? Date.parse((version.get(l.id) as string | undefined) ?? '');
+      const previa = vistas.get(l.id) ?? Date.parse(versionConocida(db, l) ?? '');
       const actual = Date.parse(l.actualizada_en);
       if (actual <= previa) return false;
       vistas.set(l.id, actual);
@@ -304,7 +307,7 @@ function confirmarAtom(db: Db, p: PiezaPendiente, hoy: Date, xml: string, indice
       marcarSemanaCoberturaPendiente(db, (consultar.get(id) as string | null) ?? null);
     }
     // Una versión ya presente puede proceder de la ingesta antigua que perdió su prefiltro.
-    for (const l of preparada.altas) encolarEfectoIngesta(db, l.id);
+    for (const l of preparada.altas) encolarEfectoIngesta(db, idCanonico(db, l));
     db.prepare(
       `UPDATE recuperacion_piezas SET atoms_hechos=?, entradas=entradas+?, guardadas=guardadas+?,
        bajas=bajas+?, errores=errores+?, estado='procesando', actualizado_en=?,

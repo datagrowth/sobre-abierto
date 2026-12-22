@@ -112,6 +112,16 @@ flowchart TD
   reinicios del proceso; los eventos del núcleo se
   escriben en otra base adjunta y SQLite en modo WAL no garantiza confirmación física atómica entre ambos
   archivos ante una caída del host.
+- **Una licitación se reconoce por su clave de origen.** El enlace a la ficha en la plataforma que publica es el mismo en
+  todas las fuentes que la citan: de él sale una clave exacta (`licitacion_claves`), y sin enlace reconocible no hay
+  clave. El expediente, el título y el importe no identifican. Las parejas guardadas antes de reconocer la clave se
+  conservan y salen en el registro al arrancar. El id corto (`p-…`, `a-…`) no cambia nunca, porque de él cuelgan la
+  carpeta, la ficha y la oferta.
+- **Varias fuentes, una fila.** Lo que solo trae la PLACSP se guarda directo. Cuando hay otra fuente, lo último que dijo
+  cada una queda en `licitacion_fuentes` (`observaciones.ts`) y la fila de `licitaciones` se vuelve a componer con una
+  función pura (`fusion.ts`), así que el resto de módulos no cambia. Las fechas solo se comparan dentro de cada fuente.
+  Manda quien publica el expediente, luego la copia agregada y por último el BOE; un dato vacío no borra otro. Una copia
+  no cierra, anula ni retira lo que el original da en plazo, y un anuncio del BOE puede ampliar el plazo, no acortarlo.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige
