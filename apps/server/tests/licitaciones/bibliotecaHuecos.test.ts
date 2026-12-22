@@ -54,7 +54,7 @@ test('should_report_as_gaps_what_the_library_does_not_back_up', async () => {
 });
 
 test('should_count_in_how_many_offers_a_note_was_read', () => {
-  // Arrange: el agente de la oferta lee la nota mientras trabaja en dos licitaciones distintas.
+  // Arrange: el agente de la oferta lee la nota mientras trabaja en tres licitaciones distintas, una de otra fuente.
   const n = nucleo().db;
   n.exec('DELETE FROM auditoria_agentes');
   const ins = n.prepare(
@@ -65,12 +65,14 @@ test('should_count_in_how_many_offers_a_note_was_read', () => {
   ins.run('licitaciones_memoria_apartado', 'p-otra#m4', '2026-10-21T09:00:00.000Z');
   ins.run('biblioteca_leer', 'Metodologías/Formación.md', '2026-10-21T09:05:00.000Z');
   ins.run('biblioteca_leer', 'Metodologías/Formación.md', '2026-10-21T09:06:00.000Z');
+  ins.run('licitaciones_memoria_apartado', 'a-9', '2026-10-22T09:00:00.000Z');
+  ins.run('biblioteca_leer', 'Metodologías/Formación.md', '2026-10-22T09:05:00.000Z');
   ins.run('biblioteca_leer', 'Casos/sin oferta.md', '2026-10-25T09:06:00.000Z');
 
   // Act + Assert
   assert.deepEqual(
     usosDeNotas(n),
-    { 'Metodologías/Formación.md': 2 },
+    { 'Metodologías/Formación.md': 3 },
     'ofertas distintas; una lectura lejos de cualquier oferta no cuenta',
   );
 });

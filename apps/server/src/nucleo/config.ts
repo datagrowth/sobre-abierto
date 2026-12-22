@@ -51,6 +51,8 @@ const Schema = z
     LICITACIONES_MAX_PAGINAS: entero(10, 1, 500),
     LICITACIONES_FICHA_AUTO: z.enum(['0', '1']).default('1'),
     LICITACIONES_HISTORICO_TODO: z.enum(['0', '1']).default('0'),
+    // «comparar» lee los anuncios y cuenta lo que traerían, sin guardar licitaciones.
+    LICITACIONES_FUENTE_BOE: z.enum(['0', 'comparar', '1']).default('0'),
     LICITACIONES_HISTORICO_DESDE: entero(2018, 2012, 2100),
     LICITACIONES_PRECIOS_MINIMO: entero(20, 5, 1000),
     // Horas que se dejan antes del plazo para revisar, firmar y subir la oferta: no se pide a
@@ -135,6 +137,7 @@ export type PlataformaConfig = {
     fichaAuto: boolean;
     // historicoTodo: guardar del histórico también lo que no es del sector (ocupa mucho más disco).
     historicoTodo: boolean;
+    fuenteBoe: 'apagada' | 'comparar' | 'activa';
     historicoDesde: number;
     preciosMinimo: number;
     margenFirmaHoras: number;
@@ -241,6 +244,7 @@ function aConfig(v: z.infer<typeof Schema>): PlataformaConfig {
       maxPaginas: v.LICITACIONES_MAX_PAGINAS,
       fichaAuto: v.LICITACIONES_FICHA_AUTO === '1',
       historicoTodo: v.LICITACIONES_HISTORICO_TODO === '1',
+      fuenteBoe: ({ '0': 'apagada', comparar: 'comparar', '1': 'activa' } as const)[v.LICITACIONES_FUENTE_BOE],
       historicoDesde: v.LICITACIONES_HISTORICO_DESDE,
       preciosMinimo: v.LICITACIONES_PRECIOS_MINIMO,
       margenFirmaHoras: v.LICITACIONES_MARGEN_FIRMA_HORAS,

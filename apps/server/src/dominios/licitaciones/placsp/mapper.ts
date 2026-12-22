@@ -3,6 +3,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { decodificarEntidades } from '../../../nucleo/entidades.js';
 import { z } from 'zod';
 import { fail, ok, type Result } from '../../../nucleo/result.js';
+import { FUENTES_RADAR } from '../fuentes.js';
 import { esUrlDePlataforma, idCorto, type FuenteId } from './fuentes.js';
 import { PRESENTACION_LOTES } from './codigos.js';
 
@@ -111,10 +112,10 @@ const Periodo = z.object({ inicio: Txt, fin: Txt });
 // persona, ni el fax. Opcional porque lo guardado antes no lo trae; las plataformas agregadas tampoco.
 const Contacto = z.object({ telefono: Txt, email: Txt });
 
-const Licitacion = z.object({
+export const esquemaLicitacion = z.object({
   id: z.string().min(3),
   atom_id: z.string().min(1),
-  fuente: z.enum(['perfiles', 'agregadas']),
+  fuente: z.enum(FUENTES_RADAR),
   expediente: z.string(),
   titulo: z.string().min(1),
   url: Txt,
@@ -156,7 +157,7 @@ const Licitacion = z.object({
   resultados: z.array(Resultado),
 });
 
-export type LicitacionData = z.infer<typeof Licitacion>;
+export type LicitacionData = z.infer<typeof esquemaLicitacion>;
 type Nodo = Record<string, unknown> | undefined;
 
 function txt(v: unknown): string | null {
@@ -521,7 +522,7 @@ export function mapearEntrada(fuente: FuenteId, xml: string): Result<LicitacionD
   try {
     const entry = nodo(nodo(parser.parse(xml))?.['entry']);
     if (!entry) return fail('entrada_vacia', 'La entrada no tiene contenido.');
-    const parsed = Licitacion.safeParse(construir(fuente, entry));
+    const parsed = esquemaLicitacion.safeParse(construir(fuente, entry));
     if (!parsed.success) return fail('entrada_invalida', z.prettifyError(parsed.error).slice(0, 500));
     return ok(parsed.data);
   } catch (err) {

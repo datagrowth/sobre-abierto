@@ -3,6 +3,7 @@ import { contextoEncaje, encajeDe, entradaDeGoNoGo, opinionQueManda, type Encaje
 import { citasDeRequisitos, type Comprobacion } from './citasPliego.js';
 import type * as indice from '../../biblioteca/motor/documentos/almacen.js';
 import { carpetaUnicaEnDb } from './carpetasUnicas.js';
+import { procedencia, type Procedencia } from './observaciones.js';
 import { responsableDe, type Responsable } from './responsable.js';
 import path from 'node:path';
 import { z } from 'zod';
@@ -545,6 +546,7 @@ export type Detalle = Resumen & {
   oferta: ResumenOferta;
   // Quién lleva la oferta, solo el nombre; null si nadie.
   responsable: Responsable | null;
+  procedencia: Procedencia[];
 };
 
 // Cada lote con si encajó en el prefiltro y si la criba lo eligió (y por qué).
@@ -689,6 +691,7 @@ export function detalle(
     oferta: resumenOferta(db, id),
     carpeta_unica: carpetaUnicaEnDb(db, id),
     responsable: responsableDe(db, id),
+    procedencia: procedencia(db, id),
   });
 }
 

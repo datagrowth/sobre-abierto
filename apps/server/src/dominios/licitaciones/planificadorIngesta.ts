@@ -1,4 +1,4 @@
-import type { FuenteId } from './placsp/fuentes.js';
+import type { FuenteActiva } from './fuentes.js';
 import type { Db } from './store.js';
 
 const MAX_BACKOFF_MS = 6 * 60 * 60_000;
@@ -11,7 +11,7 @@ export type EstadoPlanificacionFuente = {
   manual_pendiente: boolean;
   fallos: number;
 };
-export type PlanificacionFuentes = Partial<Record<FuenteId, EstadoPlanificacionFuente>>;
+export type PlanificacionFuentes = Partial<Record<FuenteActiva, EstadoPlanificacionFuente>>;
 type ResultadoVuelta = { error: string | null; reintentarDespuesMs?: number };
 type Programar = (hacer: () => void, ms: number) => () => void;
 type Control = {
@@ -31,21 +31,21 @@ type AgendaPersistida = {
   atendido: number;
 };
 type Persistencia = {
-  leer: (f: FuenteId) => AgendaPersistida | undefined;
-  pedir: (fuentes: FuenteId[]) => void;
-  comenzar: (f: FuenteId) => void;
-  agendar: (f: FuenteId, c: Control) => void;
+  leer: (f: FuenteActiva) => AgendaPersistida | undefined;
+  pedir: (fuentes: FuenteActiva[]) => void;
+  comenzar: (f: FuenteActiva) => void;
+  agendar: (f: FuenteActiva, c: Control) => void;
 };
 type Opciones = {
-  fuentes: FuenteId[];
-  intervaloMs: number;
-  ejecutar: (f: FuenteId) => Promise<ResultadoVuelta>;
+  fuentes: FuenteActiva[];
+  intervaloMs: (f: FuenteActiva) => number;
+  ejecutar: (f: FuenteActiva) => Promise<ResultadoVuelta>;
   alEstado?: () => void;
   ahora?: () => number;
   azar?: () => number;
   programar?: Programar;
   persistencia?: Persistencia;
-  alFalloAgenda?: (f: FuenteId) => void;
+  alFalloAgenda?: (f: FuenteActiva) => void;
 };
 
 /** Dos conexiones pueden escribir: el servidor incrementa el pedido; el hilo solo lo
@@ -93,7 +93,7 @@ const programarReal: Programar = (hacer, ms) => {
 
 /** Una agenda y una promesa como máximo por fuente; ninguna espera a la otra. */
 export class PlanificadorIngesta {
-  private readonly controles = new Map<FuenteId, Control>();
+  private readonly controles = new Map<FuenteActiva, Control>();
   private readonly ahora: () => number;
   private readonly azar: () => number;
   private readonly programar: Programar;
@@ -156,16 +156,16 @@ export class PlanificadorIngesta {
     );
   }
 
-  private posponerFalloAgenda(f: FuenteId, c: Control): void {
+  private posponerFalloAgenda(f: FuenteActiva, c: Control): void {
     this.o.alFalloAgenda?.(f);
     c.fallos++;
-    c.noAntes = Math.max(c.noAntes, this.ahora() + retrasoFuente(this.o.intervaloMs, c.fallos, this.azar()));
+    c.noAntes = Math.max(c.noAntes, this.ahora() + retrasoFuente(this.o.intervaloMs(f), c.fallos, this.azar()));
     // Si la lectura ha fallado, no sabemos qué plazo durable tenía la fuente: no sobrescribirlo.
     if (this.activo) this.agendar(f, c, c.noAntes, false);
     this.o.alEstado?.();
   }
 
-  private agendar(f: FuenteId, c: Control, cuando: number, guardar = true): void {
+  private agendar(f: FuenteActiva, c: Control, cuando: number, guardar = true): void {
     c.cancelar?.();
     const proxima = Math.min(MAX_FECHA_MS, Math.max(cuando, c.noAntes));
     c.proxima = proxima;
@@ -186,7 +186,7 @@ export class PlanificadorIngesta {
     );
   }
 
-  private async vuelta(f: FuenteId, c: Control): Promise<void> {
+  private async vuelta(f: FuenteActiva, c: Control): Promise<void> {
     try {
       const guardada = this.o.persistencia?.leer(f);
       if (guardada && guardada.no_antes_ms > this.ahora()) {
@@ -221,12 +221,12 @@ export class PlanificadorIngesta {
     let proxima: number;
     if (resultado.error) {
       c.fallos++;
-      c.noAntes = ahora + retrasoFuente(this.o.intervaloMs, c.fallos, this.azar(), resultado.reintentarDespuesMs);
+      c.noAntes = ahora + retrasoFuente(this.o.intervaloMs(f), c.fallos, this.azar(), resultado.reintentarDespuesMs);
       proxima = c.noAntes;
     } else {
       c.fallos = 0;
       c.noAntes = 0;
-      proxima = c.manual ? ahora : ahora + this.o.intervaloMs;
+      proxima = c.manual ? ahora : ahora + this.o.intervaloMs(f);
     }
     if (this.activo) this.agendar(f, c, proxima);
     this.o.alEstado?.();

@@ -55,12 +55,14 @@ import { raicesActuales } from '../../nucleo/salidas.js';
 import { descargaPermitida, leerReorganizacion } from './reorganizacion.js';
 import { EXTENSIONES_PLIEGO, MAX_PLIEGO_SUBIDA, subirPliego } from './pliegosSubida.js';
 import { AnotacionAutonomica, anotarAutonomica, informeCobertura } from './cobertura.js';
+import { cruceBoe, darPorRevisado } from './boe/cruce.js';
 import { ensayoCarpetaUnica } from './carpetaUnica.js';
 import { asegurarCarpetaUnica, leerMigracion, migrarCarpetaUnica } from './migracionCarpetaUnica.js';
 import { pipeline } from './pipeline.js';
 import { csvOportunidades, csvPipeline, csvPresentadas } from './exportar.js';
 import { FiltroPropuestas } from './propuestas/registro.js';
 import { enviarCsv } from '../../nucleo/csv.js';
+import { ES_ID_LICITACION } from './idLicitacion.js';
 import { cambiarResponsable } from './responsable.js';
 import { FiltroRevision, listaRevision } from './revision.js';
 import { Busqueda, buscar } from './buscador.js';
@@ -86,6 +88,7 @@ const ConsultaLista = z.object({
     .optional(),
 });
 
+const IdAnuncioBoe = z.string().regex(/^BOE-B-\d{4}-\d{1,6}$/);
 const ConsultaBarreras = z.object({ meses: z.coerce.number().int().min(0).max(120).optional() });
 
 function verBarreras(req: Request, res: Response): void {
@@ -279,8 +282,7 @@ function ponerFiltros(req: Request, res: Response): void {
 }
 
 // La web de Actividad enseña el título en vez del id; ids ajenos o borrados simplemente no salen.
-// Mismo formato que el :id de http.ts.
-const IdLicitacion = z.string().regex(/^[pa]-[A-Za-z0-9_-]{1,30}$/);
+const IdLicitacion = z.string().regex(ES_ID_LICITACION);
 const QueryTitulos = z.object({
   ids: z
     .string()
@@ -459,6 +461,15 @@ export function rutasLicitaciones(): Router {
       return;
     }
     responder(res, anotarAutonomica(dbLicitaciones(), a.data));
+  });
+  // Lo que el BOE anuncia y la PLACSP no tiene, y los anuncios que hay que mirar a mano.
+  r.get('/boe', (_req, res) => {
+    res.json({ modo: nucleo().config.licitaciones.fuenteBoe, ...cruceBoe(dbLicitaciones()) });
+  });
+  r.post('/boe/anuncios/:id/revisado', (req, res) => {
+    const id = IdAnuncioBoe.safeParse(req.params['id']);
+    if (!id.success) return invalido(res, id.error);
+    responder(res, darPorRevisado(dbLicitaciones(), id.data));
   });
   // Solo lee el disco y la base: se puede pedir cuantas veces haga falta antes de migrar.
   r.get('/carpeta-unica/ensayo', (_req, res) => {

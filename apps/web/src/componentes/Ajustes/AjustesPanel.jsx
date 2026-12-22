@@ -16,6 +16,8 @@ import { Bloque } from '../comun/ui';
 import { Tarjeta, Boton } from '../ui';
 import CarpetaEmpresa from './CarpetaEmpresa';
 import CarpetaUnicaVista from './CarpetaUnicaVista';
+import { fuentesDelEstado } from '../../lib/fuentesFormato';
+import BoeVista from './BoeVista';
 import CoberturaVista from './CoberturaVista';
 import CalidadVista from './CalidadVista';
 import UsuariosVista from './UsuariosVista';
@@ -66,6 +68,7 @@ function Fuentes({ estado, onRecargar }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <EstadoFuentes estado={estado} onRecargar={onRecargar} />
+      {fuentesDelEstado(estado).boe && <BoeVista />}
       <CoberturaVista />
       <CalidadVista />
       <Tarjeta

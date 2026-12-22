@@ -119,14 +119,14 @@ export function instruccionesNota(p: PayloadNotaData, empresa: string): string {
 
 // La auditoría guarda qué nota leyó cada agente, no para qué oferta: se atribuye a la licitación
 // sobre la que el mismo agente trabajaba en la hora de alrededor (su tool de licitaciones con un
-// recurso «p-…»). Es una estimación: cuenta ofertas distintas, no lecturas.
+// recurso «p-…» o el de otra fuente). Es una estimación: cuenta ofertas distintas, no lecturas.
 const VENTANA_MIN = 60;
 
 export function usosDeNotas(db: Db): Record<string, number> {
   const filas = db
     .prepare(
       `SELECT l.recurso AS nota, (SELECT substr(o.recurso, 1, instr(o.recurso || '#', '#') - 1) FROM auditoria_agentes o
-      WHERE o.agente = l.agente AND o.herramienta LIKE 'licitaciones_%' AND o.recurso LIKE 'p-%'
+      WHERE o.agente = l.agente AND o.herramienta LIKE 'licitaciones_%' AND o.recurso GLOB '[a-z]-*'
         AND o.creado_en BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ', l.creado_en, '-${VENTANA_MIN} minutes') AND strftime('%Y-%m-%dT%H:%M:%fZ', l.creado_en, '+${VENTANA_MIN} minutes')
       ORDER BY abs(julianday(o.creado_en) - julianday(l.creado_en)) LIMIT 1) AS licitacion
     FROM auditoria_agentes l WHERE l.herramienta = 'biblioteca_leer' AND l.resultado IN ('ok', 'recortada') AND l.recurso LIKE '%.md'`,

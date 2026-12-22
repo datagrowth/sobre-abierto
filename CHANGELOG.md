@@ -6,10 +6,29 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Clave de origen de cada licitación**, sacada del enlace a su ficha en la PLACSP, la Comunidad de Madrid o
+  Cataluña. Es la base para reconocer el mismo expediente cuando llegue por más de una fuente. No activa fuentes
+  nuevas. La primera vez que arranca, rellena la clave de lo ya guardado.
+- **El BOE como fuente del radar**, apagada de serie (`LICITACIONES_FUENTE_BOE`). Trae las licitaciones que anuncian el
+  Estado y sus entidades aunque la PLACSP deje de publicar, y se completan solas cuando llegan sus datos. Con
+  `comparar` se leen los anuncios sin guardar licitaciones. Las formalizaciones no se leen, y lo que no se sabe leer
+  queda apuntado para revisarlo.
+- **Lo que anuncia el BOE, en Ajustes › Fuentes y filtros**: cuántos anuncios están ya en la PLACSP, cuántos solo en el
+  BOE y cuáles hay que revisar a mano. La ficha de cada licitación dice si la ha anunciado el BOE.
+- **Una sola licitación aunque llegue por varias fuentes**: si comparten la clave de origen, los datos se juntan en la
+  que ya existía, con su id, su carpeta y su ficha. Manda la plataforma que publica el expediente y las demás completan
+  lo que no trae; las adjudicaciones no se cuentan dos veces.
+
 ### Corregido
 
+- La Biblioteca cuenta también las ofertas de licitaciones de plataformas agregadas al decir en cuántas se ha usado
+  una nota; antes solo contaba las de perfiles de contratante.
 - Las licitaciones en dos fases (procedimiento restringido) entran en el radar mientras se pueda pedir participar. Antes
   no salían hasta que se publicaba el plazo de la oferta, cuando ya solo podía presentarla quien lo había pedido.
+- Cuando la PLACSP vuelve a publicar un expediente agregado con otro número, se actualiza la licitación que ya había en
+  vez de crear otra y dejar la primera parada en su última fase. Las parejas ya guardadas no se juntan.
 
 ## [0.3.0] - 2026-12-22
 

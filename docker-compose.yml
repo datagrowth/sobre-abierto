@@ -165,6 +165,8 @@ services:
       # Histórico y precios: sin pasarlas aquí, ponerlas en el .env no llega al monitor.
       LICITACIONES_HISTORICO_DESDE: ${LICITACIONES_HISTORICO_DESDE:-2018}
       LICITACIONES_HISTORICO_TODO: ${LICITACIONES_HISTORICO_TODO:-0}
+      # Fuentes además de la PLACSP, apagadas de serie: 0, comparar (solo cuenta lo que traería) o 1.
+      LICITACIONES_FUENTE_BOE: ${LICITACIONES_FUENTE_BOE:-0}
       LICITACIONES_PRECIOS_MINIMO: ${LICITACIONES_PRECIOS_MINIMO:-20}
       # Horas antes del plazo para firmar y presentar: no se pide a Hermes lo que acabaría dentro.
       LICITACIONES_MARGEN_FIRMA_HORAS: ${LICITACIONES_MARGEN_FIRMA_HORAS:-2}

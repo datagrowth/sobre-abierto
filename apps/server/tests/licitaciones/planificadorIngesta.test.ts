@@ -16,7 +16,7 @@ import {
   agendaSqlite,
   retrasoFuente,
 } from '../../src/dominios/licitaciones/planificadorIngesta.js';
-import type { FuenteId } from '../../src/dominios/licitaciones/placsp/fuentes.js';
+import type { FuenteActiva } from '../../src/dominios/licitaciones/fuentes.js';
 import type { DesdeIngesta } from '../../src/dominios/licitaciones/protocolo.js';
 
 function reloj() {
@@ -43,11 +43,11 @@ function reloj() {
 
 test('should_let_the_second_feed_progress_while_the_first_is_waiting_for_network_and_queue_manual_requests', async () => {
   const r = reloj();
-  const visitas: FuenteId[] = [];
+  const visitas: FuenteActiva[] = [];
   let resolver: (() => void) | null = null;
   const p = new PlanificadorIngesta({
     fuentes: ['perfiles', 'agregadas'],
-    intervaloMs: 60_000,
+    intervaloMs: () => 60_000,
     ahora: r.ahora,
     programar: r.programar,
     ejecutar: async (f) => {
@@ -83,10 +83,10 @@ test('should_let_the_second_feed_progress_while_the_first_is_waiting_for_network
 
 test('should_isolate_thrown_errors_respect_retry_after_even_for_manual_requests_and_reset_backoff_on_success', async () => {
   const r = reloj();
-  const visitas: FuenteId[] = [];
+  const visitas: FuenteActiva[] = [];
   const p = new PlanificadorIngesta({
     fuentes: ['perfiles', 'agregadas'],
-    intervaloMs: 60_000,
+    intervaloMs: () => 60_000,
     ahora: r.ahora,
     programar: r.programar,
     azar: () => 0.5,
@@ -137,7 +137,7 @@ test('should_resume_manual_requests_and_the_provider_cooldown_after_reopening_th
   const crear = () =>
     new PlanificadorIngesta({
       fuentes: ['perfiles'],
-      intervaloMs: 60_000,
+      intervaloMs: () => 60_000,
       ahora: r.ahora,
       programar: r.programar,
       persistencia: agendaSqlite(db),
@@ -176,10 +176,10 @@ test('should_isolate_failure_to_claim_a_source_in_the_persistent_agenda', async 
   db.exec(`CREATE TRIGGER fallo BEFORE UPDATE ON ingesta_planificacion
     WHEN NEW.fuente='perfiles' AND NEW.en_curso=1 BEGIN SELECT RAISE(ABORT, 'fallo de agenda'); END`);
   const r = reloj();
-  const visitas: FuenteId[] = [];
+  const visitas: FuenteActiva[] = [];
   const p = new PlanificadorIngesta({
     fuentes: ['perfiles', 'agregadas'],
-    intervaloMs: 60_000,
+    intervaloMs: () => 60_000,
     ahora: r.ahora,
     programar: r.programar,
     azar: () => 0.5,
@@ -198,6 +198,29 @@ test('should_isolate_failure_to_claim_a_source_in_the_persistent_agenda', async 
   r.avanzar(60_000);
   await setImmediate();
   assert.equal(visitas.includes('perfiles'), true);
+  p.parar();
+});
+
+test('should_ask_each_source_at_its_own_pace', async () => {
+  const r = reloj();
+  const visitas: FuenteActiva[] = [];
+  const p = new PlanificadorIngesta({
+    fuentes: ['agregadas', 'boe'],
+    intervaloMs: (f) => (f === 'boe' ? 180_000 : 60_000),
+    ahora: r.ahora,
+    programar: r.programar,
+    ejecutar: async (f) => {
+      visitas.push(f);
+      return { error: null };
+    },
+  });
+  p.iniciar();
+  for (const ms of [0, 60_000, 60_000, 60_000]) {
+    r.avanzar(ms);
+    await setImmediate();
+  }
+  assert.equal(visitas.filter((f) => f === 'agregadas').length, 4);
+  assert.equal(visitas.filter((f) => f === 'boe').length, 2);
   p.parar();
 });
 

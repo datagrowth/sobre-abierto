@@ -4,13 +4,13 @@ import { setImmediate } from 'node:timers/promises';
 import { idAtomValido, instanteAtomValido, leerPaginaAtom, type Borrada } from './placsp/atom.js';
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
 import { esUrlDePlataforma, FUENTES, type Fuente } from './placsp/fuentes.js';
-import { leerConTope, pedirPermitida } from './placsp/descarga.js';
+import { leerConTope, pedirPermitida, retryAfterMs } from './placsp/descarga.js';
+import { guardarDeFuente, idCanonico, retirarDeFuente } from './observaciones.js';
 import {
-  guardarLicitacion,
   guardarSyncEstado,
-  marcarBorrada,
   syncEstado,
   type Db,
+  type FilaLicitacion,
   type Origen,
   type SyncEstado,
   type Recuperacion,
@@ -53,14 +53,6 @@ function paginaPermitida(fuente: Fuente, raw: string): boolean {
 
 // Las redirecciones se validan salto a salto (pedirPermitida): el feed no puede llevarnos
 // fuera de la PLACSP.
-function retryAfterMs(res: Response): number | undefined {
-  const raw = res.headers.get('retry-after');
-  if (!raw) return undefined;
-  const ahora = Date.now();
-  const ms = /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - ahora;
-  return Number.isFinite(ms) && ms >= 0 ? Math.min(ms, Date.parse('9999-12-31T23:59:59Z') - ahora) : undefined;
-}
-
 export const descargarPagina: Descargar = async (url, desde, signal) => {
   const fuente = Object.values(FUENTES).find((f) => paginaPermitida(f, url));
   if (!fuente) return fail('url_no_permitida', 'La página está fuera del canal PLACSP.');
@@ -118,7 +110,11 @@ export function guardarOrganizaciones(db: Db, l: LicitacionData): void {
 }
 
 // Una licitación que sigue la empresa y cambia de estado (p. ej. EV → ADJ) es un evento.
-function avisarCambio(db: Db, l: LicitacionData, estadoPrevio: string | undefined): void {
+function avisarCambio(
+  db: Db,
+  l: Pick<LicitacionData, 'id' | 'estado' | 'titulo'>,
+  estadoPrevio: string | undefined,
+): void {
   if (!estadoPrevio || estadoPrevio === l.estado) return;
   const op = db.prepare('SELECT estado FROM oportunidades WHERE licitacion_id = ?').get(l.id) as
     { estado: string } | undefined;
@@ -201,28 +197,27 @@ function prepararPagina(fuente: Fuente, xml: string): Result<Preparada> {
 }
 
 export function aplicarPagina(db: Db, p: Pick<Preparada, 'altas' | 'bajas'>, origen: Origen = 'feed'): string[] {
-  const estadoDe = db.prepare('SELECT estado, borrada_en FROM licitaciones WHERE id = ?');
+  const filaDe = db.prepare('SELECT id, estado, titulo, borrada_en FROM licitaciones WHERE id = ?');
+  const leer = (id: string) => filaDe.get(id) as Pick<FilaLicitacion, 'id' | 'estado' | 'titulo' | 'borrada_en'>;
   const previos = new Map<string, string | undefined>();
-  const ultimas = new Map<string, LicitacionData>();
+  const guardadas = new Set<string>();
   const cambiadas = new Set<string>();
   for (const l of p.altas) {
-    if (!previos.has(l.id)) {
-      const previa = estadoDe.get(l.id) as { estado: string; borrada_en: string | null } | undefined;
-      previos.set(l.id, previa?.estado);
-    }
-    if (guardarLicitacion(db, l, origen) === 'igual') continue;
-    cambiadas.add(l.id);
-    ultimas.set(l.id, l);
+    const conocida = idCanonico(db, l);
+    if (!previos.has(conocida)) previos.set(conocida, leer(conocida)?.estado);
+    const { id, guardado } = guardarDeFuente(db, l, origen);
+    if (guardado === 'igual') continue;
+    cambiadas.add(id);
+    guardadas.add(id);
     guardarOrganizaciones(db, l);
   }
   for (const b of p.bajas) {
-    const id = marcarBorrada(db, b.atomId, b.cuando, b.motivo);
+    const id = retirarDeFuente(db, b.atomId, b.cuando, b.motivo);
     if (id) cambiadas.add(id);
   }
   for (const id of cambiadas) {
-    const l = ultimas.get(id);
-    const final = estadoDe.get(id) as { estado: string; borrada_en: string | null } | undefined;
-    if (l && final && !final.borrada_en) avisarCambio(db, l, previos.get(id));
+    const final = leer(id);
+    if (guardadas.has(id) && !final.borrada_en) avisarCambio(db, final, previos.get(id));
     encolarEfectoIngesta(db, id);
   }
   return [...cambiadas];

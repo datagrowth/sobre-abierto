@@ -378,6 +378,9 @@ export const licitacionesApi = {
   buscarCpv: (q) => request(`${BASE}/cpv/buscar?q=${encodeURIComponent(q)}`),
   // Auditoría de cobertura por comunidad y la cifra de la plataforma autonómica apuntada a mano.
   cobertura: () => request(`${BASE}/cobertura`),
+  // Los anuncios del BOE frente a la PLACSP y los que hay que mirar a mano.
+  boe: () => request(`${BASE}/boe`),
+  revisarAnuncioBoe: (id) => request(`${BASE}/boe/anuncios/${encodeURIComponent(id)}/revisado`, { method: 'POST' }),
   // Calidad del dato: incidencias, pliegos ilegibles, acierto de los índices y actas ajenas.
   calidad: () => request(`${BASE}/calidad`),
   anotarCobertura: (anotacion) => request(`${BASE}/cobertura/autonomica`, json('PUT', anotacion)),
