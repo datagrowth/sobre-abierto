@@ -6,6 +6,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+## [0.4.0] - 2026-12-22
+
 ### Añadido
 
 - **Clave de origen de cada licitación**, sacada del enlace a su ficha en la PLACSP, la Comunidad de Madrid,
@@ -73,6 +75,18 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - El plazo de la oferta ya no sale como «Solicitud de participación» en los contratos de una sola fase. Algunas
   plataformas, como la de la Comunidad de Madrid, repiten la misma fecha en los dos campos; lo ya guardado se corrige al
   arrancar.
+
+### Para actualizar
+
+- Reinicia Hermes con la cola quieta: cambian la herramienta del guion y su skill. `install.sh --actualizar` lo hace solo;
+  hasta entonces, los trabajos que la usan esperan sin gastar intentos.
+- Las cuatro fuentes nuevas llegan apagadas. Para probar una, pon su variable en `comparar` en el `.env`: Ajustes › Fuentes y
+  filtros dice qué traería sin guardar licitaciones. Con `1` se activa.
+- El primer arranque puede tardar unos segundos más: crea las tablas nuevas y rellena la clave de origen de lo ya guardado.
+- Los guiones ya hechos siguen valiendo. Para ofertar en porcentaje o ver las partes a precio cerrado hay que volver a
+  extraer el guion; para los puntos del precio basta con elegir la fórmula en la oferta.
+- Haz una copia antes, como siempre: si vuelves a la 0.3.0, esa versión no lee los guiones ni las decisiones de una oferta que
+  lleven datos nuevos (partes fijas, porcentaje o la fórmula de los puntos) y salen como si no estuvieran.
 
 ## [0.3.0] - 2026-12-22
 
