@@ -105,7 +105,13 @@ function apuntar(db: Db, id: string, l: LicitacionData, mapper: number | null): 
   ).run(l.fuente, l.atom_id, id, l.actualizada_en, JSON.stringify(l), mapper, new Date().toISOString());
 }
 
-/** La última versión de cada fuente: si publicó el expediente otra vez con otro número, la entrada vieja ya no cuenta. */
+const numero = (v: Version) => Number(/\d+$/.exec(v.l.id)?.[0] ?? NaN);
+const acabada = (v: Version) => v.baja !== null || v.l.estado === 'ANUL';
+
+/**
+ * Lo que vale de cada fuente. Si publicó el expediente otra vez con otro número, cuenta lo último que dijo; pero anular o
+ * retirar la entrada vieja no afecta a la que la sustituyó, que es la del número mayor.
+ */
 function versionesDe(db: Db, id: string): Version[] {
   const filas = db
     .prepare(
@@ -113,15 +119,15 @@ function versionesDe(db: Db, id: string): Version[] {
       ORDER BY julianday(actualizada_en) DESC, id_externo DESC`,
     )
     .all(id) as { datos: string; mapper: number | null }[];
-  const ultimas = new Map<FuenteRadar, Version>();
+  const vigentes = new Map<FuenteRadar, Version>();
   for (const { datos, mapper } of filas) {
     const l = JSON.parse(datos) as LicitacionData;
-    if (ultimas.has(l.fuente)) continue;
     const baja = bajaGuardada(db, l.atom_id);
-    const vigente = baja && Date.parse(baja.cuando) >= Date.parse(l.actualizada_en) ? baja : null;
-    ultimas.set(l.fuente, { l, baja: vigente, mapper });
+    const v = { l, baja: baja && Date.parse(baja.cuando) >= Date.parse(l.actualizada_en) ? baja : null, mapper };
+    const elegida = vigentes.get(l.fuente);
+    if (!elegida || (acabada(elegida) && !acabada(v) && numero(v) > numero(elegida))) vigentes.set(l.fuente, v);
   }
-  return [...ultimas.values()];
+  return [...vigentes.values()];
 }
 
 function recomponer(db: Db, id: string, nueva: Identidad, origen: Origen): Guardado {
