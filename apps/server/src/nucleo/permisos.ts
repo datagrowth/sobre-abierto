@@ -110,6 +110,12 @@ export const REGLAS: readonly Regla[] = [
     ejemplo: '/api/licitaciones/carpeta-unica/migracion',
   },
   {
+    patron: /^\/api\/licitaciones\/recuperaciones(\/|$)/,
+    rol: 'admin',
+    metodos: 'escritura',
+    ejemplo: '/api/licitaciones/recuperaciones',
+  },
+  {
     patron: /^\/hermes-vault\/api\/v1\/settings\/vault(\/|$)/,
     rol: 'admin',
     metodos: 'escritura',

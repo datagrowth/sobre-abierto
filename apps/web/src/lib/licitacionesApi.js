@@ -362,6 +362,7 @@ export const licitacionesApi = {
   dejarDeSeguir: (tipo, nif) =>
     request(`${BASE}/seguidos/${encodeURIComponent(tipo)}/${encodeURIComponent(nif)}`, { method: 'DELETE' }),
   cargarHistorico: (pedido) => request(`${BASE}/historico`, json('POST', pedido)),
+  recuperarIntervalo: (pedido) => request(`${BASE}/recuperaciones`, json('POST', pedido)),
   filtros: () => request(`${BASE}/filtros`),
   // La escala con que se abren los rankings de competencia (Ajustes › Fuentes y filtros).
   escalaCompetencia: () => request(`${BASE}/competencia/escala`),

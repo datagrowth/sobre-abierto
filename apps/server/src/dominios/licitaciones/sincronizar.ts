@@ -1,5 +1,6 @@
 // Sincronización incremental de una fuente PLACSP: recorre el feed hacia atrás hasta llegar a lo ya visto.
 import { createHash } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import { idAtomValido, instanteAtomValido, leerPaginaAtom, type Borrada } from './placsp/atom.js';
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
 import { esUrlDePlataforma, FUENTES, type Fuente } from './placsp/fuentes.js';
@@ -10,6 +11,7 @@ import {
   marcarBorrada,
   syncEstado,
   type Db,
+  type Origen,
   type SyncEstado,
   type Recuperacion,
 } from './store.js';
@@ -17,13 +19,15 @@ import { encolarEfectoIngesta } from './efectosIngesta.js';
 import { guardarOrganizacion } from '../../nucleo/organizaciones.js';
 import { emitir } from '../../nucleo/eventos.js';
 import { USER_AGENT } from '../../nucleo/http.js';
-import { fail, ok, type Result } from '../../nucleo/result.js';
+import { fail, ok, type AppError, type Result } from '../../nucleo/result.js';
 
 // Parte de la página más nueva y llega a lo ya visto (con una hora de margen). Guarda cada licitación, sus
 // adjudicatarios y órganos, y avisa de cambios de estado.
 type Pagina = { xml: string; lastModified: string | null };
 // null = la página no ha cambiado desde la última vez (304).
-export type Descargar = (url: string, desde: string | null) => Promise<Result<Pagina | null>>;
+type ErrorDescarga = AppError & { reintentarDespuesMs?: number };
+type ResultadoDescarga = { data: Pagina | null; error: null } | { data: null; error: ErrorDescarga };
+export type Descargar = (url: string, desde: string | null, signal?: AbortSignal) => Promise<ResultadoDescarga>;
 
 const MARGEN_MS = 60 * 60_000;
 // Las páginas del feed pesan ~13 MB y el servidor de la PLACSP es lento.
@@ -49,12 +53,21 @@ function paginaPermitida(fuente: Fuente, raw: string): boolean {
 
 // Las redirecciones se validan salto a salto (pedirPermitida): el feed no puede llevarnos
 // fuera de la PLACSP.
-export const descargarPagina: Descargar = async (url, desde) => {
+function retryAfterMs(res: Response): number | undefined {
+  const raw = res.headers.get('retry-after');
+  if (!raw) return undefined;
+  const ahora = Date.now();
+  const ms = /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - ahora;
+  return Number.isFinite(ms) && ms >= 0 ? Math.min(ms, Date.parse('9999-12-31T23:59:59Z') - ahora) : undefined;
+}
+
+export const descargarPagina: Descargar = async (url, desde, signal) => {
   const fuente = Object.values(FUENTES).find((f) => paginaPermitida(f, url));
   if (!fuente) return fail('url_no_permitida', 'La página está fuera del canal PLACSP.');
   const headers: Record<string, string> = { 'User-Agent': USER_AGENT, Accept: 'application/atom+xml' };
   if (desde) headers['If-Modified-Since'] = desde;
-  const r = await pedirPermitida(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) }, (u) =>
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const r = await pedirPermitida(url, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout }, (u) =>
     paginaPermitida(fuente, u),
   );
   if (r.error) return r;
@@ -63,6 +76,16 @@ export const descargarPagina: Descargar = async (url, desde) => {
     if (res.status === 304) return ok(null);
     if (res.status !== 200) {
       await res.body?.cancel();
+      const reintentarDespuesMs = retryAfterMs(res);
+      if (reintentarDespuesMs !== undefined)
+        return {
+          data: null,
+          error: {
+            code: `placsp_http_${res.status}`,
+            message: 'No se recibió la página completa.',
+            reintentarDespuesMs,
+          },
+        };
       return fail(`placsp_http_${res.status}`, 'No se recibió la página completa.');
     }
     const cuerpo = await leerConTope(res, MAX_BYTES);
@@ -177,7 +200,7 @@ function prepararPagina(fuente: Fuente, xml: string): Result<Preparada> {
   });
 }
 
-function aplicarPagina(db: Db, p: Preparada): string[] {
+export function aplicarPagina(db: Db, p: Pick<Preparada, 'altas' | 'bajas'>, origen: Origen = 'feed'): string[] {
   const estadoDe = db.prepare('SELECT estado, borrada_en FROM licitaciones WHERE id = ?');
   const previos = new Map<string, string | undefined>();
   const ultimas = new Map<string, LicitacionData>();
@@ -187,7 +210,7 @@ function aplicarPagina(db: Db, p: Preparada): string[] {
       const previa = estadoDe.get(l.id) as { estado: string; borrada_en: string | null } | undefined;
       previos.set(l.id, previa?.estado);
     }
-    if (guardarLicitacion(db, l) === 'igual') continue;
+    if (guardarLicitacion(db, l, origen) === 'igual') continue;
     cambiadas.add(l.id);
     ultimas.set(l.id, l);
     guardarOrganizaciones(db, l);
@@ -219,6 +242,7 @@ export type ResultadoSync = {
   entradas: number;
   errores: number;
   error: string | null;
+  reintentarDespuesMs?: number;
 };
 
 function masRecienteDe(a: string | null, b: string | null): string | null {
@@ -388,16 +412,76 @@ export async function sincronizarFuente(
   fuente: Fuente,
   maxPaginas: number,
   descargar: Descargar = descargarPagina,
+  opciones: { plazoMs?: number; signal?: AbortSignal; reintentarBloqueo?: boolean; observarBloqueo?: boolean } = {},
 ): Promise<ResultadoSync> {
   const s = syncEstado(db, fuente.id);
-  const trabajo = s.recuperacion ?? iniciarRecuperacion(s, fuente);
+  const bloqueada = s.recuperacion?.estado === 'bloqueada';
+  const trabajo = s.recuperacion ? { ...s.recuperacion } : iniciarRecuperacion(s, fuente);
   const out: ResultadoSync = { cambiadas: [], paginas: 0, entradas: 0, errores: 0, error: null };
-  if (trabajo.estado === 'bloqueada') return { ...out, error: trabajo.motivo };
+  const limite = opciones.plazoMs === undefined ? undefined : AbortSignal.timeout(opciones.plazoMs);
+  const signal = limite && opciones.signal ? AbortSignal.any([limite, opciones.signal]) : (limite ?? opciones.signal);
+  if (bloqueada && opciones.observarBloqueo) {
+    // Sin plaza para registrar el archivo, conservar el bloqueo durable. Observar nuevas
+    // publicaciones no demuestra continuidad ni abandona el cursor anterior.
+    const motivo = 'Pendiente de registrar el intervalo de recuperación.';
+    function resultadoObservado(mensaje: string): ResultadoSync {
+      s.ultima_vuelta = new Date().toISOString();
+      s.ultimo_error = mensaje;
+      guardarSyncEstado(db, s);
+      return { ...out, error: mensaje };
+    }
+    if (signal?.aborted) return resultadoObservado(motivo);
+    const r = await descargar(fuente.feed, null, signal);
+    if (r.error) {
+      if (r.error.reintentarDespuesMs !== undefined) out.reintentarDespuesMs = r.error.reintentarDespuesMs;
+      return resultadoObservado(`${motivo} ${r.error.code}: fallo de consulta a PLACSP.`);
+    }
+    if (!r.data) return resultadoObservado(`${motivo} 304 sin validador confirmado.`);
+    const p = prepararPagina(fuente, r.data.xml);
+    if (p.error) return resultadoObservado(`${motivo} ${p.error.code}: página no válida.`);
+    return db
+      .transaction(() => {
+        out.cambiadas = aplicarPagina(db, p.data);
+        out.paginas = 1;
+        out.entradas = p.data.total;
+        out.errores = p.data.errores;
+        s.entradas += p.data.total;
+        s.hasta_observado = masRecienteDe(s.hasta_observado, p.data.masReciente);
+        if (!p.data.errores && p.data.ordenada) s.ultima_consulta_exitosa = new Date().toISOString();
+        if (p.data.rechazos.length) {
+          const insertar = db.prepare('INSERT OR IGNORE INTO sync_rechazos (fuente,huella) VALUES (?,?)');
+          for (const h of p.data.rechazos) insertar.run(fuente.id, h);
+          trabajo.rechazadas = db
+            .prepare('SELECT COUNT(*) FROM sync_rechazos WHERE fuente = ?')
+            .pluck()
+            .get(fuente.id) as number;
+          s.recuperacion = trabajo;
+        }
+        return resultadoObservado(motivo);
+      })
+      .immediate();
+  }
+  if (bloqueada) {
+    if (!opciones.reintentarBloqueo) return { ...out, error: trabajo.motivo };
+    // Tras guardar el intervalo de investigación, volver a consultar sin eliminar el
+    // objetivo, los rechazos ni la marca anterior. Solo una nueva prueba cierra el hueco.
+    trabajo.estado = 'pendiente';
+    trabajo.siguiente = fuente.feed;
+  }
   function fallo(mensaje: string, reiniciar = true): ResultadoSync {
+    if (bloqueada && !out.paginas) trabajo.estado = 'bloqueada';
     db.transaction(() => anotarFallo(db, fuente, s, trabajo, mensaje, reiniciar))();
     return { ...out, error: mensaje };
   }
-  function errorHttp(error: { code: string; message: string }): ResultadoSync {
+  function errorHttp(error: ErrorDescarga): ResultadoSync {
+    if (
+      signal?.aborted &&
+      out.paginas &&
+      error.code === 'placsp_inalcanzable' &&
+      error.reintentarDespuesMs === undefined
+    )
+      return out;
+    if (error.reintentarDespuesMs !== undefined) out.reintentarDespuesMs = error.reintentarDespuesMs;
     const expirado = [
       'placsp_http_404',
       'placsp_http_410',
@@ -416,7 +500,8 @@ export async function sincronizarFuente(
       )
       .get(fuente.id) as Enlace | undefined;
     if (!enlace || !paginaPermitida(fuente, enlace.url)) return fallo('Falta la página de enlace.');
-    const control = await descargar(enlace.url, enlace.last_modified);
+    if (signal?.aborted) return out;
+    const control = await descargar(enlace.url, enlace.last_modified, signal);
     if (control.error) return errorHttp(control.error);
     if (control.data) {
       const leida = prepararPagina(fuente, control.data.xml);
@@ -431,11 +516,11 @@ export async function sincronizarFuente(
     } else if (!enlace.last_modified) return fallo('304 sin validador para la página de enlace.');
   }
 
-  while (out.paginas < maxPaginas) {
+  while (out.paginas < maxPaginas && !signal?.aborted) {
     const url = trabajo.siguiente;
     if (!url || !paginaPermitida(fuente, url)) return fallo('Cursor no permitido para esta fuente.');
     const validador = !s.recuperacion && s.hasta ? s.last_modified : null;
-    const r = await descargar(url, validador);
+    const r = await descargar(url, validador, signal);
     if (r.error) return errorHttp(r.error);
     if (r.data === null) {
       if (!validador) return fallo('304 sin validador confirmado.');
@@ -463,6 +548,8 @@ export async function sincronizarFuente(
     out.error = s.ultimo_error;
     if (out.error || !s.recuperacion) break;
     enlace = pagina;
+    // Ceder turno entre escrituras para que una red de baja latencia tampoco monopolice el hilo.
+    await setImmediate();
   }
   return out;
 }

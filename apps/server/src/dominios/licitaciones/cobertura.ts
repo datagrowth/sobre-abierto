@@ -82,20 +82,38 @@ export function ultimaCobertura(db: Db): string | null {
   return (db.prepare('SELECT MAX(calculada_en) AS u FROM cobertura_semanal').get() as { u: string | null }).u;
 }
 
+// En la transacción que guarda una versión recuperada: la semana de publicación puede
+// ser mucho anterior a la de actualización. Conservarla incluso si todavía está abierta.
+export function marcarSemanaCoberturaPendiente(db: Db, fecha: string | null): void {
+  const dia = fecha?.slice(0, 10);
+  if (!dia || !z.iso.date().safeParse(dia).success) return;
+  db.prepare('INSERT OR IGNORE INTO cobertura_semanas_pendientes (semana) VALUES (?)').run(lunesDe(dia));
+}
+
 /**
- * Cuenta las últimas semanas cerradas si falta la más reciente. Con lo ya guardado no hace nada:
+ * Cuenta las últimas semanas cerradas si falta la más reciente y las afectadas por recuperación.
+ * La cola durable se despacha por tandas de cuatro semanas, sin quitar las aún abiertas:
  * se puede llamar en cada vuelta del radar. Devuelve las semanas contadas.
  */
 export function vueltaCobertura(db: Db, ms = Date.now()): string[] {
   const ahora = horaLocalEspana(ms);
   const semanas = semanasCerradas(ahora.slice(0, 10));
   const hecha = db.prepare('SELECT 1 FROM cobertura_semanal WHERE semana = ? LIMIT 1').get(semanas.at(-1));
-  if (hecha) return [];
-  const sector = sectorActual(db, false);
-  db.transaction(() => {
-    for (const s of semanas) guardarSemana(db, s, contarSemana(db, sector, s), ahora);
+  return db.transaction(() => {
+    const pendientes = db
+      .prepare('SELECT semana FROM cobertura_semanas_pendientes WHERE semana < ? ORDER BY semana LIMIT 4')
+      .pluck()
+      .all(lunesDe(ahora.slice(0, 10))) as string[];
+    const contar = [...new Set([...(hecha ? [] : semanas), ...pendientes])].sort();
+    if (!contar.length) return [];
+    const sector = sectorActual(db, false);
+    const quitar = db.prepare('DELETE FROM cobertura_semanas_pendientes WHERE semana = ?');
+    for (const s of contar) {
+      guardarSemana(db, s, contarSemana(db, sector, s), ahora);
+      quitar.run(s);
+    }
+    return contar;
   })();
-  return semanas;
 }
 
 export const AnotacionAutonomica = z.strictObject({

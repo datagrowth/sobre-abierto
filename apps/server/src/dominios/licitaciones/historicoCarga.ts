@@ -87,6 +87,8 @@ export type OpcionesCarga = {
   descargar?: DescargarZip;
   hoy?: Date;
   alCandidatas?: (nuevas: number) => void;
+  // La reconciliación tiene prioridad entre ZIP completos. No se toca el checkpoint.
+  ceder?: () => boolean;
 };
 
 type Pieza = { fila: FilaHistorico; indice: number; url: string; zip: string };
@@ -168,7 +170,7 @@ function rutaTemporal(dataDir: string, f: FilaHistorico, indice: number): string
   return path.join(dataDir, 'historico-tmp', `${f.fuente}-${f.anio}-${String(indice + 1).padStart(2, '0')}.zip`);
 }
 
-async function cargarAnio(db: Db, fila: FilaHistorico, o: OpcionesCarga): Promise<Result<void>> {
+async function cargarAnio(db: Db, fila: FilaHistorico, o: OpcionesCarga): Promise<Result<boolean>> {
   // El año en curso gana un ZIP cada mes: el total se recalcula al reanudar.
   const urls = piezasDe(FUENTES[fila.fuente], fila.anio, o.hoy);
   db.prepare('UPDATE historico_estado SET piezas_total = ? WHERE fuente = ? AND anio = ?').run(
@@ -179,16 +181,17 @@ async function cargarAnio(db: Db, fila: FilaHistorico, o: OpcionesCarga): Promis
   const c: Contexto = { sector: sectorActual(db, o.todo), o };
   fs.mkdirSync(path.join(o.dataDir, 'historico-tmp'), { recursive: true });
   for (let indice = fila.piezas_hechas; indice < urls.length; indice += 1) {
+    if (o.ceder?.()) return ok(false);
     const pieza: Pieza = { fila, indice, url: urls[indice] ?? '', zip: rutaTemporal(o.dataDir, fila, indice) };
     const r = await cargarPieza(db, pieza, c);
     if (r.error) return r;
   }
-  return ok(undefined);
+  return ok(true);
 }
 
 // Un fallo inesperado (disco lleno, base bloqueada) deja el año en «error» en vez de
 // quedarse «descargando» y repetirse en cada arranque.
-async function cargarAnioSeguro(db: Db, fila: FilaHistorico, o: OpcionesCarga): Promise<Result<void>> {
+async function cargarAnioSeguro(db: Db, fila: FilaHistorico, o: OpcionesCarga): Promise<Result<boolean>> {
   try {
     return await cargarAnio(db, fila, o);
   } catch (err) {
@@ -204,7 +207,12 @@ export async function cargarHistorico(db: Db, o: OpcionesCarga): Promise<Result<
   let hechos = 0;
   try {
     for (let fila = siguienteHistorico(db); fila; fila = siguienteHistorico(db)) {
+      if (o.ceder?.()) break;
       const r = await cargarAnioSeguro(db, fila, o);
+      if (!r.error && !r.data) {
+        marcar(db, fila, 'pendiente');
+        break;
+      }
       marcar(
         db,
         fila,

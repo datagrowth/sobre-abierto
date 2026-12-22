@@ -10,6 +10,7 @@ import {
   etiquetaEstado,
   etiquetaModelo,
   etiquetaReorganizacion,
+  resumenRecuperacionIntervalo,
   textoIngesta,
   tonoReorganizacion,
 } from '../../lib/licitacionesFormato';
@@ -20,6 +21,8 @@ import { KPI, SectionCard } from '../Biblioteca/bibliotecaUi';
 import { Aviso, Boton, Chip } from '../ui';
 import ProgramadoBloque from '../comun/ProgramadoBloque';
 import TrabajosEstado from '../comun/TrabajosEstado';
+import useUsuario from '../../hooks/useUsuario';
+import { esAdmin } from '../../lib/usuarioActual';
 
 const TONO_HISTORICO = {
   pendiente: 'neutro',
@@ -148,13 +151,20 @@ function PliegosIlegibles({ filas = [] }) {
   );
 }
 
-function Fuente({ id, f, activa }) {
+function Fuente({ id, f, activa, plan }) {
   const u = f.ultima;
   const r = f.recuperacion;
   return (
     <SectionCard title={NOMBRE_FUENTE[id] ?? id}>
       <div style={{ fontSize: 12.5, color: TINTA, lineHeight: 1.7 }}>
         <div>Última vuelta: {fechaHora(f.ultima_vuelta)}</div>
+        {plan && (
+          <div>
+            {plan.en_curso ? 'Sincronizando' : `Próxima vuelta: ${fechaHora(plan.proxima_en)}`}
+            {plan.manual_pendiente ? ' · solicitud manual pendiente' : ''}
+            {plan.fallos ? ` · ${plan.fallos} fallos consecutivos` : ''}
+          </div>
+        )}
         {'ultima_consulta_exitosa' in f && <div>Última consulta correcta: {fechaHora(f.ultima_consulta_exitosa)}</div>}
         {'hasta_observado' in f && <div>Última novedad observada: {fechaHora(f.hasta_observado)}</div>}
         {f.hasta && f.cobertura_desde ? (
@@ -201,6 +211,138 @@ function anio(texto) {
   if (!t) return null;
   const n = Number(t);
   return Number.isInteger(n) && n >= 2012 && n <= 2100 ? n : NaN;
+}
+
+function PedirIntervalo({ onPedido }) {
+  const [fuente, setFuente] = useState('perfiles');
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
+  const [repetir, setRepetir] = useState(false);
+  const [aviso, setAviso] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const hoy = new Date().toISOString().slice(0, 10);
+  const enviar = async (e) => {
+    e.preventDefault();
+    if (!desde || !hasta || desde > hasta || hasta > hoy) {
+      setAviso({ tono: 'error', texto: 'Indica un intervalo de fechas válido y no futuro.' });
+      return;
+    }
+    setOcupado(true);
+    try {
+      const r = await licitacionesApi.recuperarIntervalo({ fuente, desde, hasta, motivo: 'incidencia', repetir });
+      setAviso({
+        tono: 'info',
+        texto: `${r.pedidos ? 'Intervalo en cola.' : 'El intervalo ya está registrado.'}${r.en_marcha ? '' : ' Se procesará al arrancar la ingesta.'}`,
+      });
+      onPedido();
+    } catch (err) {
+      setAviso({ tono: 'error', texto: err.message });
+    } finally {
+      setOcupado(false);
+    }
+  };
+  const campo = { display: 'block', marginTop: 3 };
+  return (
+    <form onSubmit={enviar} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+      <label style={{ fontSize: 12, color: TINTA_2 }}>
+        Fuente
+        <select className="input-field" value={fuente} onChange={(e) => setFuente(e.target.value)} style={campo}>
+          {Object.entries(NOMBRE_FUENTE).map(([id, nombre]) => (
+            <option key={id} value={id}>
+              {nombre}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label style={{ fontSize: 12, color: TINTA_2 }}>
+        Desde (UTC)
+        <input
+          className="input-field"
+          type="date"
+          required
+          max={hoy}
+          value={desde}
+          onChange={(e) => setDesde(e.target.value)}
+          style={campo}
+        />
+      </label>
+      <label style={{ fontSize: 12, color: TINTA_2 }}>
+        Hasta (incluido, UTC)
+        <input
+          className="input-field"
+          type="date"
+          required
+          min={desde || undefined}
+          max={hoy}
+          value={hasta}
+          onChange={(e) => setHasta(e.target.value)}
+          style={campo}
+        />
+      </label>
+      <label style={{ fontSize: 12, color: TINTA_2, display: 'flex', gap: 6, alignItems: 'center', paddingBottom: 6 }}>
+        <input type="checkbox" checked={repetir} onChange={(e) => setRepetir(e.target.checked)} />
+        Repetir
+      </label>
+      <Boton Icono={History} submit escribe cargando={ocupado}>
+        Recuperar intervalo
+      </Boton>
+      {aviso && (
+        <div style={{ flexBasis: '100%' }}>
+          <Aviso tono={aviso.tono}>{aviso.texto}</Aviso>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function IntervalosRecuperacion({ filas, onPedido }) {
+  const admin = esAdmin(useUsuario());
+  if (!Array.isArray(filas)) return null;
+  return (
+    <SectionCard title="RECUPERACIÓN DE INTERVALOS">
+      <div style={{ fontSize: 12.5, color: TINTA_2 }}>
+        Recupera las versiones disponibles en los archivos oficiales, sin filtro sectorial. No certifica que se hayan
+        conservado todas las publicaciones y bajas del intervalo.
+      </div>
+      {admin && <PedirIntervalo onPedido={onPedido} />}
+      {!filas.length && <div style={{ fontSize: 12.5, color: TINTA_2 }}>No hay intervalos registrados.</div>}
+      {filas.length === 100 && (
+        <div style={{ fontSize: 12.5, color: TINTA_2 }}>
+          Se muestran hasta 100 intervalos, con prioridad para los pendientes. Los anteriores se conservan.
+        </div>
+      )}
+      {filas.map((r) => {
+        const resumen = resumenRecuperacionIntervalo(r);
+        return (
+          <div key={r.id} style={{ borderTop: `1px solid ${BORDE}`, padding: '7px 0', fontSize: 12.5 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <strong>{NOMBRE_FUENTE[r.fuente] ?? r.fuente}</strong>
+              <span>
+                {r.desde} — {r.hasta} ·{' '}
+                {r.motivo === 'bloqueo_feed' ? 'bloqueo automático' : 'reconciliación solicitada'}
+              </span>
+              <Chip tono={resumen.tono} punto={false}>
+                {resumen.texto}
+              </Chip>
+            </div>
+            <div style={{ color: TINTA_2 }}>
+              {resumen.guardadas} versiones válidas examinadas · {resumen.bajas} bajas examinadas · {resumen.errores}{' '}
+              errores
+            </div>
+            {(r.piezas ?? []).map((p) => (
+              <div key={p.mes} style={{ color: TINTA_2, marginTop: 3 }}>
+                {p.mes}: {resumenRecuperacionIntervalo(p).texto} · {p.atoms_hechos ?? 0} Atom
+                {p.proximo_intento && p.estado !== 'parcial'
+                  ? ` · próximo intento: ${fechaHora(p.proximo_intento)}`
+                  : ''}
+                {p.error ? ` · ${p.error}` : ''}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </SectionCard>
+  );
 }
 
 function PedirHistorico({ desdeInicial, onPedido }) {
@@ -454,9 +596,10 @@ export function EstadoFuentes({ estado, onRecargar = () => {} }) {
       </div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         {Object.entries(ing?.fuentes ?? estado.ingesta?.fuentes ?? {}).map(([id, f]) => (
-          <Fuente key={id} id={id} f={f} activa={estado.ingesta.activa} />
+          <Fuente key={id} id={id} f={f} activa={estado.ingesta.activa} plan={ing?.planificacion?.[id]} />
         ))}
       </div>
+      <IntervalosRecuperacion filas={estado.recuperaciones_intervalos} onPedido={onRecargar} />
       <Historico h={estado.historico} onPedido={onRecargar} />
       <PliegosIlegibles filas={estado.pliegos_ilegibles} />
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

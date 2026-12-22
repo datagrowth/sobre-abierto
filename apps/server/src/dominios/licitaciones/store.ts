@@ -93,9 +93,24 @@ CREATE TABLE IF NOT EXISTS sync_estado (
 CREATE TABLE IF NOT EXISTS sync_paginas (
   fuente TEXT NOT NULL, url TEXT NOT NULL, huella TEXT NOT NULL, last_modified TEXT, mas_antigua INTEGER NOT NULL,
   PRIMARY KEY (fuente, url));
+CREATE TABLE IF NOT EXISTS ingesta_planificacion (
+  fuente TEXT PRIMARY KEY, proxima_ms INTEGER, no_antes_ms INTEGER NOT NULL DEFAULT 0, fallos INTEGER NOT NULL DEFAULT 0,
+  en_curso INTEGER NOT NULL DEFAULT 0, pedido INTEGER NOT NULL DEFAULT 0, atendido INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sync_rechazos (
   fuente TEXT NOT NULL, huella TEXT NOT NULL, PRIMARY KEY (fuente, huella));
 CREATE TABLE IF NOT EXISTS ingesta_efectos_pendientes (licitacion_id TEXT PRIMARY KEY);
+-- Un archivo recuperado es una instantánea del proveedor, no acredita continuidad del feed.
+CREATE TABLE IF NOT EXISTS recuperacion_intervalos (
+  id INTEGER PRIMARY KEY, fuente TEXT NOT NULL, desde TEXT NOT NULL, hasta TEXT NOT NULL,
+  motivo TEXT NOT NULL, pedido_en TEXT NOT NULL, UNIQUE(fuente, desde, hasta));
+CREATE TABLE IF NOT EXISTS recuperacion_piezas (
+  intervalo INTEGER NOT NULL REFERENCES recuperacion_intervalos(id), mes TEXT NOT NULL,
+  desde TEXT NOT NULL, hasta TEXT NOT NULL, estado TEXT NOT NULL, atoms_hechos INTEGER NOT NULL DEFAULT 0,
+  entradas INTEGER NOT NULL DEFAULT 0, guardadas INTEGER NOT NULL DEFAULT 0, bajas INTEGER NOT NULL DEFAULT 0,
+  errores INTEGER NOT NULL DEFAULT 0, intentos INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
+  huella_zip TEXT, descargado_en TEXT, proximo_intento TEXT NOT NULL, actualizado_en TEXT NOT NULL, error TEXT,
+  PRIMARY KEY(intervalo, mes));
+CREATE INDEX IF NOT EXISTS recuperacion_pendientes ON recuperacion_piezas(estado, proximo_intento);
 CREATE TABLE IF NOT EXISTS historico_estado (
   fuente TEXT NOT NULL, anio INTEGER NOT NULL, estado TEXT NOT NULL, piezas_total INTEGER NOT NULL,
   piezas_hechas INTEGER NOT NULL DEFAULT 0, atoms_hechos INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
@@ -106,6 +121,7 @@ CREATE TABLE IF NOT EXISTS historico_estado (
 CREATE TABLE IF NOT EXISTS cobertura_semanal (
   semana TEXT NOT NULL, comunidad TEXT NOT NULL, agregadas INTEGER NOT NULL, perfiles INTEGER NOT NULL,
   calculada_en TEXT NOT NULL, PRIMARY KEY (semana, comunidad));
+CREATE TABLE IF NOT EXISTS cobertura_semanas_pendientes (semana TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS carpetas_unicas (
   licitacion_id TEXT PRIMARY KEY, ruta TEXT NOT NULL, creada_en TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cobertura_autonomica (

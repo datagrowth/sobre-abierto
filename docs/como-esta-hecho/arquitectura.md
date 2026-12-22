@@ -103,8 +103,13 @@ flowchart TD
   prevalecen frente a versiones iguales o anteriores. El histórico ordinario no es por sí solo evidencia de cobertura
   completa de un hueco previo ni de todas las publicaciones del proveedor.
   Antes de cerrar por solape se comprueba la página siguiente, y se rechazan fechas futuras con una tolerancia de
-  cinco minutos. Una fuente que no permite reconstruir el tramo queda bloqueada explícitamente: todavía requiere
-  reconciliación externa. La recuperación probada es frente a reinicios del proceso; los eventos del núcleo se
+  cinco minutos. Una fuente que no permite reconstruir el tramo mantiene el bloqueo explícito y registra una
+  reconciliación por fechas cuando conoce sus límites. Los archivos oficiales se guardan y procesan con un
+  checkpoint separado, sin filtro sectorial y sin sustituir el límite confirmado del feed; archivos abiertos,
+  ausentes o incompletos no acreditan el intervalo. La semana de publicación afectada queda pendiente de
+  recálculo de cobertura. Dos agendas de ingesta independientes comparten escrituras SQLite cortas; el
+  histórico ordinario y la reconciliación por archivo no se solapan. La recuperación probada es frente a
+  reinicios del proceso; los eventos del núcleo se
   escriben en otra base adjunta y SQLite en modo WAL no garantiza confirmación física atómica entre ambos
   archivos ante una caída del host.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la

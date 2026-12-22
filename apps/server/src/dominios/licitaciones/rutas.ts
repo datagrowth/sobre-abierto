@@ -33,8 +33,9 @@ import {
   leerFiltros,
 } from './prefiltro.js';
 import { buscarCpv, describirCpvs } from './clasificacion.js';
-import { pedirCargaHistorico, pedirPrefiltro, pedirSync } from './ingesta.js';
+import { pedirCargaHistorico, pedirPrefiltro, pedirSync, pedirRecuperacionIntervalos } from './ingesta.js';
 import { PedidoHistorico, pedirHistorico, resumenHistorico } from './historico.js';
+import { PedidoRecuperacion, pedirRecuperacion, listarRecuperaciones } from './recuperacionIntervalos.js';
 import { comparablesDeLicitacion, OpcionesPrecios, preciosDeLicitacion } from './precios/index.js';
 import { pedirFicha } from './ficha.js';
 import { reintentarProceso } from './errores.js';
@@ -250,6 +251,16 @@ function cargarHistorico(req: Request, res: Response): void {
   res.status(202).json({ ...r.data, en_marcha: pedirCargaHistorico() });
 }
 
+function recuperarIntervalo(req: Request, res: Response): void {
+  const p = PedidoRecuperacion.safeParse(req.body);
+  if (!p.success) return invalido(res, p.error);
+  if (p.data.motivo === 'bloqueo_feed')
+    return responder(res, fail('invalid_input', 'El motivo de bloqueo se registra automáticamente.'));
+  const r = pedirRecuperacion(dbLicitaciones(), p.data);
+  if (r.error) return responder(res, r);
+  res.status(202).json({ ...r.data, en_marcha: pedirRecuperacionIntervalos() });
+}
+
 // Repite la comprobación de la reorganización de carpetas contra el estado real de Drive.
 // Mover lleva unos segundos: responde al momento y la web ve el resultado en Estado.
 function comprobarCarpetas(_req: Request, res: Response): void {
@@ -349,6 +360,17 @@ export function rutasLicitaciones(): Router {
     res.json(resumenHistorico(dbLicitaciones()));
   });
   r.post('/historico', cargarHistorico);
+  r.get('/recuperaciones', (req, res) => {
+    const pagina = z
+      .strictObject({
+        limite: z.coerce.number().int().min(1).max(100).default(100),
+        offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+      })
+      .safeParse(req.query);
+    if (!pagina.success) return invalido(res, pagina.error);
+    res.json({ recuperaciones: listarRecuperaciones(dbLicitaciones(), pagina.data.limite, pagina.data.offset) });
+  });
+  r.post('/recuperaciones', recuperarIntervalo);
   // de_ejemplo: aún no se han guardado los de la empresa (la web pide ajustarlos).
   r.get('/filtros', (_req, res) => {
     res.json({ ...leerFiltros(dbLicitaciones()), de_ejemplo: filtrosDeEjemplo(dbLicitaciones()) });

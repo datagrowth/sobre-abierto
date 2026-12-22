@@ -102,6 +102,41 @@ test('should_not_count_again_while_the_last_closed_week_is_stored', () => {
   );
 });
 
+test('should_recalculate_a_recovered_publication_week_outside_the_recent_window_without_erasing_manual_figures', async () => {
+  const db = conLicitaciones([catalana('2026-10-12')]);
+  vueltaCobertura(db, JUEVES);
+  const antigua = '2026-08-03';
+  anotarAutonomica(db, { semana: antigua, comunidad: 'ES51', publicadas: 3, fuente: 'Portal de ejemplo' }, JUEVES);
+  guardarLicitacion(db, { ...licitacion(catalana('2026-08-05')), nuts: 'ES511', fuente: 'agregadas' });
+  const cobertura = await import('../../src/dominios/licitaciones/cobertura.js');
+  cobertura.marcarSemanaCoberturaPendiente(db, '2026-08-05');
+  cobertura.marcarSemanaCoberturaPendiente(db, '2026-08-06T15:00:00+02:00');
+  cobertura.marcarSemanaCoberturaPendiente(db, null);
+  assert.deepEqual(vueltaCobertura(db, JUEVES), [antigua]);
+  assert.deepEqual(vueltaCobertura(db, JUEVES), []);
+  const c = informeCobertura(db).comunidades.find((f) => f.comunidad === 'ES51');
+  assert.equal(c?.semanas.find((f) => f.semana === antigua)?.agregadas, 1);
+  assert.equal(c?.semanas.find((f) => f.semana === antigua)?.autonomica, 3);
+});
+
+test('should_keep_a_pending_week_until_closed_and_retry_if_the_count_cannot_be_saved', async () => {
+  const db = conLicitaciones([catalana('2026-10-12'), catalana('2026-10-20')]);
+  vueltaCobertura(db, JUEVES);
+  const { marcarSemanaCoberturaPendiente } = await import('../../src/dominios/licitaciones/cobertura.js');
+  marcarSemanaCoberturaPendiente(db, '2026-10-20');
+  marcarSemanaCoberturaPendiente(db, 'fecha inválida');
+  assert.deepEqual(vueltaCobertura(db, JUEVES), []);
+  const pendientes = () => db.prepare('SELECT semana FROM cobertura_semanas_pendientes').pluck().all();
+  assert.deepEqual(pendientes(), ['2026-10-19']);
+  db.exec("CREATE TEMP TRIGGER fallo BEFORE INSERT ON cobertura_semanal BEGIN SELECT RAISE(ABORT, 'fallo'); END");
+  const lunes = Date.parse('2026-10-26T08:00:00Z');
+  assert.throws(() => vueltaCobertura(db, lunes), /fallo/);
+  assert.deepEqual(pendientes(), ['2026-10-19']);
+  db.exec('DROP TRIGGER fallo');
+  assert.ok(vueltaCobertura(db, lunes).includes('2026-10-19'));
+  assert.deepEqual(pendientes(), []);
+});
+
 test('should_say_add_a_source_only_when_the_aggregate_misses_more_than_5_percent', () => {
   // Arrange: la agregada trae 2 catalanas y 1 canaria esa semana.
   const db = conLicitaciones([

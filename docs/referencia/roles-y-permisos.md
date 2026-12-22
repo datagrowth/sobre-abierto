@@ -20,6 +20,7 @@ Algunas acciones concretas:
 |---|---|
 | Marca, Empresa, Usuarios, Avisos (resumen por correo), Drive, Hermes e Integraciones en Ajustes | `admin` ([Configuración](../empezar/configuracion.md#en-la-web-ajustes)) |
 | Fuentes y filtros en Ajustes | `editor` y `admin` |
+| Solicitar/repetir recuperación de intervalos PLACSP (`POST /api/licitaciones/recuperaciones`) | `admin` |
 | Abrir la Consola de Hermes | `admin` ([La instalación en producción](../operar/produccion.md#dominios)) |
 | Crear tokens de la API de lectura para BI | `admin` ([Administración](../guia/administracion.md#api-de-lectura-para-bi)) |
 | Dar una oferta a otra persona del equipo | `editor` y `admin` ([Pipeline](../guia/pipeline.md#responsable-e-hitos)) |
