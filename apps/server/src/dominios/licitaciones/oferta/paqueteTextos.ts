@@ -7,7 +7,8 @@ import type { AutomaticoGuion, GuionBaseData, OfertaEconomicaLoteData } from './
 import { automaticoDe, ofertaDeLote, tramosDe } from './guionLotes.js';
 import { impuestoDe } from './hojaDatos.js';
 import type { Comprobacion } from './paqueteComprobaciones.js';
-import { importeDeLote } from './preciosOferta.js';
+import { conAjustes, importeFijo } from './partesPrecio.js';
+import { importeDeLote, preciosDerivados } from './preciosOferta.js';
 import { textoComparable } from '../temas.js';
 import { sinImportes } from './comprobacionesCoherencia.js';
 import type { Compromiso } from './resumenMemoria.js';
@@ -97,8 +98,10 @@ function valoresDeLote(
     economico: true,
   });
   if (o.pendiente) return [v('Precio', 'PENDIENTE: fíjalo en Decisiones antes de presentar')];
+  // Con un importe global, los precios de las líneas son los de la misma baja: el modelo puede pedirlos además.
+  const decididos = !oe?.importe_global ? o.unitarios : sinTotal ? [] : preciosDerivados(o, oe);
   const lineas = (oe?.precios_unitarios ?? []).flatMap((l) => {
-    const p = o.unitarios.find((u) => mismo(u.concepto, l.concepto));
+    const p = decididos.find((u) => mismo(u.concepto, l.concepto));
     return p
       ? [
           v(
@@ -109,8 +112,13 @@ function valoresDeLote(
       : [];
   });
   const importe = sinTotal ? null : importeDeLote(o, oe);
+  const fijas = oe?.partes_fijas ?? [];
   return [
     ...lineas,
+    ...fijas.map((p) => v(`Parte fija · ${p.concepto} (la pone el pliego, no se oferta)`, cifraYLetras(p.importe))),
+    ...(importe !== null && fijas.length
+      ? [v('Importe ofertado sin las partes fijas', cifraYLetras(Math.round((importe - importeFijo(oe)) * 100) / 100))]
+      : []),
     ...(sinTotal ? [v('Importe total sin impuestos', TOTAL_PENDIENTE)] : []),
     ...(importe !== null ? [v('Importe total sin impuestos', cifraYLetras(importe))] : []),
     ...valoresImpuesto(d, oe, importe, v),
@@ -145,7 +153,8 @@ export function valoresATeclear(
   g: GuionBaseData,
   sinTotal: (lote: string | null) => boolean = () => false,
 ): ValorATeclear[] {
-  return [...d.ofertas.flatMap((o) => valoresDeLote(o, d, g, sinTotal(o.lote))), ...valoresAutomaticos(d, g)];
+  const conPartes = conAjustes(g, d.ofertas);
+  return [...d.ofertas.flatMap((o) => valoresDeLote(o, d, conPartes, sinTotal(o.lote))), ...valoresAutomaticos(d, g)];
 }
 
 /** VALORES_A_TECLEAR.md: un bloque por lote. */

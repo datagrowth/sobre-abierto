@@ -182,3 +182,45 @@ test('should_say_how_much_is_missing_when_the_breakdown_does_not_add_up_to_the_b
   await expect(fila(page).getByTestId('precio-lote-3-descuadre')).toContainText('faltan 8.000,00 €');
   expect(page.__escrituras).toEqual([]);
 });
+
+test('should_complete_the_total_and_save_the_missing_part_with_the_price', async ({ page }) => {
+  // Arrange
+  await servirDescuadre(page);
+  const guardados = [];
+  await page.route(`**${API}/oferta/impacto`, (route) =>
+    json(route, { afectadas: [], se_mantiene: [], resumen: 'No cambia nada de lo hecho.' }),
+  );
+  await page.route(
+    (url) => url.pathname === `${API}/oferta/decisiones/precio`,
+    (route) => {
+      guardados.push(route.request().postDataJSON().valor);
+      return json(route, { version: 2, datos: {}, avisos: [], problemas_otras: [] });
+    },
+  );
+  await page.goto(RUTA);
+  const precio = fila(page);
+
+  // Act: 22,50 €/h y la parte que falta la pone el pliego
+  await precio.getByTestId('precio-lote-3').fill('22,5');
+  await expect(precio.getByTestId('precio-lote-3-total')).toContainText('No es el total');
+  await precio.getByTestId('precio-lote-3-parte-fija').click();
+
+  // Assert: el total, con lo fijo
+  await expect(precio.getByTestId('precio-lote-3-total')).toContainText('Total sin impuestos: 9.800,00 €');
+  await expect(precio.getByTestId('precio-lote-3-descuadre')).toHaveCount(0);
+
+  // Act: se deshace y también se oferta, con la misma baja
+  await precio.getByText('Deshacer').click();
+  await expect(precio.getByTestId('precio-lote-3')).toHaveValue('22,5');
+  await precio.getByTestId('precio-lote-3-parte-ofertada').click();
+
+  // Assert
+  await expect(precio.getByTestId('precio-lote-3')).toHaveValue('9.000');
+  await expect(precio.getByTestId('precio-lote-3-derivados')).toContainText('Bolsa de horas, 22,50 € por hora');
+  expect(guardados).toEqual([]);
+  await precio.getByTestId('precio-lote-3-guardar').click();
+  await expect.poll(() => guardados.length).toBe(1);
+  expect(guardados[0]).toMatchObject([
+    { lote: '3', importe: 9_000, unitarios: [], ajuste: { tipo: 'ofertada', importe: 8_000 } },
+  ]);
+});

@@ -7,7 +7,9 @@ import { proporcionHasta } from '../precios/estadistica.js';
 import { umbralAnormal } from '../precios/escenarios.js';
 import { percentil } from '../../../nucleo/estadistica.js';
 import { guionVigente } from './guion.js';
-import { ofertaParaLotes } from './guionLotes.js';
+import { decisionesDe } from './decisiones.js';
+import { lineasOfertadas, ofertaParaLotes } from './guionLotes.js';
+import { conAjustes, maximoOfertado } from './partesPrecio.js';
 
 // Dos opciones sobre el presupuesto (el del lote si se va a uno solo, o el precio unitario máximo si se oferta
 // por unidad):
@@ -74,14 +76,15 @@ type Base = {
 
 function baseDe(db: Db, id: string, lotes: string[]): Base {
   const g = guionVigente(db, id)?.datos;
-  const oe = g ? ofertaParaLotes(g, lotes) : null;
+  const oe = g ? ofertaParaLotes(conAjustes(g, decisionesDe(db, id)?.datos.ofertas ?? []), lotes) : null;
   const lote = lotes.length === 1 ? lotes[0] : undefined;
-  const unitario = oe?.precios_unitarios[0];
+  const unitario = lineasOfertadas(oe)[0];
   if (unitario) return { base: unitario.maximo, unidad: unitario.unidad, referencia: 'precio_unitario', lote };
   const delLote = lote ? lotesDeLicitacion(db, id)?.lotes.find((x) => x.id === lote)?.presupuesto_sin_iva : null;
-  if (delLote) return { base: delLote, unidad: null, referencia: 'lote', lote };
+  // La baja se aplica a lo que se oferta: las partes fijas del pliego no entran en la base.
+  if (delLote) return { base: maximoOfertado(oe, delLote), unidad: null, referencia: 'lote', lote };
   return {
-    base: oe?.presupuesto_base ?? obtenerLicitacion(db, id)?.presupuesto_sin_iva ?? null,
+    base: maximoOfertado(oe, oe?.presupuesto_base ?? obtenerLicitacion(db, id)?.presupuesto_sin_iva ?? null),
     unidad: null,
     referencia: 'presupuesto',
     lote,

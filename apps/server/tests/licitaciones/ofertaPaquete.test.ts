@@ -31,7 +31,8 @@ const { dbLicitaciones, cerrarDbLicitaciones } = await import('../../src/dominio
 const { guardarLicitacion } = await import('../../src/dominios/licitaciones/store.js');
 const { elegirLotesInteres } = await import('../../src/dominios/licitaciones/oportunidades.js');
 const { GuionEntrada, guionVigente, proponerGuion } = await import('../../src/dominios/licitaciones/oferta/guion.js');
-const { guardarDecisiones } = await import('../../src/dominios/licitaciones/oferta/decisiones.js');
+const { decisionesDe, guardarDecisiones } = await import('../../src/dominios/licitaciones/oferta/decisiones.js');
+const { guardarSeccion } = await import('../../src/dominios/licitaciones/oferta/decisionesSecciones.js');
 const { cambiarDocumento, documentosDe } = await import('../../src/dominios/licitaciones/oferta/documentos.js');
 const {
   comprobacionesDelPaquete,
@@ -983,4 +984,54 @@ test('should_never_tell_agents_the_amounts_of_the_mismatch', async () => {
 
   assert.doesNotMatch(fila.titulo, /\d{2,}|€/);
   assert.doesNotMatch(agente, /1\.?800|22[.,]5/);
+});
+
+// La parte que faltaba, dicha por una persona en la Revisión: se guarda con el precio del lote.
+function resolver(id: string, cambios: Record<string, unknown>) {
+  const v = decisionesDe(db, id)!;
+  const valor = v.datos.ofertas.map((o) => ({ ...o, ...cambios }));
+  const r = guardarSeccion(db, nucleo().db, id, 'precio', { version: v.version, valor });
+  assert.equal(r.error, null, r.error?.message);
+}
+const filaDesglose = (id: string) =>
+  comprobacionesDe(db, nucleo().db, id).data!.bloqueos.find((b) => b.clave === 'guion_desglose:3');
+
+test('should_give_the_whole_total_once_the_missing_part_is_marked_as_fixed_by_the_tender', async () => {
+  const id = 'p-casoC-62';
+  await casoConDescuadre(id);
+  assert.ok(filaDesglose(id));
+
+  resolver(id, { ajuste: { tipo: 'fija', concepto: 'Componente fijo', importe: 18_000 } });
+
+  assert.equal(filaDesglose(id), undefined);
+  assert.match(importeDeHoja(id)!.valor!, /^19\.800,00/);
+  const campos = hojaDeDatos(db, nucleo().db, id).data!.campos;
+  assert.match(campos.find((x) => x.etiqueta === 'Parte fija · Componente fijo')!.valor!, /^18\.000,00/);
+  assert.match(
+    campos.find((x) => x.etiqueta === 'Baja sobre el presupuesto')!.valor!,
+    /^1,00 % \(importe máximo 20\.000,00/,
+  );
+  const [registro] = (await estadoPaquete(db, raicesActuales(), id, AHORA)).data!.registro;
+  assert.equal(registro!.importe_ofertado, 19_800);
+  assert.equal(registro!.presupuesto, 20_000);
+  assert.equal(registro!.precio_unitario, null, 'con partes fijas, el precio por hora no es el del contrato');
+});
+
+test('should_offer_a_single_amount_once_the_missing_part_is_marked_as_offered_too', async () => {
+  const id = 'p-casoC-63';
+  await casoConDescuadre(id);
+
+  resolver(id, {
+    ajuste: { tipo: 'ofertada', concepto: 'Componente fijo', importe: 18_000 },
+    importe: 18_000,
+    unitarios: [],
+  });
+
+  assert.equal(filaDesglose(id), undefined);
+  assert.match(importeDeHoja(id)!.valor!, /^18\.000,00/);
+  const campos = hojaDeDatos(db, nucleo().db, id).data!.campos;
+  assert.match(campos.find((x) => x.etiqueta === 'Precio por hora · Bolsa de horas')!.valor!, /^22,50/);
+  const [registro] = (await estadoPaquete(db, raicesActuales(), id, AHORA)).data!.registro;
+  assert.equal(registro!.importe_ofertado, 18_000);
+  assert.equal(registro!.presupuesto, 20_000);
 });

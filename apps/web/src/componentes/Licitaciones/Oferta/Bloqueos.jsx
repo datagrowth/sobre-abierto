@@ -143,7 +143,13 @@ export default function Bloqueos({ filas, resaltada = null, ...fila }) {
           <h4 style={{ margin: '0 0 6px', fontSize: 12, color: TINTA_2, fontWeight: 600 }}>{g.etiqueta}</h4>
           <ul style={{ margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {g.filas.map((b) => (
-              <FilaBloqueo key={b.clave} b={b} resaltada={resaltada === b.clave} {...fila} />
+              <FilaBloqueo
+                key={b.clave}
+                b={b}
+                resaltada={resaltada === b.clave}
+                precioAparte={filas.some((x) => x.clave === `precio:${b.lote ?? '-'}`)}
+                {...fila}
+              />
             ))}
           </ul>
         </div>

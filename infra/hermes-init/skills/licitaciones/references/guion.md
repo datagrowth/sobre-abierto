@@ -73,7 +73,10 @@ documento y página**: nada resumido ni reescrito.
      `exento` si el pliego dice que la prestación está exenta, o `null`), `precios_unitarios`
      —una línea por cada precio que se oferta por unidad (€/alumno, €/edición, €/informe), con
      `concepto`, `unidad`, `maximo` y `cantidad` prevista si el pliego la da; vacío si se oferta
-     un importe total—, `umbral_anormalidad` literal (o `null` si remite al art. 85 RGLCAP),
+     un importe total. Un tanto alzado que también se oferta es una línea más, con unidad
+     «contrato» y `cantidad` 1—, `partes_fijas` con lo que el pliego paga a precio cerrado y **no**
+     se oferta (`concepto`, `importe`, `documento` y `pagina`), `importe_global` = true si se oferta
+     un único importe o una única baja para todo aunque el pliego lo desglose, `umbral_anormalidad` literal (o `null` si remite al art. 85 RGLCAP),
      `umbral_baja` (0,15) si el pliego la fija sobre el presupuesto o el máximo, `redondeo`
      literal si fija decimales, `modelo` y `archivo`. Si la fórmula puntúa un precio por
      unidad, `precios_unitarios` no puede ir vacío. `oferta_economica` (en singular) no se usa:
@@ -87,7 +90,9 @@ documento y página**: nada resumido ni reescrito.
    que se valora en la memoria, los `puntos_se_valorara` que sumen los del apartado y, si los pasajes del pliego hablan
    de un límite de páginas, que `limite_paginas` lo traiga; con lotes, que cada lote tenga su
    oferta económica, que los `lotes` citados sean del guion y que los tramos vayan de menos a
-   más; y que una fórmula que puntúa un precio por unidad traiga `precios_unitarios`. Si responde con un error, corrige
+   más; que una fórmula que puntúa un precio por unidad traiga `precios_unitarios`; y que las líneas
+   (máximo por cantidad) más las `partes_fijas` sumen el `presupuesto_base` del lote. Si las cifras del
+   pliego de verdad no cuadran, déjalas como están: no las inventes. Si responde con un error, corrige
    exactamente lo que dice y reenvía el guion entero; tras dos rechazos se acepta con avisos.
    Cada envío es una versión nueva.
 

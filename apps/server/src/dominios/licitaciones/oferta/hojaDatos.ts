@@ -9,9 +9,10 @@ import { datoDecidido, datosQuePide, ordenVigente, textosDeDocumentos, type Dato
 import { decisionesDe, paresDeAutomaticos, type DecisionesData } from './decisiones.js';
 import type { FilaDocumento } from './documentos.js';
 import { guionVigente, type AutomaticoGuion, type GuionBaseData, type OfertaEconomicaLoteData } from './guion.js';
-import { automaticoDe, claveCriterio, ofertaDeLote, ofertaParaLotes, tramosDe } from './guionLotes.js';
+import { automaticoDe, claveCriterio, lineasOfertadas, ofertaDeLote, ofertaParaLotes, tramosDe } from './guionLotes.js';
 import { lotesConDescuadre } from './desglosePrecio.js';
-import { importeDeLote, type OfertaLoteData } from './preciosOferta.js';
+import { centimos, conAjustes, importeFijo } from './partesPrecio.js';
+import { importeDeLote, importeMaximo, preciosDerivados, type OfertaLoteData } from './preciosOferta.js';
 
 // Empresa y su representante, licitación, lotes, importe con su impuesto y la baja, y los criterios automáticos a
 // los que se acoge la empresa con su casilla. Sale del perfil de la empresa, la licitación, el guion y las
@@ -102,23 +103,16 @@ function lotesDeOferta(f: Fuentes): LoteOferta[] {
 
 // Una sola línea sin cantidad: el importe de las decisiones es el precio unitario (€/hora).
 const unidadUnica = (oe: OfertaEconomicaLoteData | null): string | null => {
-  const l = oe?.precios_unitarios ?? [];
+  const l = lineasOfertadas(oe);
   return l.length === 1 && l[0]!.cantidad === null ? l[0]!.unidad : null;
 };
 
-// Contra qué se calcula la baja: el precio unitario máximo si se oferta por unidad; el importe
-// máximo (Σ máximo × cantidad) con varias líneas; si no, el presupuesto del lote o el de la licitación.
+// Contra qué se calcula la baja: el precio unitario máximo si se oferta por unidad; el importe máximo
+// (Σ máximo × cantidad más las partes fijas) con varias líneas; si no, el presupuesto del lote o el de la licitación.
 function referenciaDe(f: Fuentes, x: LoteOferta): { importe: number | null; texto: string } {
-  const lineas = x.oe?.precios_unitarios ?? [];
+  const lineas = lineasOfertadas(x.oe);
   if (unidadUnica(x.oe)) return { importe: lineas[0]!.maximo, texto: 'precio máximo' };
-  if (lineas.length)
-    return {
-      importe: lineas.reduce<number | null>(
-        (t, l) => (t === null || l.maximo === null || l.cantidad === null ? null : t + l.maximo * l.cantidad),
-        0,
-      ),
-      texto: 'importe máximo',
-    };
+  if (lineas.length) return { importe: importeMaximo(x.oe), texto: 'importe máximo' };
   const propia = x.lote !== null && x.oe?.lotes.length === 1 && x.oe.lotes[0] === x.lote ? x.oe.presupuesto_base : null;
   const delLote = x.lote !== null ? f.lotes.find((l) => l.id === x.lote)?.presupuesto_sin_iva : null;
   return { importe: propia || delLote || (x.oe?.presupuesto_base ?? f.l.presupuesto_sin_iva), texto: 'presupuesto' };
@@ -129,19 +123,30 @@ function importeDe(f: Fuentes, x: LoteOferta): number | null {
   return unidadUnica(x.oe) ? (x.o.unitarios[0]?.precio ?? null) : importeDeLote(x.o, x.oe);
 }
 
-function preciosUnitarios(grupo: string, x: LoteOferta): CampoHoja[] {
+// Con un importe global, el precio de cada línea sale de la misma baja (preciosDerivados), no de lo tecleado.
+function preciosUnitarios(f: Fuentes, grupo: string, x: LoteOferta): CampoHoja[] {
   if (unidadUnica(x.oe)) return [];
+  const derivados = x.o && !f.sinTotal(x.lote) ? preciosDerivados(x.o, x.oe) : [];
+  const decididos = !x.o || x.o.pendiente ? [] : x.oe?.importe_global ? derivados : x.o.unitarios;
   return (x.oe?.precios_unitarios ?? []).map((l) => {
-    const p =
-      x.o && !x.o.pendiente
-        ? x.o.unitarios.find((u) => comparable(u.concepto) === comparable(l.concepto))?.precio
-        : undefined;
+    const p = decididos.find((u) => comparable(u.concepto) === comparable(l.concepto))?.precio;
     return campo(
       grupo,
       `Precio por ${l.unidad} · ${l.concepto}`,
       p === undefined ? null : `${textoEuros(p)} por ${l.unidad}`,
     );
   });
+}
+
+// Lo que el pliego ya da fijo, y lo que se oferta sin ello: hay modelos que piden una cifra, la otra o las dos.
+function partesFijas(grupo: string, x: LoteOferta, importe: number | null): CampoHoja[] {
+  const partes = x.oe?.partes_fijas ?? [];
+  if (!partes.length || unidadUnica(x.oe)) return [];
+  const ofertado = importe === null ? null : textoEuros(centimos(importe - importeFijo(x.oe)));
+  return [
+    ...partes.map((p) => campo(grupo, `Parte fija · ${p.concepto}`, textoEuros(p.importe))),
+    campo(grupo, 'Importe ofertado sin las partes fijas', ofertado),
+  ];
 }
 
 export type Impuesto = { impuesto: keyof typeof TIPO_GENERAL | null; tipo: number | null; decidido: boolean };
@@ -176,7 +181,8 @@ function camposDeLote(f: Fuentes, x: LoteOferta, grupo: string): CampoHoja[] {
       : null;
   const nombre = impuesto === 'exento' ? 'impuesto' : (impuesto ?? 'impuesto');
   return [
-    ...preciosUnitarios(grupo, x),
+    ...preciosUnitarios(f, grupo, x),
+    ...partesFijas(grupo, x, importe),
     campo(grupo, 'Importe sin impuestos', importe === null ? null : euros(importe)),
     campo(
       grupo,
@@ -317,12 +323,14 @@ export function hojaDeDatos(
     .prepare('SELECT expediente, titulo, organo_nombre, presupuesto_sin_iva FROM licitaciones WHERE id = ?')
     .get(id) as Licitacion | undefined;
   if (!l) return fail('not_found', `No hay ninguna licitación con id «${id}».`);
-  const guion = guionVigente(dbLic, id)?.datos ?? null;
+  const decisiones = decisionesDe(dbLic, id)?.datos ?? null;
+  const vigente = guionVigente(dbLic, id)?.datos ?? null;
+  const guion = vigente && conAjustes(vigente, decisiones?.ofertas ?? []);
   const f: Fuentes = {
     l,
     perfil: leerPerfilEmpresa(dbNucleo)?.perfil ?? null,
     guion,
-    decisiones: decisionesDe(dbLic, id)?.datos ?? null,
+    decisiones,
     lotes: lotesDeLicitacion(dbLic, id)?.lotes ?? [],
     pedidos: pedidosDe(dbLic, id, guion),
     sinTotal: lotesConDescuadre(dbLic, id, guion),

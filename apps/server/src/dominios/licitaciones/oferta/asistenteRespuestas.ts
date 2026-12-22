@@ -160,7 +160,13 @@ function cambiosDe(d: DecisionesData, a: AccionData): Cambio[] {
           seccion: 'precio',
           valor: [
             ...otras,
-            { lote: a.lote, pendiente: false, coste_estimado: previa?.coste_estimado ?? null, ...precio },
+            {
+              lote: a.lote,
+              pendiente: false,
+              coste_estimado: previa?.coste_estimado ?? null,
+              ...(previa?.ajuste ? { ajuste: previa.ajuste } : {}),
+              ...precio,
+            },
           ],
         },
       ];

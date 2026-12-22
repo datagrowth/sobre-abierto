@@ -69,7 +69,12 @@ la Revisión.
   «El desglose del precio no suma el presupuesto» dice cuánto, y el importe total sale como pendiente en la
   hoja de datos, en los valores a teclear y en el registro, y el paquete no se da por completo, hasta que lo mires en
   el pliego y lo aceptes con un motivo. El precio por unidad sí sale. Si el guion cambia las cifras, vuelve
-  a preguntarlo. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
+  a preguntarlo. Si lo que pasa es que falta una parte, dos botones lo resuelven con la diferencia ya calculada:
+  **La pone el pliego, no se oferta** (se suma al total y ninguna baja la toca) o **También la ofertamos, con la
+  misma baja** (se pasa a un importe único para todo). Rellenan el formulario; se guarda con «Guardar precio» y se puede
+  deshacer. Debajo del precio se ve en vivo el **total sin y con impuesto**, la baja y lo que es fijo; con un
+  importe único, también en cuánto queda cada línea del pliego con esa baja. Son las mismas cifras que salen en la hoja
+  de datos, en los valores a teclear y en el registro. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
   pudo comprobar** (abierto, con «Lo he comprobado» fila a fila).
 - **Detalle de la oferta** (Guion, Decisiones, Equipo, Memoria y Documentos), en la Oferta
   debajo del asistente, un apartado a la vista. Cerrarlo no pierde lo

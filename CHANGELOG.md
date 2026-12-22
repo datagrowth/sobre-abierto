@@ -39,6 +39,10 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - **Aviso cuando el desglose del precio no suma el presupuesto**: si a las líneas que leyó Hermes les falta una parte del
   contrato, la Revisión dice cuánto y el importe total no sale en los documentos, en los valores a teclear ni en el
   registro hasta que alguien lo mira y lo acepta. Antes salía un total incompleto sin avisar.
+- **El total completo de la oferta**: el guion distingue lo que se oferta, lo que el pliego paga a precio cerrado y si se
+  pide un importe único para todo. El total, sin y con impuesto, se ve al escribir el precio y es el mismo en la hoja de
+  datos, los valores a teclear y el registro. Si a Hermes le faltó una parte, primero se le pide que vuelva a mirar el
+  pliego y, si sigue sin cuadrar, dos botones la resuelven con la diferencia ya calculada.
 
 ### Corregido
 

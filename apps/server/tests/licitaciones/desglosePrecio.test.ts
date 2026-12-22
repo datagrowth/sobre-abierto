@@ -6,11 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { abrirLicitaciones, type Db } from '../../src/dominios/licitaciones/store.js';
-import {
-  descuadreDe,
-  lotesConDescuadre,
-  reglaDesglose,
-} from '../../src/dominios/licitaciones/oferta/desglosePrecio.js';
+import { lotesConDescuadre, reglaDesglose } from '../../src/dominios/licitaciones/oferta/desglosePrecio.js';
+import { descuadreDe } from '../../src/dominios/licitaciones/oferta/partesPrecio.js';
 import { reglaMargenPrecio } from '../../src/dominios/licitaciones/oferta/contextoPrecio.js';
 import { valoresATeclear } from '../../src/dominios/licitaciones/oferta/paqueteTextos.js';
 import type { EntradasComprobaciones } from '../../src/dominios/licitaciones/oferta/comprobacionesEntradas.js';

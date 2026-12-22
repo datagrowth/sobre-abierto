@@ -1,9 +1,11 @@
 // Revisión del guion de la oferta que envía Hermes (puro: sin base de datos).
 import path from 'node:path';
 import type { Rubrica } from '../ficha.js';
+import { textoEuros } from '../../../nucleo/empresa.js';
 import { textoComparable } from '../temas.js';
 import type { GuionBaseData } from './guion.js';
 import { ofertasEconomicas, tramosDe } from './guionLotes.js';
+import { descuadreDe } from './partesPrecio.js';
 
 // Distingue lo que nunca se acepta (errorDuroGuion) de lo que se rechaza hasta el tercer envío
 // (problemasDeGuion): los apartados de la memoria deben casar con los criterios de juicio de valor de la ficha
@@ -426,13 +428,27 @@ const POR_UNIDAD =
 // La fórmula puede puntuar un precio por informe mientras el guion trae solo el presupuesto total.
 function problemasDePrecioUnitario(g: GuionBaseData): string[] {
   return ofertasEconomicas(g).flatMap((o) => {
-    if (o.precios_unitarios.length || o.presupuesto_base === null) return [];
+    if (o.precios_unitarios.length || o.importe_global || o.presupuesto_base === null) return [];
     const m = POR_UNIDAD.exec(`${o.formula} ${o.modelo ?? ''}`);
     return m
       ? [
           `La fórmula puntúa un precio ${m[0].toLowerCase().startsWith('por') ? m[0].toLowerCase() : 'unitario'}${o.lotes.length ? ` (${conLotesTexto(o.lotes)})` : ''}: añade precios_unitarios (concepto, unidad, máximo y cantidad).`,
         ]
       : [];
+  });
+}
+
+// Un pliego con un tanto alzado y una bolsa de horas del que solo se leyó la bolsa daba un total falso: se pide
+// que lo vuelva a leer antes de que tenga que resolverlo una persona en la Revisión.
+function problemasDeDesglose(g: GuionBaseData): string[] {
+  return ofertasEconomicas(g).flatMap((o) => {
+    const d = descuadreDe(o);
+    if (!d) return [];
+    const donde = o.lotes.length ? ` (${conLotesTexto(o.lotes)})` : '';
+    const dif = `${d.diferencia > 0 ? 'faltan' : 'sobran'} ${textoEuros(Math.abs(d.diferencia))}`;
+    return [
+      `Los precios de la oferta económica${donde} suman ${textoEuros(d.suma)} y presupuesto_base es ${textoEuros(d.presupuesto)}: ${dif}. Búscalo en el pliego: un tanto alzado que también se oferta es una línea más de precios_unitarios con cantidad 1; lo que el pliego paga a precio cerrado y no se oferta va en partes_fijas. Si las cifras del pliego no cuadran, déjalas como están: no las inventes.`,
+    ];
   });
 }
 
@@ -455,6 +471,7 @@ export function problemasDeGuion(
     ...problemasDeLotes(g),
     ...problemasDeTramos(g),
     ...problemasDePrecioUnitario(g),
+    ...problemasDeDesglose(g),
     problemaDeLimite(g, ctx.limite),
   ].filter((p): p is string => p !== null);
 }

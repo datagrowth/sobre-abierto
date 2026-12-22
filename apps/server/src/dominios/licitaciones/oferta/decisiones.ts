@@ -36,6 +36,11 @@ const Origen = z.strictObject({
 });
 
 const PrecioConcepto = z.strictObject({ concepto: Texto(2, 200), precio: z.number().finite().nonnegative() });
+const AjustePrecio = z.strictObject({
+  tipo: z.enum(['fija', 'ofertada']).describe('fija: la paga el pliego y no se oferta; ofertada: entra en la oferta'),
+  concepto: Texto(2, 200),
+  importe: z.number().finite().positive().describe('Sin impuestos: lo que falta para llegar al presupuesto'),
+});
 const OfertaLote = z
   .strictObject({
     lote: Texto(1, 20).nullable().describe('null = contrato entero'),
@@ -59,6 +64,9 @@ const OfertaLote = z
       .max(20)
       .default([])
       .describe('Un precio por cada línea de precios_unitarios del guion'),
+    ajuste: AjustePrecio.nullable()
+      .optional()
+      .describe('La parte del presupuesto que no leyó el guion, resuelta por una persona'),
   })
   .refine((o) => (o.importe === null && !o.unitarios.length) || !o.pendiente, {
     message: 'Con precio, el lote ya no está pendiente: pon «pendiente» a false.',
@@ -409,6 +417,7 @@ const NOMBRE_CAMPO: Record<string, string> = {
   pendiente: 'pendiente',
   importe: 'importe',
   unitarios: 'precios unitarios',
+  ajuste: 'parte que faltaba en el desglose',
   concepto: 'concepto',
   precio: 'precio',
   version: 'versión',
