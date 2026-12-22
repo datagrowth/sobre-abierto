@@ -59,6 +59,7 @@ const Schema = z
     LICITACIONES_FUENTE_BOE: ModoDeFuente,
     LICITACIONES_FUENTE_MADRID: ModoDeFuente,
     LICITACIONES_FUENTE_CATALUNA: ModoDeFuente,
+    LICITACIONES_FUENTE_EUSKADI: ModoDeFuente,
     LICITACIONES_HISTORICO_DESDE: entero(2018, 2012, 2100),
     LICITACIONES_PRECIOS_MINIMO: entero(20, 5, 1000),
     // Horas que se dejan antes del plazo para revisar, firmar y subir la oferta: no se pide a
@@ -143,7 +144,7 @@ export type PlataformaConfig = {
     fichaAuto: boolean;
     // historicoTodo: guardar del histórico también lo que no es del sector (ocupa mucho más disco).
     historicoTodo: boolean;
-    fuentes: { boe: ModoFuente; madrid: ModoFuente; cataluna: ModoFuente };
+    fuentes: { boe: ModoFuente; madrid: ModoFuente; cataluna: ModoFuente; euskadi: ModoFuente };
     historicoDesde: number;
     preciosMinimo: number;
     margenFirmaHoras: number;
@@ -254,6 +255,7 @@ function aConfig(v: z.infer<typeof Schema>): PlataformaConfig {
         boe: MODOS[v.LICITACIONES_FUENTE_BOE],
         madrid: MODOS[v.LICITACIONES_FUENTE_MADRID],
         cataluna: MODOS[v.LICITACIONES_FUENTE_CATALUNA],
+        euskadi: MODOS[v.LICITACIONES_FUENTE_EUSKADI],
       },
       historicoDesde: v.LICITACIONES_HISTORICO_DESDE,
       preciosMinimo: v.LICITACIONES_PRECIOS_MINIMO,

@@ -8,8 +8,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ### Añadido
 
-- **Clave de origen de cada licitación**, sacada del enlace a su ficha en la PLACSP, la Comunidad de Madrid o
-  Cataluña. Es la base para reconocer el mismo expediente cuando llegue por más de una fuente. No activa fuentes
+- **Clave de origen de cada licitación**, sacada del enlace a su ficha en la PLACSP, la Comunidad de Madrid,
+  Cataluña o Euskadi. Es la base para reconocer el mismo expediente cuando llegue por más de una fuente. No activa fuentes
   nuevas. La primera vez que arranca, rellena la clave de lo ya guardado.
 - **El BOE como fuente del radar**, apagada de serie (`LICITACIONES_FUENTE_BOE`). Trae las licitaciones que anuncian el
   Estado y sus entidades aunque la PLACSP deje de publicar, y se completan solas cuando llegan sus datos. Con
@@ -25,6 +25,11 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   abiertos de contratación: las licitaciones que la PLACSP no llega a recoger, los plazos ampliados y el presupuesto y los
   CPV de cada lote. De las oportunidades en plazo lee además, de noche, los pliegos, y los criterios y la solvencia, que
   la PLACSP no da de las catalanas.
+- **Euskadi como fuente directa del radar**, apagada de serie (`LICITACIONES_FUENTE_EUSKADI`). Lee cada 3 horas lo que está
+  abierto en la contratación pública de Euskadi, también lo que la PLACSP no recoge, y la ficha de cada licitación nueva o
+  cambiada: los CPV, los lotes, la hora del plazo, los pliegos con sus anexos y aclaraciones, y los criterios. Al
+  juntarla con la copia de la PLACSP, los lotes a los que esta da códigos propios se reconocen por su nombre, y un mismo
+  pliego con dos direcciones sale una vez.
 - **Una sola licitación aunque llegue por varias fuentes**: si comparten la clave de origen, los datos se juntan en la
   que ya existía, con su id, su carpeta y su ficha. Manda la plataforma que publica el expediente y las demás completan
   lo que no trae; las adjudicaciones no se cuentan dos veces. Si una fuente da el título en castellano y otra en otra

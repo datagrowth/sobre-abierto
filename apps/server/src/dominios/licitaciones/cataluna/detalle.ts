@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { idiomaDelTexto } from '../../../nucleo/idioma.js';
 import { fail, ok, type Result } from '../../../nucleo/result.js';
 import { esquemaLicitacion, type LicitacionData } from '../placsp/mapper.js';
+import { porLote } from '../porLote.js';
 
 // Solo se declara lo que se usa: zod quita lo demás, y con ello los nombres, correos y teléfonos de contacto. Tampoco
 // se lee el NIF del órgano: con él, sus licitaciones anteriores, que no lo traen, pasarían por ser de otro.
@@ -159,14 +160,8 @@ function requisitos(l: Lote): Omit<LicitacionData['requisitos'][number], 'lote'>
   ];
 }
 
-/** Lo que cada lote pide. Si es lo mismo en todos, vale para el contrato y va una sola vez. */
-function porLote<T extends object>(lotes: Lote[], de: (l: Lote) => T[]): (T & { lote: string | null })[] {
-  const suyos = lotes.map((l) => ({ lote: texto(String(l.numeroLot ?? '')), xs: de(l) }));
-  const comun = new Set(suyos.map((s) => JSON.stringify(s.xs))).size <= 1;
-  return (comun ? suyos.slice(0, 1).map((s) => ({ ...s, lote: null })) : suyos).flatMap(({ lote, xs }) =>
-    xs.map((x) => ({ ...x, lote })),
-  );
-}
+const deCadaLote = <T extends object>(lotes: Lote[], de: (l: Lote) => T[]) =>
+  porLote(lotes.map((l) => ({ lote: texto(String(l.numeroLot ?? '')), xs: de(l) })));
 
 // Algunos órganos escriben el 5 % en la casilla de los euros: por debajo de esto no es un importe.
 const IMPORTE_MINIMO = 100;
@@ -211,8 +206,8 @@ export function leerDetalle(json: string): Result<Detalle> {
   return ok({
     titulo: enCastellano ? titulo : null,
     documentos: documentos(dadesPublicacio),
-    criterios: porLote(lotes, criterios),
-    requisitos: porLote(lotes, requisitos),
+    criterios: deCadaLote(lotes, criterios),
+    requisitos: deCadaLote(lotes, requisitos),
     garantias: garantias(lotes),
   });
 }

@@ -16,6 +16,7 @@ const HOSTS_PLACSP = new Set(['contrataciondelestado.es', 'contrataciondelsector
 // 16 bytes en base64: distingue mayúsculas, así que no se normalizan.
 const ID_EVL = /^[A-Za-z0-9+/]{22}==$/;
 const FICHA_MADRID = /^\/contrato-publico\/([^/]+)\/?$/;
+const FICHA_EUSKADI = /^\/webkpe00-kpeperfi\/[a-z]{2}\/contenidos\/anuncio_contratacion\/(exp[a-z_]+\d+)\//;
 const FICHA_CATALUNA = /^\/[a-z]{2}\/detall-publicacio\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\/|$)/i;
 
 function clavePlacsp(u: URL): string | null {
@@ -26,7 +27,7 @@ function clavePlacsp(u: URL): string | null {
   return ID_EVL.test(id) ? `placsp:${id}` : null;
 }
 
-/** «placsp:…», «madrid:…» o «cataluna:…» a partir del enlace a la ficha; null si no identifica un expediente. */
+/** «placsp:…», «madrid:…», «cataluna:…» o «euskadi:…» a partir del enlace a la ficha; null si no identifica un expediente. */
 export function claveOrigen(url: unknown): string | null {
   if (typeof url !== 'string' || !URL.canParse(url)) return null;
   const u = new URL(url);
@@ -40,6 +41,10 @@ export function claveOrigen(url: unknown): string | null {
     // El número que sigue al UUID es el de la publicación: cambia con cada fase.
     const uuid = FICHA_CATALUNA.exec(u.pathname)?.[1];
     return uuid ? `cataluna:${uuid.toLowerCase()}` : null;
+  }
+  if (u.hostname === 'www.contratacion.euskadi.eus') {
+    const expediente = FICHA_EUSKADI.exec(u.pathname)?.[1];
+    return expediente ? `euskadi:${expediente}` : null;
   }
   return null;
 }

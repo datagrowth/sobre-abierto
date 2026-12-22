@@ -1,13 +1,13 @@
 // Todas las fuentes del radar: los dos feeds de la PLACSP y las que publican por su cuenta.
 import { FUENTES, type Fuente, type FuenteId } from './placsp/fuentes.js';
 
-export const FUENTES_RADAR = ['perfiles', 'agregadas', 'madrid', 'cataluna', 'boe'] as const;
+export const FUENTES_RADAR = ['perfiles', 'agregadas', 'madrid', 'cataluna', 'euskadi', 'boe'] as const;
 export type FuenteRadar = (typeof FUENTES_RADAR)[number];
 
 /** Las que se consultan: los dos feeds de la PLACSP, siempre, y las demás si se activan en la configuración. */
 export type FuenteActiva = FuenteId | FuenteOriginal | 'boe';
 /** Las plataformas que publican ellas mismas lo que la PLACSP agrega. */
-export const ORIGINALES = ['madrid', 'cataluna'] as const;
+export const ORIGINALES = ['madrid', 'cataluna', 'euskadi'] as const;
 export type FuenteOriginal = (typeof ORIGINALES)[number];
 type Ritmo = Pick<Fuente, 'corto' | 'sinNovedadesHoras'> & {
   /** Cada cuánto se consulta, si no es el intervalo general. */
@@ -23,16 +23,23 @@ export const RITMOS: Record<FuenteActiva, Ritmo> = {
     sinNovedadesHoras: 80,
     minutos: 180,
   },
+  // Da el día de cada publicación, no la hora, y la enseña uno o dos días después: con un fin de semana son cuatro.
+  euskadi: { corto: 'Contratación pública en Euskadi', sinNovedadesHoras: 120, minutos: 180 },
   // Un boletín al día, a primera hora, y ninguno los domingos: con un lunes festivo pasan más de tres días.
   boe: { corto: 'Boletín Oficial del Estado (BOE)', sinNovedadesHoras: 96, minutos: 180 },
 };
 
 /** Las que no siempre traen los pliegos: que falten no quiere decir que la plataforma no los publique. */
-export const SIN_PLIEGOS: readonly FuenteRadar[] = ['cataluna', 'boe'];
+export const SIN_PLIEGOS: readonly FuenteRadar[] = ['cataluna', 'euskadi', 'boe'];
 export const sinPliegos = (fuente: FuenteRadar): boolean => SIN_PLIEGOS.includes(fuente);
 
 // Qué fuente publica el expediente de cada clase de clave (claves.ts): sus datos son el original.
-const ORIGEN: Record<string, FuenteRadar> = { placsp: 'perfiles', madrid: 'madrid', cataluna: 'cataluna' };
+const ORIGEN: Record<string, FuenteRadar> = {
+  placsp: 'perfiles',
+  madrid: 'madrid',
+  cataluna: 'cataluna',
+  euskadi: 'euskadi',
+};
 
 /**
  * Cuánto manda una fuente sobre una licitación (0 es lo que más): el original, la copia que agrega la PLACSP y, por

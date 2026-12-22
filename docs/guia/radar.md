@@ -62,6 +62,27 @@ pliegos y los criterios. Los datos son de la Generalitat de Catalunya
 ([contratación pública en Cataluña](https://analisi.transparenciacatalunya.cat/d/ybgg-dgi6)). La ficha de cada licitación
 cita la plataforma y la fecha de sus datos.
 
+**Contratación pública en Euskadi.** La publica el Gobierno Vasco para todas las administraciones vascas. Sirve para no
+perder lo que la PLACSP no recoge y para ver los plazos ampliados y los anexos, que ella no da.
+
+- Cada 3 horas se pide todo lo que está abierto. La lista oficial enseña cada publicación uno o dos días después, así que
+  no siempre llega antes que por la PLACSP.
+- De cada licitación nueva, o que ha cambiado, se lee su ficha pública: los CPV, los lotes, la hora del plazo, los pliegos
+  con sus anexos y aclaraciones, los criterios con sus pesos y la garantía. La primera vez son varios cientos, una por
+  segundo: tarda unos minutos y, si se corta, sigue en la vuelta siguiente. No se guardan los contactos ni el NIF del
+  órgano.
+- Si una ficha no se puede leer, la licitación entra igualmente con lo que da la lista: título, órgano, presupuesto y día
+  de fin de plazo. Se vuelve a intentar hasta cinco veces, y otra vez si cambia.
+- De una licitación que ya estaba en la plataforma se sigue leyendo cómo acaba: la adjudicación, si queda desierta o si se
+  desiste. No se traen los contratos menores ya adjudicados ni las adjudicaciones de lo que no se seguía: esas llegan por
+  la PLACSP.
+- Si la fuente lleva 12 horas sin poder leerse, o cinco días sin una publicación nueva, manda la copia de la PLACSP en lo
+  que haya cambiado después.
+
+Su tarjeta en **Ajustes › Fuentes y filtros** es como la de Madrid, y dice además cuántas fichas quedan por leer. Los datos
+son del Gobierno Vasco ([Open Data Euskadi](https://opendata.euskadi.eus/api-procurements)). La ficha de cada licitación
+cita la plataforma y la fecha de sus datos.
+
 **Boletín Oficial del Estado (BOE).** Anuncia licitaciones del Estado y de sus entidades. No están las de
 comunidades y ayuntamientos ni los procedimientos que la ley permite publicar solo en el perfil del contratante, como el
 abierto simplificado: complementa a la PLACSP, no la sustituye.

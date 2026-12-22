@@ -52,12 +52,16 @@ test('should_give_the_same_key_to_every_spelling_of_a_placsp_file_link', () => {
   assert.notEqual(claveOrigen(`${FICHA}ab%2B%2FcdEFghIJklMNopQRst%3D%3D`), clave, 'las mayúsculas distinguen');
 });
 
-test('should_take_the_key_of_madrid_and_catalonia_from_their_file_link', () => {
+test('should_take_the_key_of_each_regional_platform_from_its_file_link', () => {
   const madrid = 'https://contratos-publicos.comunidad.madrid/contrato-publico/servicio-ejemplo-0';
   assert.equal(claveOrigen(madrid), 'madrid:servicio-ejemplo-0');
   assert.equal(claveOrigen(`${madrid}/`), 'madrid:servicio-ejemplo-0');
   const cataluna = `https://contractaciopublica.cat/ca/detall-publicacio/${UUID}/300000001`;
   assert.equal(claveOrigen(cataluna), `cataluna:${UUID}`);
+  const euskadi = (lengua: string, pagina: string) =>
+    `https://www.contratacion.euskadi.eus/webkpe00-kpeperfi/${lengua}/contenidos/anuncio_contratacion/expek_guk24920/${pagina}`;
+  assert.equal(claveOrigen(euskadi('es', 'es_doc/index.html')), 'euskadi:expek_guk24920');
+  assert.equal(claveOrigen(euskadi('eu', 'eu_doc/index.html')), 'euskadi:expek_guk24920');
   assert.equal(
     claveOrigen(`https://contractaciopublica.cat/es/detall-publicacio/${UUID.toUpperCase()}/300000099`),
     `cataluna:${UUID}`,
@@ -149,7 +153,7 @@ function pedir(id: string): number {
 }
 
 test('should_accept_the_ids_of_every_planned_source_in_routes_and_folders', () => {
-  for (const id of ['p-1', 'a-1', 'm-1', 'c-1k2j3h4g5f6d7s8a9q0w1e2r3', 'b-2026-41918']) {
+  for (const id of ['p-1', 'a-1', 'm-1', 'c-1k2j3h4g5f6d7s8a9q0w1e2r3', 'k-ek_guk24920', 'b-2026-41918']) {
     assert.equal(pedir(id), 200, id);
     assert.ok(ID_EN_CARPETA.test(`EXP-1 (${id})`), id);
   }

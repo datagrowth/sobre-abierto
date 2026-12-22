@@ -14,6 +14,8 @@ type Peticion = {
   permitida: (url: string) => boolean;
   /** Solo si ha cambiado desde esta fecha (la `Last-Modified` de la última vez). */
   desde?: string | null;
+  /** Si no es UTF-8. */
+  codificacion?: 'windows-1252';
 };
 
 const MAX_BYTES = 32 * 1024 * 1024;
@@ -22,7 +24,7 @@ const TIMEOUT_MS = 60_000;
 /** El documento y su fecha, o `texto: null` si no ha cambiado (304). */
 export async function descargarDeFuente(
   url: string,
-  { fuente, accept, permitida, desde }: Peticion,
+  { fuente, accept, permitida, desde, codificacion }: Peticion,
 ): Promise<RespuestaFuente<{ texto: string | null; modificado: string | null }>> {
   const headers: Record<string, string> = { 'User-Agent': USER_AGENT, Accept: accept };
   if (desde) headers['If-Modified-Since'] = desde;
@@ -38,7 +40,7 @@ export async function descargarDeFuente(
     return { data: null, error: reintentarDespuesMs === undefined ? error : { ...error, reintentarDespuesMs } };
   }
   const cuerpo = await leerConTope(r.data, MAX_BYTES);
-  return cuerpo.error ? cuerpo : ok({ texto: cuerpo.data.toString('utf8'), modificado });
+  return cuerpo.error ? cuerpo : ok({ texto: new TextDecoder(codificacion).decode(cuerpo.data), modificado });
 }
 
 /** Solo el texto, de una fuente a la que siempre se le pide entero. */
