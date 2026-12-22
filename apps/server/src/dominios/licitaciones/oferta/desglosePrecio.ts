@@ -4,35 +4,12 @@ import type { EntradasComprobaciones, EstadoGuardado } from './comprobacionesEnt
 import { MINUTOS_POR_ACCION, claveBloqueo, huellaDe, type Bloqueo } from './comprobacionesTipos.js';
 import type { GuionBaseData, OfertaEconomicaLoteData } from './guion.js';
 import { ofertaDeLote } from './guionLotes.js';
+import { conAjustes, descuadreDe, type Descuadre } from './partesPrecio.js';
 import type { ProblemaPrecio } from './preciosOferta.js';
 
 // Un pliego que pide un tanto alzado más una bolsa de horas y un guion que solo leyó la bolsa dan un total
 // plausible y falso. Mientras la diferencia no se resuelva o se acepte, ese total no sale en ningún documento.
 const REGLA = 'guion_desglose';
-// Los presupuestos se publican redondeados y los máximos por unidad también: hasta aquí es redondeo.
-const TOLERANCIA = 0.01;
-
-export type Descuadre = { suma: number; presupuesto: number; diferencia: number };
-
-const centimos = (n: number): number => Math.round(n * 100) / 100;
-
-/**
- * Lo que falta (o sobra, en negativo) para que Σ máximo × cantidad llegue al presupuesto. null si cuadra o
- * si no se puede comparar: sin líneas, sin algún máximo o cantidad, sin presupuesto, o una oferta de varios lotes
- * (su presupuesto no dice de cuál es).
- */
-export function descuadreDe(oferta: OfertaEconomicaLoteData | null): Descuadre | null {
-  const presupuesto = oferta?.presupuesto_base;
-  if (!oferta || !presupuesto || !oferta.precios_unitarios.length || oferta.lotes.length > 1) return null;
-  let suma = 0;
-  for (const l of oferta.precios_unitarios) {
-    if (l.maximo === null || l.cantidad === null) return null;
-    suma += l.maximo * l.cantidad;
-  }
-  const diferencia = centimos(presupuesto - suma);
-  if (Math.abs(diferencia) <= presupuesto * TOLERANCIA) return null;
-  return { suma: centimos(suma), presupuesto, diferencia };
-}
 
 // Sin la versión del guion: si el nuevo trae la misma diferencia, lo que se aceptó sigue valiendo.
 const huella = (lote: string | null, d: Descuadre): string => huellaDe(REGLA, lote, d.suma, d.presupuesto);
@@ -79,7 +56,7 @@ function lotesDe(e: Pick<EntradasComprobaciones, 'ambito' | 'decisiones'>): (str
 /** Regla de las comprobaciones: una fila riesgo por lote cuyo desglose no suma el presupuesto. */
 export function reglaDesglose(e: Pick<EntradasComprobaciones, 'guion' | 'decisiones' | 'ambito'>): Bloqueo[] {
   if (!e.guion) return [];
-  const g = e.guion.datos;
+  const g = conAjustes(e.guion.datos, e.decisiones?.datos.ofertas ?? []);
   return lotesDe(e).flatMap((lote) => {
     const o = ofertaDeLote(g, lote);
     const d = descuadreDe(o);
@@ -87,7 +64,7 @@ export function reglaDesglose(e: Pick<EntradasComprobaciones, 'guion' | 'decisio
   });
 }
 
-/** ¿El total de este lote está pendiente? Con las filas guardadas de las comprobaciones, ya leídas. */
+/** ¿El total de este lote está pendiente? Con el guion ya ajustado (conAjustes) y las filas guardadas, ya leídas. */
 export function totalPendiente(
   g: GuionBaseData,
   lote: string | null,
@@ -97,7 +74,7 @@ export function totalPendiente(
   return d !== null && abierto(lote, d, guardados.get(claveBloqueo(REGLA, lote)));
 }
 
-/** Lo mismo leyendo de la base lo que se aceptó: para la hoja de datos, los valores a teclear y el registro. */
+/** Lo mismo leyendo de la base lo que se aceptó: para la hoja de datos, los valores a teclear y el registro. g, ya ajustado. */
 export function lotesConDescuadre(db: Db, id: string, g: GuionBaseData | null): (lote: string | null) => boolean {
   return (lote) => {
     const d = g ? descuadreDe(ofertaDeLote(g, lote)) : null;

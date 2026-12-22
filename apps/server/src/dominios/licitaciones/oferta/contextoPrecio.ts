@@ -18,6 +18,7 @@ import { MINUTOS_POR_ACCION, huellaDe, type Bloqueo } from './comprobacionesTipo
 import { totalPendiente } from './desglosePrecio.js';
 import { guionVigente } from './guion.js';
 import { ofertaDeLote } from './guionLotes.js';
+import { conAjustes } from './partesPrecio.js';
 import { importeDeLote } from './preciosOferta.js';
 
 type UltimaDelOrgano = { anio: number; ganador: string; baja: number | null; ofertas: number | null };
@@ -190,7 +191,7 @@ export function reglaMargenPrecio(
   e: Pick<EntradasComprobaciones, 'guion' | 'decisiones'> & Partial<Pick<EntradasComprobaciones, 'guardados'>>,
 ): Bloqueo[] {
   if (!e.guion || !e.decisiones) return [];
-  const g = e.guion.datos;
+  const g = conAjustes(e.guion.datos, e.decisiones.datos.ofertas);
   // El mismo importe que la hoja y el paquete (importeDeLote): el margen no puede salir de otra cuenta.
   return e.decisiones.datos.ofertas
     .filter(

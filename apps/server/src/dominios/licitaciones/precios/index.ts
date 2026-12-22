@@ -13,7 +13,7 @@ import { claveOrgano } from '../antecedentes/organo.js';
 import { palabrasObjeto } from '../antecedentes/texto.js';
 import { otroObjetoDelOrgano } from '../antecedentes/ediciones.js';
 import { guionVigente, type OfertaEconomicaLoteData } from '../oferta/guion.js';
-import { ofertaDeLote } from '../oferta/guionLotes.js';
+import { lineasOfertadas, ofertaDeLote } from '../oferta/guionLotes.js';
 
 // La estadística sale de lo adjudicado en el histórico. Todo es código sobre datos de la PLACSP; nada de IA.
 const NOTA_PRECIOS =
@@ -156,7 +156,8 @@ const citaDe = (oe: OfertaEconomicaLoteData) =>
 // una base común. La base es el precio máximo por unidad, que es contra lo que mide la baja el
 // pliego; sin él, el presupuesto entre las unidades previstas.
 function unidadDe(oe: OfertaEconomicaLoteData, presupuesto: number | null): UnidadEscenarios | null {
-  const l = oe.precios_unitarios.length === 1 ? oe.precios_unitarios[0]! : null;
+  const lineas = lineasOfertadas(oe);
+  const l = lineas.length === 1 ? lineas[0]! : null;
   const base = l ? (l.maximo ?? (presupuesto && l.cantidad ? presupuesto / l.cantidad : null)) : null;
   return l && base ? { nombre: l.unidad, base } : null;
 }

@@ -1,6 +1,8 @@
 // Precios de la oferta por lote y por unidad (puro, sin base de datos).
 import type { GuionBaseData, OfertaEconomicaLoteData, PrecioUnitarioData } from './guion.js';
-import { ofertaDeLote, umbralIlegible } from './guionLotes.js';
+import { lineasOfertadas, ofertaDeLote, umbralIlegible } from './guionLotes.js';
+import { centimos, conAjustes, importeFijo, maximoOfertado, type AjustePrecioData } from './partesPrecio.js';
+import { textoEuros } from '../../../nucleo/empresa.js';
 import { textoComparable } from '../temas.js';
 
 // Cada lote decidido lleva su precio (o «pendiente»): un importe total o un precio por cada línea de
@@ -13,6 +15,7 @@ export type OfertaLoteData = {
   pendiente: boolean;
   importe: number | null;
   unitarios: PrecioConceptoData[];
+  ajuste?: AjustePrecioData | null;
 };
 
 type TipoProblemaPrecio = 'precio_falta' | 'precio_maximo' | 'precio_anormal';
@@ -31,16 +34,15 @@ export type ContextoPrecios = {
   estimado?: (lote: string | null) => { umbral: number; ofertas: number } | null;
 };
 
-const EUROS = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const PORCENTAJE = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 });
-const euros = (n: number, unidad: string | null = null) => `${EUROS.format(n)} €${unidad ? ` por ${unidad}` : ''}`;
+const euros = (n: number, unidad: string | null = null) => `${textoEuros(n)}${unidad ? ` por ${unidad}` : ''}`;
 const delLote = (lote: string | null) => (lote ? ` del lote ${lote}` : '');
 const recorte = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
 const mismo = (a: string, b: string) => textoComparable(a.trim()) === textoComparable(b.trim());
 
-/** Lo que vale la oferta de un lote: Σ precio × cantidad, o el importe total; null si falta alguna cantidad. */
-export function importeDeLote(o: OfertaLoteData, oferta: OfertaEconomicaLoteData | null): number | null {
-  const lineas = oferta?.precios_unitarios ?? [];
+/** Lo que se oferta, sin las partes fijas: Σ precio × cantidad, o el importe; null si falta algún precio o cantidad. */
+function importeOfertado(o: OfertaLoteData, oferta: OfertaEconomicaLoteData | null): number | null {
+  const lineas = lineasOfertadas(oferta);
   if (!lineas.length) return o.importe;
   let total = 0;
   for (const l of lineas) {
@@ -48,26 +50,47 @@ export function importeDeLote(o: OfertaLoteData, oferta: OfertaEconomicaLoteData
     if (!p || l.cantidad === null) return null;
     total += p.precio * l.cantidad;
   }
-  return Math.round(total * 100) / 100;
+  return centimos(total);
 }
 
-/** La baja de un lote: sobre Σ máximo × cantidad, sobre el máximo con una sola línea sin cantidad, o sobre el presupuesto. */
+/** El importe total de un lote, sin impuestos: lo que se oferta más lo que el pliego ya da fijo; null si falta algo. */
+export function importeDeLote(o: OfertaLoteData, oferta: OfertaEconomicaLoteData | null): number | null {
+  const ofertado = importeOfertado(o, oferta);
+  return ofertado === null ? null : centimos(ofertado + importeFijo(oferta));
+}
+
+/** Lo máximo que puede valer el lote: lo máximo que se puede ofertar más las partes fijas. */
+export function importeMaximo(oferta: OfertaEconomicaLoteData | null, presupuesto?: number | null): number | null {
+  const maximo = maximoOfertado(oferta, presupuesto);
+  return maximo === null ? null : centimos(maximo + importeFijo(oferta));
+}
+
+/**
+ * Con un importe global, el precio de cada línea del pliego con la misma baja, a dos decimales: algunos modelos de
+ * oferta lo piden además del total. Vacío si se teclea por líneas, si falta el importe o si la oferta es de varios
+ * lotes (su presupuesto no es el de este).
+ */
+export function preciosDerivados(o: OfertaLoteData, oferta: OfertaEconomicaLoteData | null): PrecioConceptoData[] {
+  const maximo = maximoOfertado(oferta);
+  if (!oferta?.importe_global || oferta.lotes.length > 1 || o.importe === null || !maximo) return [];
+  const queda = o.importe / maximo;
+  return oferta.precios_unitarios.flatMap((l) =>
+    l.maximo === null ? [] : [{ concepto: l.concepto, precio: centimos(l.maximo * queda) }],
+  );
+}
+
+/** La baja de un lote sobre lo máximo que puede valer, o sobre el máximo por unidad con una sola línea sin cantidad. */
 export function bajaDeLote(
   o: OfertaLoteData,
   oferta: OfertaEconomicaLoteData | null,
   presupuesto: number | null = oferta?.presupuesto_base ?? null,
 ): number | null {
-  const lineas = oferta?.precios_unitarios ?? [];
+  const lineas = lineasOfertadas(oferta);
   if (lineas.length === 1 && lineas[0]!.cantidad === null) {
     const p = o.unitarios.find((u) => mismo(u.concepto, lineas[0]!.concepto));
     return p && lineas[0]!.maximo ? 1 - p.precio / lineas[0]!.maximo : null;
   }
-  const maximo = lineas.length
-    ? lineas.reduce<number | null>(
-        (t, l) => (t === null || l.maximo === null || l.cantidad === null ? null : t + l.maximo * l.cantidad),
-        0,
-      )
-    : presupuesto;
+  const maximo = importeMaximo(oferta, presupuesto);
   const importe = importeDeLote(o, oferta);
   return importe === null || !maximo ? null : 1 - importe / maximo;
 }
@@ -172,7 +195,7 @@ function problemasDeUnitarios(
   oferta: OfertaEconomicaLoteData,
   ctx: ContextoPrecios,
 ): ProblemaPrecio[] {
-  const lineas = oferta.precios_unitarios;
+  const lineas = lineasOfertadas(oferta);
   const error = (mensaje: string): ProblemaPrecio => ({
     tipo: 'precio_falta',
     gravedad: 'error',
@@ -232,7 +255,7 @@ function avisoUmbralIlegible(lote: string | null, oferta: OfertaEconomicaLoteDat
 function problemasDeOferta(o: OfertaLoteData, g: GuionBaseData, ctx: ContextoPrecios): ProblemaPrecio[] {
   if (o.pendiente) return [];
   const oferta = ofertaDeLote(g, o.lote);
-  if (oferta?.precios_unitarios.length)
+  if (oferta && lineasOfertadas(oferta).length)
     return [...problemasDeUnitarios(o, oferta, ctx), ...avisoUmbralIlegible(o.lote, oferta)];
   if (o.importe === null)
     return [
@@ -244,14 +267,15 @@ function problemasDeOferta(o: OfertaLoteData, g: GuionBaseData, ctx: ContextoPre
         mensaje: `Falta el importe${delLote(o.lote)} (o márcalo pendiente).`,
       },
     ];
-  const excluye = o.lote ? 'el presupuesto del lote' : 'el presupuesto base';
+  const presupuesto = o.lote ? 'presupuesto del lote' : 'presupuesto base';
+  const excluye = importeFijo(oferta) ? `lo que queda del ${presupuesto} sin las partes fijas` : `el ${presupuesto}`;
   return [
     ...problemasDeLimite(
       {
         lote: o.lote,
         que: 'El precio decidido',
         precio: o.importe,
-        maximo: presupuestoDe(o, oferta, ctx),
+        maximo: maximoOfertado(oferta, presupuestoDe(o, oferta, ctx)),
         unidad: null,
         excluye,
       },
@@ -272,14 +296,15 @@ export function problemasDePrecios(
   g: GuionBaseData,
   ctx: ContextoPrecios = {},
 ): ProblemaPrecio[] {
-  const todos = [...problemasDeEstructura(d), ...d.ofertas.flatMap((o) => problemasDeOferta(o, g, ctx))];
+  const conPartes = conAjustes(g, d.ofertas);
+  const todos = [...problemasDeEstructura(d), ...d.ofertas.flatMap((o) => problemasDeOferta(o, conPartes, ctx))];
   return [...todos.filter((p) => p.gravedad === 'error'), ...todos.filter((p) => p.gravedad === 'aviso')];
 }
 
 // El precio único de unas decisiones anteriores a los precios por lote, lote a lote.
 function repartir(o: OfertaLoteData, lotes: string[], g: GuionBaseData): OfertaLoteData[] {
   return lotes.map((lote) => {
-    const unitario = (ofertaDeLote(g, lote)?.precios_unitarios.length ?? 0) === 1;
+    const unitario = lineasOfertadas(ofertaDeLote(g, lote)).length === 1;
     return lotes.length === 1 || unitario ? { ...o, lote } : { lote, pendiente: true, importe: null, unitarios: [] };
   });
 }
@@ -294,8 +319,9 @@ function repartir(o: OfertaLoteData, lotes: string[], g: GuionBaseData): OfertaL
 export function normalizarOfertas(ofertas: OfertaLoteData[], lotes: string[], g: GuionBaseData): OfertaLoteData[] {
   const base = ofertas.length ? ofertas : [{ lote: null, pendiente: true, importe: null, unitarios: [] }];
   const porLote = base.length === 1 && base[0]!.lote === null && lotes.length ? repartir(base[0]!, lotes, g) : base;
+  const conPartes = conAjustes(g, porLote);
   return porLote.map((o) => {
-    const lineas = ofertaDeLote(g, o.lote)?.precios_unitarios ?? [];
+    const lineas = lineasOfertadas(ofertaDeLote(conPartes, o.lote));
     if (o.importe === null || o.unitarios.length || lineas.length !== 1) return o;
     return { ...o, importe: null, unitarios: [{ concepto: lineas[0]!.concepto, precio: o.importe }] };
   });

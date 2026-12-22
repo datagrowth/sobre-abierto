@@ -2,6 +2,7 @@
 // este órgano, el escenario «un solo licitador» y el aviso de margen frente al coste estimado. El
 // coste es solo de la persona: se guarda con el precio (ofertas[].coste_estimado) y no va a ningún agente.
 import { euros, numeroONulo, plural } from './formato.js';
+import { importeFijo, lineasOfertadas } from './ofertaFormato.js';
 import { porcentaje } from './preciosFormato.js';
 
 const DECIMAL = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
@@ -50,20 +51,22 @@ const comparable = (t) =>
 
 /**
  * El importe del lote, con la misma cuenta que el servidor (importeDeLote): sin líneas de precio
- * en el guion, el total; con ellas, Σ precio × cantidad, casando el concepto sin mayúsculas ni
- * tildes (null si falta un precio o una cantidad). Así el margen no sale de otra cuenta.
+ * en el guion (o con un importe global), el total; con ellas, Σ precio × cantidad, casando el concepto sin
+ * mayúsculas ni tildes (null si falta un precio o una cantidad); en los dos casos, más las partes fijas del
+ * pliego. Así el margen no sale de otra cuenta.
  */
 export function importeDeOferta(oferta, oe) {
   if (!oferta) return null;
-  const lineas = oe?.precios_unitarios ?? [];
-  if (!lineas.length) return typeof oferta.importe === 'number' ? oferta.importe : null;
+  const lineas = lineasOfertadas(oe);
+  const conFijo = (n) => Math.round((n + importeFijo(oe)) * 100) / 100;
+  if (!lineas.length) return typeof oferta.importe === 'number' ? conFijo(oferta.importe) : null;
   let total = 0;
   for (const l of lineas) {
     const p = (oferta.unitarios ?? []).find((u) => comparable(u.concepto) === comparable(l.concepto));
     if (!p || l.cantidad == null) return null;
     total += p.precio * l.cantidad;
   }
-  return Math.round(total * 100) / 100;
+  return conFijo(total);
 }
 
 /** «Margen estimado: 1.400 € (20,0 %)» o el aviso de margen negativo; null sin importe o sin coste. */

@@ -223,14 +223,19 @@ function useTiempoDeFila({ b, idLicitacion, soloLectura, pidiendo, onAbrirCajon 
   return { props, abrir };
 }
 
-// El desglose que no suma el presupuesto es otra fila del mismo lote: el precio se fija en la suya, no dos veces.
+// El desglose que no suma el presupuesto es otra fila del mismo lote: si la del precio está abierta, se resuelve
+// en ella y no hay dos formularios; con el precio ya decidido, en esta.
 const deDesglose = (b) => b.clave.startsWith('guion_desglose:');
-const precioEnLinea = (b, oferta, soloLectura) =>
-  !soloLectura && b.categoria === 'precio' && !deDesglose(b) && Boolean(b.lote) && Boolean(oferta?.guion);
+const precioEnLinea = (b, oferta, { soloLectura, precioAparte }) =>
+  !soloLectura &&
+  b.categoria === 'precio' &&
+  !(deDesglose(b) && precioAparte) &&
+  Boolean(b.lote) &&
+  Boolean(oferta?.guion);
 
-// El título no lleva cifras porque también lo lee Hermes: aquí se dice cuánto falta.
-function Descuadre({ b, oferta }) {
-  if (!deDesglose(b) || !oferta?.guion) return null;
+// El título no lleva cifras porque también lo lee Hermes: aquí se dice cuánto falta, si no lo dice ya el formulario.
+function Descuadre({ b, oferta, enLinea }) {
+  if (!deDesglose(b) || enLinea || !oferta?.guion) return null;
   const texto = textoDescuadre(descuadreDe(ofertaDeLoteGuion(oferta.guion.datos, b.lote)));
   return (
     texto && (
@@ -305,7 +310,7 @@ function Pedido({ b, a }) {
  * carga las comprobaciones (GET /oferta), para fijar el precio de un lote en la fila y saber si su memoria
  * se puede suavizar; sin ella, el cajón y sin «Suavizar».
  */
-/** comentarios: los de la licitación (useComentarios); sin ellos, la fila va sin hilo. */
+/** comentarios: los de la licitación (useComentarios); sin ellos, la fila va sin hilo. precioAparte: el precio del lote tiene su propia fila abierta. */
 export function HiloDeFila({ b, comentarios }) {
   return (
     <Comentarios
@@ -327,9 +332,10 @@ export default function FilaBloqueo({
   oferta = null,
   pliegos = [],
   comentarios = null,
+  precioAparte = false,
 }) {
   const a = useAccionesFila(b, idLicitacion, recargar);
-  const enLinea = precioEnLinea(b, oferta, soloLectura);
+  const enLinea = precioEnLinea(b, oferta, { soloLectura, precioAparte });
   const suavizar = suavizarDe(b, oferta, soloLectura);
   const tiempo = useTiempoDeFila({ b, idLicitacion, soloLectura, pidiendo: a.pidiendo, onAbrirCajon });
   return (
@@ -354,7 +360,7 @@ export default function FilaBloqueo({
       <Cabecera b={b} />
       {b.coste && <Coste coste={b.coste} />}
       {b.propuesta && <div style={{ fontSize: 12.5, color: TINTA_2 }}>Hermes propone: {b.propuesta.resumen}</div>}
-      <Descuadre b={b} oferta={oferta} />
+      <Descuadre b={b} oferta={oferta} enLinea={enLinea} />
       <Cita cita={b.cita} pliegos={pliegos} />
       {enLinea && <PrecioDeFila b={b} idLicitacion={idLicitacion} oferta={oferta} recargar={recargar} />}
       {!soloLectura && !a.pidiendo && (

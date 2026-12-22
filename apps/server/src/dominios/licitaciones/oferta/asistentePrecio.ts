@@ -5,7 +5,8 @@ import { delLote, recorte, type ContextoAsistente } from './asistenteContexto.js
 import type { Opcion, Pregunta } from './asistenteTipos.js';
 import { precioDecidido } from './comprobacionesReglasDecisiones.js';
 import { paresDeAutomaticos } from './decisiones.js';
-import { automaticoDe, claveCriterio, ofertaDeLote, tramosDe } from './guionLotes.js';
+import { automaticoDe, claveCriterio, lineasOfertadas, ofertaDeLote, tramosDe } from './guionLotes.js';
+import { conAjustes, importeFijo, maximoOfertado } from './partesPrecio.js';
 import { preciosSugeridos, type OpcionPrecio, type PrecioSugerido } from './precioSugerido.js';
 import { pideEvidencia } from './propuestaDecisiones.js';
 import { automaticosContradictorios } from './automaticosHonestos.js';
@@ -60,22 +61,34 @@ function opcionesPrecio(l: Linea, s: PrecioSugerido | null): Opcion[] {
   ];
 }
 
+// La oferta económica del lote con la parte que faltaba, si alguien ya la resolvió en la Revisión.
+const ofertaDe = (c: ContextoAsistente, lote: string | null) =>
+  ofertaDeLote(conAjustes(c.guion.datos, c.d.ofertas), lote);
+
 function textoPrecio(
   c: ContextoAsistente,
   lote: string | null,
   s: PrecioSugerido | null,
   unitario: PrecioUnitarioData | null,
 ): string {
-  const o = ofertaDeLote(c.guion.datos, lote);
+  const o = ofertaDe(c, lote);
+  const fijo = importeFijo(o);
+  const maximo = unitario
+    ? 'El máximo'
+    : fijo || o?.importe_global
+      ? 'Lo máximo que se puede ofertar'
+      : 'El presupuesto';
   const umbral = o?.umbral_baja ?? s?.umbral_anormal ?? null;
   const base = s?.base ?? unitario?.maximo ?? null;
   return [
     unitario ? `Se oferta por ${unitario.unidad} («${unitario.concepto}»).` : '',
+    o?.importe_global ? 'Se oferta un importe único para todo.' : '',
     o ? `Se puntúa así: «${recorte(o.formula, 220)}».` : '',
     umbral !== null ? `A partir de un ${pct(umbral)} de baja la oferta es anormalmente baja.` : '',
     base !== null
-      ? `${unitario ? 'El máximo' : 'El presupuesto'} es de ${eurosTexto(base)}${unitario ? ` por ${unitario.unidad}` : ''} sin impuestos.`
+      ? `${maximo} es de ${eurosTexto(base)}${unitario ? ` por ${unitario.unidad}` : ''} sin impuestos.`
       : '',
+    fijo ? `El pliego paga aparte ${eurosTexto(fijo)} fijos, que se suman al total y no se ofertan.` : '',
     '¿Qué precio ofertas?',
   ]
     .filter(Boolean)
@@ -121,8 +134,8 @@ export function preguntasPrecio(c: ContextoAsistente): Pregunta[] {
   const sugeridos = preciosSugeridos(c.dbLic, c.id, c.ambito, nucleo().config.licitaciones.preciosMinimo);
   return lotes.map((lote): Pregunta => {
     const hecha = precioDecidido({ decisiones: c.guardadas }, lote);
-    const o = ofertaDeLote(c.guion.datos, lote);
-    const unitarios = o?.precios_unitarios ?? [];
+    const o = ofertaDe(c, lote);
+    const unitarios = lineasOfertadas(o);
     if (unitarios.length > 1) return preguntaUnitarios(c, lote, hecha);
     const unitario = unitarios[0] ?? null;
     const s = sugeridos[lote ?? ''] ?? null;
@@ -173,9 +186,9 @@ export function baseDelLote(c: ContextoAsistente, lote: string | null): number |
   const sugerida = preciosSugeridos(c.dbLic, c.id, lote ? [lote] : [], nucleo().config.licitaciones.preciosMinimo)[
     lote ?? ''
   ]?.base;
-  const o = ofertaDeLote(c.guion.datos, lote);
+  const o = ofertaDe(c, lote);
   const delLote = lote ? c.lotes.lotes.find((l) => l.id === lote)?.presupuesto_sin_iva : null;
-  return sugerida ?? o?.precios_unitarios[0]?.maximo ?? o?.presupuesto_base ?? delLote ?? null;
+  return sugerida ?? lineasOfertadas(o)[0]?.maximo ?? maximoOfertado(o) ?? maximoOfertado(o, delLote ?? null);
 }
 
 // ── Criterios automáticos ──

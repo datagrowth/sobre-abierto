@@ -19,6 +19,7 @@ import {
   textoFormatoMemoria,
   textoImpuesto,
   textoLotesOferta,
+  textoParteFija,
   textoPrecioUnitario,
 } from '../../../lib/ofertaFormato';
 import { Enlace, Subtitulo } from '../../comun/listas';
@@ -259,6 +260,7 @@ function OfertaEconomica({ oe }) {
           ? `Presupuesto base ${euros(oe.presupuesto_base)}`
           : 'Sin presupuesto base en el guion'}
         {textoImpuesto(oe.impuesto_aparte) ? ` (${textoImpuesto(oe.impuesto_aparte)})` : ''}
+        {oe.importe_global ? ' · se oferta un importe único para todo' : ''}
         {oe.umbral_anormalidad ? ` · anormalidad: ${oe.umbral_anormalidad}` : ''}
         {oe.redondeo ? ` · redondeo: ${oe.redondeo}` : ''}
         {oe.modelo ? ` · modelo ${oe.modelo}` : ''} · va en {oe.archivo}
@@ -272,6 +274,19 @@ function OfertaEconomica({ oe }) {
           {oe.precios_unitarios.map((p) => (
             <li key={p.concepto} className="tabular-nums">
               {textoPrecioUnitario(p)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(oe.partes_fijas ?? []).length > 0 && (
+        <ul
+          aria-label={`Partes fijas${lotes ? ` del ${lotes.toLowerCase()}` : ''}`}
+          data-testid="guion-partes-fijas"
+          style={{ margin: '4px 0 0', paddingLeft: 18, ...texto }}
+        >
+          {oe.partes_fijas.map((p) => (
+            <li key={p.concepto} className="tabular-nums">
+              {textoParteFija(p)}
             </li>
           ))}
         </ul>

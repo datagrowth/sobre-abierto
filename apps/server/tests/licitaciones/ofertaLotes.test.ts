@@ -145,6 +145,30 @@ test('should_warn_when_the_formula_scores_a_unit_price_and_none_is_given', () =>
   ]);
 });
 
+test('should_ask_to_reread_the_tender_when_the_price_lines_do_not_add_up_to_the_budget', () => {
+  const con = (oferta: Record<string, unknown>) =>
+    problemas(
+      GuionBase.parse({
+        ...CASO_E_V3,
+        lotes: undefined,
+        oferta_economica: undefined,
+        ofertas_economicas: [
+          {
+            ...CASO_E_V3.oferta_economica,
+            precio_unitario: undefined,
+            lotes: [],
+            presupuesto_base: 10_000,
+            precios_unitarios: [{ concepto: 'Bolsa de horas', unidad: 'hora', maximo: 25, cantidad: 80 }],
+            ...oferta,
+          },
+        ],
+      }),
+    ).filter((p) => /presupuesto_base/.test(p));
+
+  assert.match(con({})[0]!, /suman 2\.000,00 € y presupuesto_base es 10\.000,00 €: faltan 8\.000,00 €\./);
+  assert.deepEqual(con({ partes_fijas: [{ concepto: 'Componente fijo', importe: 8_000 }] }), []);
+});
+
 test('should_require_increasing_tiers_ending_at_the_criterion_points', () => {
   const g = casoB();
   g.automaticos[0]!.tramos = [
