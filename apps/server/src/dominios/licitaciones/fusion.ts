@@ -128,6 +128,45 @@ function conCodigos(v: Version, codigo: (lote: string) => string): Version {
 
 type Lote = LicitacionData['lotes'][number];
 
+/** El código en `guia` de cada lote de `suyos`, por su nombre, si en cada lista lo lleva uno solo. */
+function mismosLotes(suyos: Lote[], guia: Lote[]): Map<string, string> {
+  // Sin espacios ni signos: la copia los cambia, y también las mayúsculas.
+  const nombre = (x: Lote) =>
+    (x.nombre ?? '')
+      .normalize('NFD')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  const unico = (xs: Lote[], n: string) => {
+    const iguales = xs.filter((x) => nombre(x) === n);
+    return n && iguales.length === 1 ? iguales[0]! : null;
+  };
+  const parejas = suyos.map((x) => [x.id, unico(suyos, nombre(x)) && unico(guia, nombre(x))?.id] as const);
+  return new Map(parejas.flatMap(([id, otro]) => (otro ? [[id, otro]] : [])));
+}
+
+// La PLACSP da códigos suyos a los lotes de alguna plataforma que agrega («668887» por «1»). Si dos listas no comparten
+// ninguno, son los mismos lotes con otro código: se emparejan por el nombre, y lo que no case se deja fuera porque saldría
+// dos veces, también en las adjudicaciones. Hace de guía la lista guardada: de sus códigos cuelgan los lotes elegidos.
+function conLosMismosLotes(vs: Version[], guardados: string[]): Version[] {
+  const comparten = (xs: string[], ys: string[]) => xs.some((x) => ys.some((y) => sinCeros(x) === sinCeros(y)));
+  const ids = (v: Version) => v.l.lotes.map((x) => x.id);
+  const conLotes = vs.filter((v) => v.l.lotes.length > 0);
+  const guia = conLotes.find((v) => comparten(ids(v), guardados)) ?? conLotes[0];
+  return vs.map((v) => {
+    if (!guia || !v.l.lotes.length || comparten(ids(v), ids(guia))) return v;
+    const codigos = mismosLotes(v.l.lotes, guia.l.lotes);
+    const casa = (x: { lote?: string | null | undefined }) => !x.lote || codigos.has(x.lote);
+    const { lotes, criterios, requisitos, resultados } = v.l;
+    const casados = {
+      lotes: lotes.filter((x) => codigos.has(x.id)),
+      criterios: criterios.filter(casa),
+      requisitos: requisitos.filter(casa),
+      resultados: resultados.filter(casa),
+    };
+    return conCodigos({ ...v, l: { ...v.l, ...casados } }, (lote) => codigos.get(lote) ?? lote);
+  });
+}
+
 function lotes(vs: Version[]): Lote[] {
   const juntos = new Map<string, Lote>();
   for (const x of vs.flatMap((v) => v.l.lotes)) {
@@ -172,15 +211,35 @@ function resultados(vs: Version[]): Resultado[] {
   });
 }
 
+// El mismo archivo puede tener otra dirección en la copia: si ya está con esa clase y ese nombre, no se repite.
+function documentos(vs: Version[]): LicitacionData['documentos'] {
+  type Documento = LicitacionData['documentos'][number];
+  const nombre = (d: Documento) => `${d.clase} ${d.nombre.replace(/\s+/g, ' ').trim().toLowerCase()}`;
+  return vs.reduce<Documento[]>((juntos, { l }) => {
+    const nombres = new Set(juntos.map(nombre));
+    const todos = [...juntos, ...l.documentos.filter((d) => !nombres.has(nombre(d)))];
+    return todos.filter((d, i) => todos.findIndex((x) => x.url === d.url) === i);
+  }, []);
+}
+
+// Sin NIF, las licitaciones anteriores de un órgano se encuentran por su nombre, y casi todas son de la PLACSP: vale el que
+// le da ella, que a veces añade el cargo o lo escribe de otra forma.
+function nombreDeOrgano(vs: Version[], nif: string | null): Pick<LicitacionData['organo'], 'nombre' | 'superior'> {
+  const copia = vs.find((v) => v.l.fuente === 'perfiles' || v.l.fuente === 'agregadas');
+  if (nif === null && copia) return { nombre: copia.l.organo.nombre, superior: copia.l.organo.superior };
+  return { nombre: vs[0]!.l.organo.nombre, superior: primero(vs, (l) => l.organo.superior) };
+}
+
 function organo(vs: Version[]): LicitacionData['organo'] {
   const base = { ...vs[0]!.l.organo };
+  const nif = primero(vs, (l) => l.organo.nif);
   return {
     ...base,
-    nif: primero(vs, (l) => l.organo.nif),
+    ...nombreDeOrgano(vs, nif),
+    nif,
     dir3: primero(vs, (l) => l.organo.dir3),
     ciudad: primero(vs, (l) => l.organo.ciudad),
     cp: primero(vs, (l) => l.organo.cp),
-    superior: primero(vs, (l) => l.organo.superior),
     contacto: primero(vs, (l) => l.organo.contacto),
   };
 }
@@ -192,11 +251,10 @@ function organo(vs: Version[]): LicitacionData['organo'] {
  * existe.
  */
 export function fusionar(versiones: Version[], lotesGuardados: string[] = [], parada: string | null = null): Version {
-  const orden = porAutoridad(versiones, parada);
+  const orden = conLosMismosLotes(porAutoridad(versiones, parada), lotesGuardados);
   const codigo = codigosDeLote(orden, lotesGuardados);
   const vs = orden.map((v) => conCodigos(v, codigo));
   const [base, ...copias] = vs as [Version, ...Version[]];
-  const documentos = vs.flatMap((v) => v.l.documentos);
   return {
     baja: retirada(base, copias),
     mapper: vs.find((v) => v.mapper !== null)?.mapper ?? null,
@@ -232,7 +290,7 @@ export function fusionar(versiones: Version[], lotesGuardados: string[] = [], pa
       criterios: primeraLista(vs, (l) => l.criterios),
       requisitos: primeraLista(vs, (l) => l.requisitos),
       garantias: primeraLista(vs, (l) => l.garantias),
-      documentos: documentos.filter((d, i) => documentos.findIndex((x) => x.url === d.url) === i),
+      documentos: documentos(vs),
       lotes: lotes(vs),
       presentacion: vs.find((v) => v.l.presentacion.codigo !== null)?.l.presentacion ?? base.l.presentacion,
       resultados: resultados([base, ...copias.filter((v) => !seAdelanta(base, v))]),

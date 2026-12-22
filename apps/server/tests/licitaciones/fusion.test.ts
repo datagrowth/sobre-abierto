@@ -184,3 +184,52 @@ test('should_keep_the_reader_version_of_the_source_that_lists_the_documents', ()
   assert.equal(juntar(vieja, version('boe', '2026-12-02')).mapper, 1);
   assert.equal(fusionar([version('boe', '2026-12-02')]).mapper, null);
 });
+
+test('should_match_by_name_the_lots_that_the_copy_numbers_its_own_way', () => {
+  const lotes = (a: string, b: string, nombres = ['Norte', 'Sur']) => [
+    lote(a, { nombre: nombres[0] }),
+    lote(b, { nombre: nombres[1] }),
+  ];
+  const precio = (l: string) => ({ tipo: 'OBJ', descripcion: 'Precio', peso: 60, nota: null, lote: l });
+  const original = version('madrid', '2026-12-01', { lotes: lotes('1', '2'), criterios: [precio('2')] });
+  const copia = (nombres: string[]) =>
+    version('agregadas', '2026-12-02', {
+      lotes: lotes('668887', '668888', nombres),
+      resultados: [ganador('668888', 'B00000018')],
+    });
+  const leer = (nombres: string[], guardados: string[] = []) => {
+    const { l } = juntar(original, copia(nombres), guardados);
+    return [l.lotes.map((x) => x.id), l.criterios.map((c) => c.lote), l.resultados.map((r) => r.lote)];
+  };
+  assert.deepEqual(leer(['NORTE', 'S u r']), [['1', '2'], ['2'], ['2']]);
+  assert.deepEqual(leer(['Norte', 'Sur'], ['668887', '668888']), [['668887', '668888'], ['668888'], ['668888']]);
+  assert.deepEqual(leer(['Norte', 'Norte']), [['1', '2'], ['2'], []], 'con dos iguales no se sabe cuál es');
+  // Los que no se sabe cuáles son no se suman: saldrían dos veces. Se queda la lista que ya se conocía.
+  assert.deepEqual(leer(['Otro', 'Otro']), [['1', '2'], ['2'], []]);
+  assert.deepEqual(leer(['Otro', 'Otro'], ['668887', '668888']), [['668887', '668888'], [], ['668888']]);
+});
+
+test('should_name_the_body_as_the_copy_does_when_only_the_name_identifies_it', () => {
+  const de = (nif: string | null, nombre: string, superior: string | null) => ({
+    organo: { nombre, nif, dir3: null, ciudad: null, superior },
+  });
+  const leer = (nif: string | null) => {
+    const original = version('madrid', '2026-12-02', de(nif, 'Ayuntamiento de Ejemplo', 'Ayuntamiento de Ejemplo'));
+    const copia = version('agregadas', '2026-12-01', de(null, 'Ayuntamiento de Ejemplo-Alcaldía', null));
+    const { organo } = juntar(original, copia).l;
+    return [organo.nombre, organo.superior];
+  };
+  assert.deepEqual(leer(null), ['Ayuntamiento de Ejemplo-Alcaldía', null]);
+  assert.deepEqual(leer('P0000004B'), ['Ayuntamiento de Ejemplo', 'Ayuntamiento de Ejemplo']);
+});
+
+test('should_not_repeat_a_document_that_the_copy_links_somewhere_else', () => {
+  const doc = (nombre: string, url: string) => ({ clase: 'pcap' as const, nombre, url, hash: null });
+  const original = version('madrid', '2026-12-01', { documentos: [doc('PCAP.pdf', 'u:1'), doc('PCAP.pdf', 'u:2')] });
+  const copia = version('agregadas', '2026-12-02', { documentos: [doc('pcap.pdf ', 'u:3'), doc('Anexo.pdf', 'u:4')] });
+  assert.deepEqual(
+    juntar(original, copia).l.documentos.map((d) => d.url),
+    ['u:1', 'u:2', 'u:4'],
+    'dentro de una misma fuente, dos con el mismo nombre son dos',
+  );
+});
