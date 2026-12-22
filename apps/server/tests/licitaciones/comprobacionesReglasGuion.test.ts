@@ -1,7 +1,8 @@
 // Validaciones del guion en las comprobaciones sobre entradas sintéticas (puras, sin BD).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reglasGuion, tipoFormula } from '../../src/dominios/licitaciones/oferta/comprobacionesReglasGuion.js';
+import { reglasGuion } from '../../src/dominios/licitaciones/oferta/comprobacionesReglasGuion.js';
+import { tipoFormula } from '../../src/dominios/licitaciones/oferta/formulaPrecio.js';
 import type { EntradasComprobaciones } from '../../src/dominios/licitaciones/oferta/comprobacionesEntradas.js';
 
 type J = Record<string, any>;

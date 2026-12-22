@@ -541,6 +541,7 @@ function SeccionPrecio({ f, o, lotes, decisiones, onGuardado, alGuardar }) {
               lote={lote}
               oe={ofertaDeLoteGuion(g, lote)}
               sugerido={o.precios_sugeridos?.[lote ?? ''] ?? null}
+              puntuacion={o.puntuacion_precio?.[lote ?? ''] ?? null}
               decisiones={decisiones}
               onGuardado={onGuardado}
               alGuardar={alGuardar}

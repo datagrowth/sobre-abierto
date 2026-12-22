@@ -11,49 +11,13 @@ import {
   type Cita,
   type Gravedad,
 } from './comprobacionesTipos.js';
+import { tipoFormula } from './formulaPrecio.js';
 import type { GuionBaseData } from './guion.js';
 import { archivosEconomicos, automaticosDeLote, ofertaDeLote } from './guionLotes.js';
 import { memoriaValorable, puntosTexto } from './guionRevision.js';
 
 // Los puntos de cada lote suman lo que reparte el pliego, la fórmula del precio es de un tipo conocido y la
 // memoria de juicio de valor no va en el archivo de la oferta económica.
-export type TipoFormula = 'tramos' | 'media' | 'logaritmica' | 'lineal' | 'proporcional';
-
-// Primero la forma de la fórmula y después las palabras: el texto de una fórmula lineal suele citar
-// el precio más bajo o la baja media del umbral, y eso no la hace proporcional ni «sobre la media».
-const RANGO = /(?:de|entre|desde)\s+\d+(?:[.,]\d+)?\s*%?\s*(?:a|y|hasta|al)\s+\d+(?:[.,]\d+)?\s*%/g;
-const FORMULAS: readonly [TipoFormula, RegExp][] = [
-  ['tramos', /\btramos?\b|escalonad/],
-  ['logaritmica', /\blog(?:aritm\w*|\s*\(|\s*[₁1]|\b)|\bln\s*\(/],
-  [
-    'media',
-    /\b(?:pmed|omed|bmed)\s*\/|\/\s*(?:pmed|omed)\b|media aritmetica|precio medio|oferta media|media de (?:las|los) (?:ofertas|precios)/,
-  ],
-  // (PBL - Oi) / (PBL - Omin), 1 - (Oi - Omin) / Pbase, Bi / Bmax, «por cada 1 % de baja».
-  [
-    'lineal',
-    /\([^()]*-[^()]*\)\s*\/|\b(?:b|bi|baja\w*)\s*\/\s*(?:bmax|bm|baja\s+maxima|mayor\s+baja)\b|por cada \d+(?:[.,]\d+)?\s*(?:%|por ciento|puntos? porcentual\w*) de baja/,
-  ],
-  // Omin / Oi, «oferta más baja / oferta».
-  ['proporcional', /\b(?:omin|pmin|bmin|ob|om)\s*\/|(?:oferta mas baja|precio mas bajo|mejor oferta)\s*\//],
-  ['lineal', /\blineal|proporcional(?:mente)? a la baja|porcentaje de baja/],
-  ['proporcional', /proporcional|regla de tres|inversamente/],
-  ['media', /\bmedia\b|\bpromedio\b/],
-];
-
-// Los signos como se escriben en los pliegos (·, ×, ÷, guiones largos) a los de siempre.
-const normalizarFormula = (f: string): string =>
-  textoComparable(f).replace(/[·×]/g, '*').replace(/÷/g, '/').replace(/[–—−]/g, '-').replace(/\s+/g, ' ');
-
-/**
- * El tipo de una fórmula de precio, o null si no es ninguno de los que la plataforma conoce (o el
- * texto no trae fórmula: «el criterio de la mejor oferta» sin decir cómo puntúa a las demás).
- */
-export function tipoFormula(formula: string): TipoFormula | null {
-  const t = normalizarFormula(formula);
-  if ((t.match(RANGO) ?? []).length >= 2) return 'tramos';
-  return FORMULAS.find(([, re]) => re.test(t))?.[0] ?? null;
-}
 
 type Fila = {
   regla: string;

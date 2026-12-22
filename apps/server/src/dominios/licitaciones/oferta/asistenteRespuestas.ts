@@ -176,6 +176,7 @@ function cambiosDe(d: DecisionesData, a: AccionData): Cambio[] {
               pendiente: false,
               coste_estimado: previa?.coste_estimado ?? null,
               ...(previa?.ajuste ? { ajuste: previa.ajuste } : {}),
+              ...(previa?.puntuacion ? { puntuacion: previa.puntuacion } : {}),
               ...precio,
             },
           ],
@@ -191,6 +192,7 @@ function cambiosDe(d: DecisionesData, a: AccionData): Cambio[] {
         coste_estimado: previa?.coste_estimado ?? null,
         unitarios: [],
         porcentaje: a.valor,
+        ...(previa?.puntuacion ? { puntuacion: previa.puntuacion } : {}),
       };
       return [{ seccion: 'precio', valor: [...d.ofertas.filter((o) => o.lote !== a.lote), nueva] }];
     }

@@ -23,11 +23,14 @@ const OBJETIVO_EQUILIBRIO = 0.8;
 const MARGEN_ANORMAL = 0.01;
 
 export type OpcionPrecio = { baja: number; importe: number; ganadas: number | null };
+type BajasParecidas = { habitual: number; fuerte: number };
 export type PrecioSugerido = {
   base: number;
   unidad: string | null;
   referencia: 'presupuesto' | 'lote' | 'precio_unitario';
   comparables: number;
+  // Las bajas ganadoras de contratos parecidos: la mediana y la del percentil 80. null sin ninguno.
+  bajas: BajasParecidas | null;
   ofertas_esperadas: number;
   umbral_anormal: number | null;
   equilibrio: OpcionPrecio | null;
@@ -65,6 +68,13 @@ export function opcionesDePrecio(
     equilibrio: opcion(Math.min(arriba(objetivo), tope), base, unitario, ordenadas),
     maxima: opcion(tope, base, unitario, ordenadas),
   };
+}
+
+/** La baja habitual y una fuerte de las que ganaron contratos parecidos (ordenadas de menor a mayor); null sin ninguna. */
+export function bajasParecidas(ordenadas: number[]): BajasParecidas | null {
+  const habitual = percentil(ordenadas, 0.5);
+  const fuerte = percentil(ordenadas, 0.8);
+  return habitual === null || fuerte === null ? null : { habitual, fuerte };
 }
 
 type Base = {
@@ -137,6 +147,7 @@ export function precioSugerido(db: Db, id: string, lotes: string[], minimo: numb
     unidad: b.unidad,
     referencia: b.referencia,
     comparables: ordenadas.length,
+    bajas: bajasParecidas(ordenadas),
     ofertas_esperadas: ofertas,
     umbral_anormal: umbral,
     ...opcionesDePrecio(ordenadas, umbral, b.base, b.unidad !== null),

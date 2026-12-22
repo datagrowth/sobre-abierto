@@ -46,6 +46,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - **Ofertas en porcentaje**, como una comisión de agencia: el porcentaje se escribe y se guarda como tal, con el mínimo, el
   máximo y los decimales del pliego, y llega así a la hoja de datos, los valores a teclear y el registro. El 0 % vale como
   oferta. Al escribirlo se ve lo que se ingresaría como mucho. Antes solo se podía guardar un importe en euros.
+- **Los puntos del precio mientras lo escribes**: exactos si la fórmula no depende de los demás y, si depende, según lo que
+  oferte la mejor rival, con las bajas de contratos parecidos o con el importe que pongas. Hermes clasifica la fórmula y la
+  plataforma la contrasta con el texto del pliego: si no casan, no da puntos hasta que alguien la elija.
 
 ### Corregido
 
@@ -59,6 +62,10 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   encaje ordena como decide la empresa: se prepara en segundo plano sin parar el servidor.
 - La Biblioteca cuenta también las ofertas de licitaciones de plataformas agregadas al decir en cuántas se ha usado
   una nota; antes solo contaba las de perfiles de contratante.
+- El precio sugerido y el umbral de anormalidad salen también en la Revisión de un contrato sin lotes. Antes solo salían en
+  Decisiones.
+- Se reconocen más fórmulas de precio: las que llevan subíndices, las de los editores de ecuaciones y «oferta económica más
+  baja / oferta». Antes salían como «Fórmula de precio no reconocida».
 - Las licitaciones en dos fases (procedimiento restringido) entran en el radar mientras se pueda pedir participar. Antes
   no salían hasta que se publicaba el plazo de la oferta, cuando ya solo podía presentarla quien lo había pedido.
 - Cuando la PLACSP vuelve a publicar un expediente agregado con otro número, se actualiza la licitación que ya había en

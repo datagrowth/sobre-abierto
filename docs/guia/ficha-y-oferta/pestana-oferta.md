@@ -80,7 +80,16 @@ la Revisión.
   umbral ni precio sugerido, y tampoco escenarios ni comparación con otras adjudicaciones en euros. Si el guion dice sobre
   qué cantidad se aplica, se ve lo que se ingresaría como mucho; cuando esa cantidad ya incluye la comisión, se calcula
   sobre lo que queda para comprar (de 102.000 € con un 2 %, 2.000 € son comisión). Los ingresos solo salen aquí: la hoja
-  de datos, los valores a teclear y el registro llevan el porcentaje. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
+  de datos, los valores a teclear y el registro llevan el porcentaje. Con el precio escrito salen **los puntos que
+  daría**. Si la fórmula no mira a los demás (la baja hasta un tope, una comisión entre dos límites), son exactos. Si
+  depende de la mejor oferta, van por supuestos: si nadie mejora la vuestra, si la mejor rival hace la baja habitual de
+  los contratos parecidos (la mediana de las que ganaron), si hace una fuerte (el percentil 80) y con el importe que
+  escribas tú. Con menos de cinco contratos parecidos se avisa, y la baja que gana no siempre es la más alta. Hermes
+  dice qué forma tiene la fórmula y la plataforma hace la cuenta; si lo que dice no casa con el texto del pliego, si el
+  guion es de antes o si la fórmula es de otro tipo, no hay puntos hasta que la elijas en **Elegir la fórmula**, con el
+  texto del pliego delante. Tu elección manda sobre la del guion y deja de valer si un guion posterior trae otra fórmula.
+  Si el pliego pone una parte del precio, la cuenta es sobre lo que se oferta. Los puntos solo salen aquí: ni en los
+  documentos ni para Hermes. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
   pudo comprobar** (abierto, con «Lo he comprobado» fila a fila).
 - **Detalle de la oferta** (Guion, Decisiones, Equipo, Memoria y Documentos), en la Oferta
   debajo del asistente, un apartado a la vista. Cerrarlo no pierde lo

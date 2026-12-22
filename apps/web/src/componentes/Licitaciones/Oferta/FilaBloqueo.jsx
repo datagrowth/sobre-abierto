@@ -198,7 +198,8 @@ function PrecioDeFila({ b, idLicitacion, oferta, recargar }) {
       id={idLicitacion}
       lote={b.lote}
       oe={ofertaDeLoteGuion(oferta.guion.datos, b.lote)}
-      sugerido={oferta.precios_sugeridos?.[b.lote] ?? null}
+      sugerido={oferta.precios_sugeridos?.[b.lote ?? ''] ?? null}
+      puntuacion={oferta.puntuacion_precio?.[b.lote ?? ''] ?? null}
       decisiones={oferta.decisiones ?? null}
       onGuardado={recargar}
       conContexto

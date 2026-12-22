@@ -52,6 +52,9 @@ const { copiarPaquetesPresentados } = await import('../../src/dominios/licitacio
 const { aplicarAccionBloqueo } = await import('../../src/dominios/licitaciones/oferta/comprobacionesBloqueos.js');
 const { hojaDeDatos } = await import('../../src/dominios/licitaciones/oferta/hojaDatos.js');
 const { contextoPrecio } = await import('../../src/dominios/licitaciones/oferta/contextoPrecio.js');
+const { estadoOferta } = await import('../../src/dominios/licitaciones/oferta/rutas.js');
+const { ofertaParaAgente } = await import('../../src/dominios/licitaciones/oferta/ofertaAgente.js');
+const { ConsultaOferta } = await import('../../src/dominios/licitaciones/oferta/ofertaAgente.js');
 const { preciosSugeridos } = await import('../../src/dominios/licitaciones/oferta/precioSugerido.js');
 const { OpcionesPrecios, preciosDeLicitacion } = await import('../../src/dominios/licitaciones/precios/index.js');
 const { comprobadoDelPaquete, textoInstrucciones, valoresATeclear } =
@@ -1098,4 +1101,37 @@ test('should_never_tell_agents_the_offered_percentage', async () => {
   const agente = JSON.stringify(await paqueteParaAgente(db, raicesActuales(), id));
 
   assert.doesNotMatch(agente, /\b7 %|siete por ciento/);
+});
+
+test('should_serve_the_formula_of_the_points_and_obey_the_one_a_person_saves_without_telling_agents', async () => {
+  const id = 'p-casoC-67';
+  await casoC(id);
+  const g = guionVigente(db, id)!;
+  const { formula } = g.datos.ofertas_economicas![0]!;
+  const deHermes = { forma: 'proporcional', puntos: 60, tope_baja: null };
+  const oferta = { ...g.datos.ofertas_economicas![0]!, puntuacion: deHermes };
+  const conPuntuacion = { ...GUION, id, ofertas_economicas: [oferta] };
+  assert.equal((await proponerGuion(db, GuionEntrada.parse(conPuntuacion), 'licitaciones')).error, null);
+  const vigente = () => estadoOferta(id).data!.puntuacion_precio['3']!;
+  const precio = () => decisionesDe(db, id)!.datos.ofertas.find((o) => o.lote === '3')!.importe;
+
+  // Act
+  const antes = vigente();
+  resolver(id, { puntuacion: { forma: 'tope_de_baja', puntos: 55, tope_baja: 0.2, formula } });
+  const despues = vigente();
+
+  // Assert
+  assert.deepEqual([antes.puntuacion, antes.origen], [deHermes, 'hermes']);
+  assert.deepEqual(despues.puntuacion, { forma: 'tope_de_baja', puntos: 55, tope_baja: 0.2 });
+  assert.equal(despues.origen, 'persona');
+  assert.equal(precio(), 18_000, 'elegir la fórmula no toca el precio');
+  const agente = ofertaParaAgente(
+    db,
+    nucleo().db,
+    ConsultaOferta.parse({ id, secciones: ['estado', 'decisiones'] }),
+    true,
+    AHORA,
+  );
+  assert.equal(agente.error, null);
+  assert.doesNotMatch(JSON.stringify(agente.data), /tope_de_baja|"puntos":55|18\.?000/);
 });

@@ -103,7 +103,7 @@ const {
   pedirPropuestaDecisiones,
   instruccionesPropuestaDecisiones,
 } = await import('../../src/dominios/licitaciones/oferta/propuestaDecisiones.js');
-const { opcionesDePrecio } = await import('../../src/dominios/licitaciones/oferta/precioSugerido.js');
+const { bajasParecidas, opcionesDePrecio } = await import('../../src/dominios/licitaciones/oferta/precioSugerido.js');
 const { Decisiones } = await import('../../src/dominios/licitaciones/oferta/decisiones.js');
 const { descartarVersionesSinRevisar } = await import('../../src/dominios/licitaciones/propuestas/revision.js');
 
@@ -1550,6 +1550,7 @@ test('should_expose_the_outline_in_the_detail_and_the_memorias_in_the_proposal',
       'presentada_o_vencida',
       'propuesta_decisiones',
       'propuesta_en_curso',
+      'puntuacion_precio',
       'salidas_configurado',
     ].sort(),
   );
@@ -1943,6 +1944,8 @@ test('should_suggest_a_balanced_and_a_maximum_price_below_the_abnormal_threshold
     ganadas: 0.8,
   });
   assert.deepEqual(opcionesDePrecio([], 0.35, 100_000), { equilibrio: null, maxima: null });
+  assert.deepEqual(bajasParecidas([0.1, 0.12, 0.18, 0.2, 0.25, 0.3]), { habitual: 0.19, fuerte: 0.25 });
+  assert.equal(bajasParecidas([]), null);
 });
 
 test('should_keep_the_outline_and_section_examples_of_the_hermes_skill_valid', () => {

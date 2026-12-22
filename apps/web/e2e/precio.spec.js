@@ -277,3 +277,107 @@ test('should_offer_a_percentage_and_never_save_it_as_euros', async ({ page }) =>
   await expect.poll(() => guardados.length).toBe(1);
   expect(guardados[0]).toMatchObject([{ lote: '3', importe: null, unitarios: [], porcentaje: 2 }]);
 });
+
+// El lote 3 a tanto alzado, con lo que dan los contratos parecidos y la fórmula que ve el servidor.
+async function servirPuntos(page, { formula, vigente, guardados }) {
+  await servirFixture(page, 'casoC');
+  const oferta = leerDatos('casoC')[`GET ${API}/oferta`].body;
+  const lote3 = {
+    ...oferta.guion.datos.oferta_economica,
+    lotes: ['3'],
+    formula,
+    presupuesto_base: 34_500,
+    precios_unitarios: [],
+    precio_unitario: null,
+  };
+  const servida = {
+    ...oferta,
+    guion: { ...oferta.guion, datos: { ...oferta.guion.datos, ofertas_economicas: [lote3] } },
+    precios_sugeridos: {
+      3: {
+        base: 34_500,
+        unidad: null,
+        referencia: 'lote',
+        comparables: 12,
+        bajas: { habitual: 0.18, fuerte: 0.25 },
+        ofertas_esperadas: 3,
+        umbral_anormal: null,
+        equilibrio: null,
+        maxima: null,
+        avisos: [],
+      },
+    },
+    puntuacion_precio: { 3: vigente },
+  };
+  await page.route(`**${API}/oferta`, (route) => json(route, servida));
+  await page.route(
+    (url) => url.pathname === `${API}/oferta/decisiones/precio`,
+    (route) => {
+      const { valor } = route.request().postDataJSON();
+      guardados.push(valor);
+      const { formula: _f, ...puntuacion } = valor[0].puntuacion;
+      servida.puntuacion_precio = { 3: { puntuacion, origen: 'persona', motivo: null, propuesta: puntuacion } };
+      return json(route, { version: 2, datos: {}, avisos: [], problemas_otras: [] });
+    },
+  );
+}
+
+test('should_show_the_points_by_scenario_while_typing_the_price', async ({ page }) => {
+  // Arrange
+  const guardados = [];
+  const p = { forma: 'proporcional', puntos: 40, tope_baja: null };
+  await servirPuntos(page, {
+    formula: 'P = 40 × (oferta más baja / oferta que se valora)',
+    vigente: { puntuacion: p, origen: 'hermes', motivo: null, propuesta: p },
+    guardados,
+  });
+  await page.goto(RUTA);
+  const precio = fila(page);
+
+  // Act
+  await precio.getByTestId('precio-lote-3').fill('30.000');
+
+  // Assert
+  await expect(precio.getByTestId('precio-lote-3-puntos-solos')).toContainText('40,00 de 40');
+  await expect(precio.getByTestId('precio-lote-3-puntos-habitual')).toContainText('18 %, 28.290,00 €): 37,72 de 40');
+  await expect(precio.getByTestId('precio-lote-3-puntos-fuerte')).toContainText('25 %, 25.875,00 €): 34,50 de 40');
+  await precio.getByTestId('precio-lote-3-puntos-rival').fill('27.000');
+  await expect(precio.getByTestId('precio-lote-3-puntos')).toContainText('€: 36,00 de 40');
+  expect(guardados).toEqual([]);
+});
+
+test('should_give_no_points_until_a_person_chooses_the_formula', async ({ page }) => {
+  // Arrange: lo que clasificó Hermes no casa con el texto
+  const guardados = [];
+  const formula = 'P = 65 × mín(B; S) / S, con S = 3.450 €';
+  await servirPuntos(page, {
+    formula,
+    vigente: {
+      puntuacion: null,
+      origen: 'hermes',
+      motivo: 'no_coincide',
+      propuesta: { forma: 'proporcional', puntos: 65, tope_baja: null },
+    },
+    guardados,
+  });
+  await page.goto(RUTA);
+  const precio = fila(page);
+  await precio.getByTestId('precio-lote-3').fill('32.775');
+  await expect(precio.getByTestId('precio-lote-3-puntos-motivo')).toContainText('no casa con el texto del pliego');
+  await expect(precio.getByTestId('precio-lote-3-puntos-solos')).toHaveCount(0);
+
+  // Act
+  await precio.getByRole('button', { name: 'Elegir la fórmula' }).click();
+  await precio.getByTestId('precio-lote-3-puntos-forma').selectOption('tope_de_baja');
+  await precio.getByTestId('precio-lote-3-puntos-guardar-formula').click();
+  await expect(precio).toContainText('la baja que ya da todos los puntos');
+  await precio.getByTestId('precio-lote-3-puntos-tope').fill('10');
+  await precio.getByTestId('precio-lote-3-puntos-guardar-formula').click();
+
+  // Assert: la mitad de la baja, la mitad de los puntos; y lo escrito en el precio sigue ahí
+  await expect(precio.getByTestId('precio-lote-3-puntos-exactos')).toContainText('32,50 de 65');
+  await expect(precio.getByTestId('precio-lote-3')).toHaveValue('32.775');
+  expect(guardados[0]).toMatchObject([
+    { lote: '3', puntuacion: { forma: 'tope_de_baja', puntos: 65, tope_baja: 0.1, formula } },
+  ]);
+});
