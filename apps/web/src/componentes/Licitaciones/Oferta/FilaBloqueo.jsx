@@ -26,6 +26,7 @@ import { urlDocumento } from '../../../lib/apiCliente';
 import { licitacionesApi } from '../../../lib/licitacionesApi';
 import { motivoNoMejorar, progresoMemoria } from '../../../lib/memoriaFormato';
 import { ofertaDeLoteGuion } from '../../../lib/ofertaFormato';
+import { descuadreDe, textoDescuadre } from '../../../lib/desglosePrecio';
 import { BLOQUEO_ACCION, bloqueo as testidBloqueo } from '../../../lib/idsPrueba';
 import useAccionAviso from '../../../hooks/useAccionAviso';
 import useTelemetriaTarea from '../../../hooks/useTelemetriaTarea';
@@ -222,8 +223,23 @@ function useTiempoDeFila({ b, idLicitacion, soloLectura, pidiendo, onAbrirCajon 
   return { props, abrir };
 }
 
+// El desglose que no suma el presupuesto es otra fila del mismo lote: el precio se fija en la suya, no dos veces.
+const deDesglose = (b) => b.clave.startsWith('guion_desglose:');
 const precioEnLinea = (b, oferta, soloLectura) =>
-  !soloLectura && b.categoria === 'precio' && Boolean(b.lote) && Boolean(oferta?.guion);
+  !soloLectura && b.categoria === 'precio' && !deDesglose(b) && Boolean(b.lote) && Boolean(oferta?.guion);
+
+// El título no lleva cifras porque también lo lee Hermes: aquí se dice cuánto falta.
+function Descuadre({ b, oferta }) {
+  if (!deDesglose(b) || !oferta?.guion) return null;
+  const texto = textoDescuadre(descuadreDe(ofertaDeLoteGuion(oferta.guion.datos, b.lote)));
+  return (
+    texto && (
+      <div data-testid="bloqueo-descuadre" className="tabular-nums" style={{ fontSize: 12.5, color: TINTA_2 }}>
+        {texto}
+      </div>
+    )
+  );
+}
 
 const SUAVIZAR = { accion: 'suavizar', texto: 'Suavizar' };
 
@@ -338,6 +354,7 @@ export default function FilaBloqueo({
       <Cabecera b={b} />
       {b.coste && <Coste coste={b.coste} />}
       {b.propuesta && <div style={{ fontSize: 12.5, color: TINTA_2 }}>Hermes propone: {b.propuesta.resumen}</div>}
+      <Descuadre b={b} oferta={oferta} />
       <Cita cita={b.cita} pliegos={pliegos} />
       {enLinea && <PrecioDeFila b={b} idLicitacion={idLicitacion} oferta={oferta} recargar={recargar} />}
       {!soloLectura && !a.pidiendo && (

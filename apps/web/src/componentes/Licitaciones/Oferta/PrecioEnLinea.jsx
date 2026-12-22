@@ -23,6 +23,7 @@ import {
   textoUmbral,
   umbralBaja,
 } from '../../../lib/precioEnLinea';
+import { descuadreDe, textoDescuadre } from '../../../lib/desglosePrecio';
 import { precioLote } from '../../../lib/idsPrueba';
 import useGuardarConImpacto from '../../../hooks/useGuardarConImpacto';
 import { Aviso, Boton } from '../../ui';
@@ -188,6 +189,7 @@ export default function PrecioEnLinea({
   const { g, otras, cambio } = useGuardarPrecio({ id, lote, oe, decisiones, fila, apuntar, onGuardado, alGuardar });
   const estado = estadoPrecio({ guardado, borrador: fila, sugerido });
   const umbral = umbralBaja(sugerido, oe);
+  const descuadre = textoDescuadre(descuadreDe(oe));
   const pedirGuardar = () => {
     const r = leerPreciosLote(fila, oe);
     setError(r.error);
@@ -206,6 +208,11 @@ export default function PrecioEnLinea({
         {sucio && <span style={{ color: RIESGO }}>● sin guardar</span>}
       </div>
       <Lineas lote={lote} oe={oe} fila={fila} poner={poner} umbral={umbral} />
+      {descuadre && (
+        <Aviso tono="aviso" testid={`${precioLote(lote)}-descuadre`}>
+          {descuadre}
+        </Aviso>
+      )}
       <div data-testid={`${precioLote(lote)}-umbral`} style={{ fontSize: TIPO.pequeno, color: TINTA_2 }}>
         {textoUmbral(sugerido, oe)}
       </div>

@@ -36,6 +36,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   lengua oficial, vale el de castellano, que es en el que buscan los filtros.
 - **Registro de lo que tarda**: cada petición de la web que pasa de un segundo queda en el log del monitor («petición
   lenta») con su ruta y lo que tardó, para saber qué pantalla va lenta. No lleva nombres, búsquedas ni contenidos.
+- **Aviso cuando el desglose del precio no suma el presupuesto**: si a las líneas que leyó Hermes les falta una parte del
+  contrato, la Revisión dice cuánto y el importe total no sale en los documentos, en los valores a teclear ni en el
+  registro hasta que alguien lo mira y lo acepta. Antes salía un total incompleto sin avisar.
 
 ### Corregido
 

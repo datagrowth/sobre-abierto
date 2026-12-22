@@ -15,6 +15,7 @@ import { obtenerLicitacion, type Db, type FilaLicitacion } from '../store.js';
 import { textoComparable } from '../temas.js';
 import type { EntradasComprobaciones } from './comprobacionesEntradas.js';
 import { MINUTOS_POR_ACCION, huellaDe, type Bloqueo } from './comprobacionesTipos.js';
+import { totalPendiente } from './desglosePrecio.js';
 import { guionVigente } from './guion.js';
 import { ofertaDeLote } from './guionLotes.js';
 import { importeDeLote } from './preciosOferta.js';
@@ -185,13 +186,18 @@ function filaMargen(lote: string | null): Bloqueo {
 }
 
 /** Regla de las comprobaciones: una fila riesgo por lote cuyo precio decidido queda por debajo de su coste estimado. */
-export function reglaMargenPrecio(e: Pick<EntradasComprobaciones, 'guion' | 'decisiones'>): Bloqueo[] {
+export function reglaMargenPrecio(
+  e: Pick<EntradasComprobaciones, 'guion' | 'decisiones'> & Partial<Pick<EntradasComprobaciones, 'guardados'>>,
+): Bloqueo[] {
   if (!e.guion || !e.decisiones) return [];
   const g = e.guion.datos;
   // El mismo importe que la hoja y el paquete (importeDeLote): el margen no puede salir de otra cuenta.
   return e.decisiones.datos.ofertas
     .filter(
-      (o) => !o.pendiente && margenDe(importeDeLote(o, ofertaDeLote(g, o.lote)), o.coste_estimado)?.negativo === true,
+      (o) =>
+        !o.pendiente &&
+        !totalPendiente(g, o.lote, e.guardados ?? new Map()) &&
+        margenDe(importeDeLote(o, ofertaDeLote(g, o.lote)), o.coste_estimado)?.negativo === true,
     )
     .map((o) => filaMargen(o.lote));
 }

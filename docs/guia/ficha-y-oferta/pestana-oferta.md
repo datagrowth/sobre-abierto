@@ -18,7 +18,8 @@ rápidas con opciones reales: personas de Equipo con lo que les falta («docenci
 precios con su baja y el umbral de anormalidad, los tramos del criterio, sí o no.
 
 - Una respuesta rápida se guarda al momento en su sección de las decisiones, sin IA. El precio
-  se escribe o se elige siempre por código (el importe nunca llega a Hermes); un precio por
+  se escribe o se elige siempre por código (Hermes no lee el importe aquí: solo lo recibe al rellenar
+  el modelo de oferta económica); un precio por
   unidad con una sola línea («alumno») se pregunta aquí y, con varias líneas, se fija en su fila de la Revisión.
 - **«Hay que contratarlo»** repregunta: si el pliego no obliga a nombrarlo, cuándo habría que
   acreditarlo si nos proponen (la cláusula de «Si nos proponen» o, si no, 10 días hábiles del art.
@@ -63,7 +64,12 @@ la Revisión.
   sale como riesgo, con el órgano y el expediente de donde viene. Si el crítico ciego da a la
   memoria menos del 70 % de los puntos de juicio de valor, es un riesgo con la nota y su margen
   («entre 28 y 32 si la mesa baja un tramo en cada apartado»). El precio de un lote se fija en la propia fila,
-  con la baja y el umbral en vivo. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
+  con la baja y el umbral en vivo. Si las líneas de precio que leyó Hermes (máximo por cantidad) no suman
+  el presupuesto del lote, con un margen del 1 %, falta o sobra algo en el desglose (una parte fija, por ejemplo): la fila
+  «El desglose del precio no suma el presupuesto» dice cuánto, y el importe total sale como pendiente en la
+  hoja de datos, en los valores a teclear y en el registro, y el paquete no se da por completo, hasta que lo mires en
+  el pliego y lo aceptes con un motivo. El precio por unidad sí sale. Si el guion cambia las cifras, vuelve
+  a preguntarlo. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
   pudo comprobar** (abierto, con «Lo he comprobado» fila a fila).
 - **Detalle de la oferta** (Guion, Decisiones, Equipo, Memoria y Documentos), en la Oferta
   debajo del asistente, un apartado a la vista. Cerrarlo no pierde lo

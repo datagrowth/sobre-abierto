@@ -20,6 +20,7 @@ import {
   textoIndicios,
   textoUnLicitador,
 } from '../../../lib/contextoPrecioFormato';
+import { descuadreDe } from '../../../lib/desglosePrecio';
 import { Aviso, Boton } from '../../ui';
 
 const ERROR_CONFLICTO = 'No se guardó: otra persona guardó decisiones antes que tú.';
@@ -94,7 +95,9 @@ function Coste({ id, lote, oe, decisiones, onGuardado, alGuardar }) {
   useCambiosSinGuardar(`decisiones.coste.${lote ?? 'unico'}`, sucio);
   const g = useGuardarCoste({ id, lote, decisiones, onGuardado, alGuardar });
   const oferta = ofertas.find((o) => (o.lote ?? null) === (lote ?? null));
-  const margen = sucio ? null : avisoMargen(importeDeOferta(oferta, oe), oferta?.coste_estimado ?? null);
+  // Con un desglose que no suma el presupuesto, el importe está incompleto: el margen saldría de otra cuenta.
+  const margen =
+    sucio || descuadreDe(oe) ? null : avisoMargen(importeDeOferta(oferta, oe), oferta?.coste_estimado ?? null);
   const enviar = () => {
     const r = leerCoste(s.texto);
     if (r.error) return g.setError(r.error);

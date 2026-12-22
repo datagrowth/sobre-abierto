@@ -134,3 +134,51 @@ test('should_reject_a_price_above_the_lot_maximum_without_writing', async ({ pag
   await expect(fila(page).getByTestId('precio-lote-3-estado')).toHaveAttribute('data-estado', 'pendiente');
   expect(escrituras).toEqual([]);
 });
+
+// El guion del lote 3 con una bolsa de horas que solo es parte del presupuesto, y la fila que da el servidor.
+async function servirDescuadre(page) {
+  await servirFixture(page, 'casoC');
+  const datos = leerDatos('casoC');
+  const oferta = datos[`GET ${API}/oferta`].body;
+  const comprobaciones = datos[`GET ${API}/comprobaciones`].body;
+  const lote3 = {
+    ...oferta.guion.datos.oferta_economica,
+    lotes: ['3'],
+    presupuesto_base: 10_000,
+    precios_unitarios: [{ concepto: 'Bolsa de horas', unidad: 'hora', maximo: 25, cantidad: 80 }],
+  };
+  const guion = { ...oferta.guion, datos: { ...oferta.guion.datos, ofertas_economicas: [lote3] } };
+  const fila = {
+    clave: 'guion_desglose:3',
+    categoria: 'precio',
+    lote: '3',
+    gravedad: 'riesgo',
+    titulo: 'El desglose del precio del lote 3 no suma el presupuesto',
+    cita: null,
+    actor: 'tu',
+    accion: { tipo: 'fijar_precio', destino: 'precio-lote-3' },
+    propuesta: null,
+    minutos: 1,
+    estado: 'abierto',
+    huella: 'descuadre-lote-3',
+  };
+  await page.route(`**${API}/oferta`, (route) => json(route, { ...oferta, guion }));
+  await page.route(`**${API}/comprobaciones`, (route) =>
+    json(route, { ...comprobaciones, bloqueos: [...comprobaciones.bloqueos, fila] }),
+  );
+}
+
+test('should_say_how_much_is_missing_when_the_breakdown_does_not_add_up_to_the_budget', async ({ page }) => {
+  // Arrange
+  await servirDescuadre(page);
+
+  // Act
+  await page.goto(RUTA);
+
+  // Assert: la fila dice cuánto falta y no repite el formulario, que está en la del precio con su aviso
+  const descuadre = page.getByTestId('bloqueo-guion_desglose:3');
+  await expect(descuadre.getByTestId('bloqueo-descuadre')).toContainText('faltan 8.000,00 €');
+  await expect(descuadre.getByTestId('precio-lote-3-guardar')).toHaveCount(0);
+  await expect(fila(page).getByTestId('precio-lote-3-descuadre')).toContainText('faltan 8.000,00 €');
+  expect(page.__escrituras).toEqual([]);
+});

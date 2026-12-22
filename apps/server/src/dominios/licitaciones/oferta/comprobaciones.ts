@@ -46,6 +46,7 @@ import {
   type Gravedad,
 } from './comprobacionesTipos.js';
 import { reglaMargenPrecio } from './contextoPrecio.js';
+import { reglaDesglose } from './desglosePrecio.js';
 import {
   coherenciaCompromisos,
   noPrometerDe,
@@ -83,6 +84,7 @@ const REGLAS: readonly ((e: EntradasComprobaciones) => Bloqueo[])[] = [
   reglasDesfases,
   reglaMemoriaPromete,
   reglaDatosAnexo,
+  reglaDesglose,
   reglaMargenPrecio,
   reglaAdjudicacion,
   reglasMemoriaComprobaciones,
