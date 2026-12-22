@@ -7,9 +7,9 @@ const PORCENTAJE = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 4 });
 /** «2 %», «2,5 %». */
 export const textoPorcentaje = (n: number): string => `${PORCENTAJE.format(n)} %`;
 
-const TIENE_CIFRA = /\d/;
+const CIFRAS = /\d+(?:[.,]\d+)*/g;
 // «2.500» es dos mil quinientos: con punto, dos decimales como mucho.
-const PORCENTAJE_SOLO = /^\D*?(-?)\s*(\d{1,3}(?:,\d{1,4}|\.\d{1,2})?)\D*$/;
+const ES_PORCENTAJE = /^\d{1,3}(?:,\d{1,4}|\.\d{1,2})?$/;
 
 /**
  * El porcentaje que escribe una persona cuando es eso lo que se oferta: «2 %», «2», «un 2,5 por ciento», «0». null si
@@ -17,10 +17,11 @@ const PORCENTAJE_SOLO = /^\D*?(-?)\s*(\d{1,3}(?:,\d{1,4}|\.\d{1,2})?)\D*$/;
  */
 export function porcentajeDeTexto(texto: string): number | null {
   const t = texto.trim();
-  if (!TIENE_CIFRA.test(t) || /€|\beuros?\b|\bbajas?\b|\bdescuento\b/i.test(t)) return null;
-  const m = PORCENTAJE_SOLO.exec(t);
-  if (!m || m[1]) return null;
-  return Number(m[2]!.replace(',', '.'));
+  if (/€|\beuros?\b|\bbajas?\b|\bdescuento\b/i.test(t)) return null;
+  const [cifra, ...otras] = t.match(CIFRAS) ?? [];
+  if (!cifra || otras.length || !ES_PORCENTAJE.test(cifra)) return null;
+  if (/[-−]$/.test(t.slice(0, t.indexOf(cifra)).trimEnd())) return null;
+  return Number(cifra.replace(',', '.'));
 }
 
 const decimalesDe = (n: number): number => String(n).split('.')[1]?.length ?? 0;
