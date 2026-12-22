@@ -6,6 +6,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+## [0.3.0] - 2026-12-22
+
 ### Añadido
 
 - **Recuperación de intervalos PLACSP** por fuente y días UTC, automática ante bloqueos de fechas conocidas
