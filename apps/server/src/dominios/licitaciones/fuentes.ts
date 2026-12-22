@@ -27,7 +27,7 @@ export const RITMOS: Record<FuenteActiva, Ritmo> = {
   boe: { corto: 'Boletín Oficial del Estado (BOE)', sinNovedadesHoras: 96, minutos: 180 },
 };
 
-/** Las que no traen los pliegos: que falten no quiere decir que la plataforma no los publique. */
+/** Las que no siempre traen los pliegos: que falten no quiere decir que la plataforma no los publique. */
 export const SIN_PLIEGOS: readonly FuenteRadar[] = ['cataluna', 'boe'];
 export const sinPliegos = (fuente: FuenteRadar): boolean => SIN_PLIEGOS.includes(fuente);
 

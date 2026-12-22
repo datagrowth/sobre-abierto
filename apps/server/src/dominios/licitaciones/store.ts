@@ -77,6 +77,11 @@ CREATE INDEX IF NOT EXISTS anuncios_boe_estado ON anuncios_boe(estado, fecha);
 CREATE TABLE IF NOT EXISTS fuentes_comparadas (
   fuente TEXT NOT NULL, id TEXT NOT NULL, clave TEXT, titulo TEXT NOT NULL, organo TEXT NOT NULL, url TEXT,
   estado TEXT NOT NULL, fecha_limite TEXT, primera_en TEXT NOT NULL, PRIMARY KEY (fuente, id));
+-- Dónde está el detalle de cada licitación catalana y lo último que se leyó de él (cataluna/detalles.ts). publicacion: la
+-- vigente; leida: aquella de la que son los datos.
+CREATE TABLE IF NOT EXISTS detalles_cataluna (
+  uuid TEXT PRIMARY KEY, url TEXT NOT NULL, publicacion TEXT NOT NULL, leida TEXT, datos TEXT,
+  intentos INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS adjudicaciones (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL, resultado TEXT, fecha TEXT, ofertas REAL,
   oferta_min REAL, oferta_max REAL, adjudicatario_nif TEXT, adjudicatario_nombre TEXT,

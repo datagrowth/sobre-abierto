@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FUENTES_PLACSP, fuentesDelEstado, lineasProcedencia, NOMBRE_FUENTE } from './fuentesFormato.js';
+import { FUENTES_PLACSP, fuentesDelEstado, lineasProcedencia, NOMBRE_FUENTE, textoDetalles } from './fuentesFormato.js';
 
 const PLACSP = { fuente: 'perfiles', url: 'https://placsp.example/1' };
 const BOE = { fuente: 'boe', url: 'https://boe.example/1' };
@@ -8,6 +8,13 @@ const BOE = { fuente: 'boe', url: 'https://boe.example/1' };
 test('should_name_every_source_and_keep_the_gazette_out_of_placsp', () => {
   assert.equal(NOMBRE_FUENTE.boe, 'Boletín Oficial del Estado (BOE)');
   assert.deepEqual(Object.keys(FUENTES_PLACSP), ['perfiles', 'agregadas']);
+});
+
+test('should_say_how_many_tenders_still_lack_their_documents', () => {
+  assert.equal(textoDetalles(null), null);
+  assert.equal(textoDetalles({ pendientes: 0, fallidos: 0 }), null);
+  assert.match(textoDetalles({ pendientes: 1, fallidos: 0 }), /^1 oportunidad espera sus pliegos y criterios\./);
+  assert.match(textoDetalles({ pendientes: 12, fallidos: 2 }), /^12 oportunidades esperan .* los de 2 oportunidades: /);
 });
 
 test('should_find_the_sources_with_the_ingestion_running_or_stopped', () => {
