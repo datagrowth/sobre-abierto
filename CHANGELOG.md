@@ -27,12 +27,13 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   la PLACSP no da de las catalanas.
 - **Euskadi como fuente directa del radar**, apagada de serie (`LICITACIONES_FUENTE_EUSKADI`). Lee cada 3 horas lo que está
   abierto en la contratación pública de Euskadi, también lo que la PLACSP no recoge, y la ficha de cada licitación nueva o
-  cambiada: los CPV, los lotes, la hora del plazo, los pliegos con sus anexos y aclaraciones, y los criterios.
+  cambiada: los CPV, los lotes, la hora del plazo, los pliegos con sus anexos y aclaraciones, y los criterios. Al
+  juntarla con la copia de la PLACSP, los lotes a los que esta da códigos propios se reconocen por su nombre, y un mismo
+  pliego con dos direcciones sale una vez.
 - **Una sola licitación aunque llegue por varias fuentes**: si comparten la clave de origen, los datos se juntan en la
   que ya existía, con su id, su carpeta y su ficha. Manda la plataforma que publica el expediente y las demás completan
   lo que no trae; las adjudicaciones no se cuentan dos veces. Si una fuente da el título en castellano y otra en otra
-  lengua oficial, vale el de castellano, que es en el que buscan los filtros. Los lotes a los que la PLACSP da códigos
-  propios se reconocen por su nombre, y un mismo pliego con dos direcciones sale una vez.
+  lengua oficial, vale el de castellano, que es en el que buscan los filtros.
 
 ### Corregido
 
