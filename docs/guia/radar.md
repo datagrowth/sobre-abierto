@@ -31,7 +31,14 @@ abierto simplificado: complementa a la PLACSP, no la sustituye.
   espera en Nuevas, con el enlace a su ficha, y no se descarta por no tener pliegos.
 - Si el BOE anuncia un plazo más largo que el conocido, se aplica. Nunca acorta uno.
 - Las correcciones de errores y los anuncios que no enlazan a su ficha o cuyo plazo no se entiende no crean
-  licitaciones: quedan apuntados para revisarlos.
+  licitaciones: quedan por revisar.
+
+En **Ajustes › Fuentes y filtros › Lo que anuncia el BOE** se ve, de los últimos 30 días, cuántos anuncios están ya en la
+PLACSP, cuántos solo en el BOE y cuántos hay que comprobar porque la PLACSP tiene otra licitación del mismo órgano y
+expediente con distinto enlace (no se juntan solas). Debajo, los anuncios por revisar, de cualquier fecha, con su
+enlace al boletín; **Dar por revisado** los quita de la lista y no crea ninguna licitación. La cuenta sale también en modo
+`comparar`, para decidir si compensa activar la fuente. En la ficha de cada licitación, el bloque **Datos** dice si la
+ha anunciado el BOE, solo o además de la PLACSP.
 
 Los datos son de la Agencia Estatal Boletín Oficial del Estado ([aviso legal](https://www.boe.es/informacion/aviso_legal/index.php)),
 adaptados por Sobre Abierto. Solo es oficial el texto publicado en [boe.es](https://www.boe.es).

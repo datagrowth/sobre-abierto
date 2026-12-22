@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { FUENTES_PLACSP, fuentesDelEstado, lineasProcedencia, NOMBRE_FUENTE } from './fuentesFormato.js';
+
+const PLACSP = { fuente: 'perfiles', url: 'https://placsp.example/1' };
+const BOE = { fuente: 'boe', url: 'https://boe.example/1' };
+
+test('should_name_every_source_and_keep_the_gazette_out_of_placsp', () => {
+  assert.equal(NOMBRE_FUENTE.boe, 'Boletín Oficial del Estado (BOE)');
+  assert.deepEqual(Object.keys(FUENTES_PLACSP), ['perfiles', 'agregadas']);
+});
+
+test('should_find_the_sources_with_the_ingestion_running_or_stopped', () => {
+  const fuentes = { boe: {} };
+  assert.equal(fuentesDelEstado({ ingesta: { estado: { fuentes } } }), fuentes);
+  assert.equal(fuentesDelEstado({ ingesta: { estado: null, fuentes } }), fuentes);
+  assert.deepEqual(fuentesDelEstado(null), {});
+});
+
+test('should_say_nothing_when_placsp_is_the_only_source', () => {
+  assert.deepEqual(lineasProcedencia({ ...PLACSP, procedencia: [PLACSP] }), []);
+  assert.deepEqual(lineasProcedencia(PLACSP), [], 'una respuesta sin procedencia no rompe la ficha');
+});
+
+test('should_warn_when_only_the_gazette_has_announced_it', () => {
+  const [linea, ...mas] = lineasProcedencia({ fuente: 'boe', url: PLACSP.url, procedencia: [BOE] });
+  assert.deepEqual(mas, []);
+  assert.match(linea.texto, /solo la ha anunciado el BOE/);
+  assert.deepEqual(
+    linea.enlaces.map((e) => e.url),
+    [PLACSP.url, BOE.url],
+  );
+});
+
+test('should_tell_the_gazette_apart_from_the_platform_that_publishes_it', () => {
+  // La trajo antes el BOE: sigue siendo de la PLACSP en cuanto la entrega.
+  const textos = (f) => lineasProcedencia(f).map((l) => l.texto);
+  assert.deepEqual(textos({ fuente: 'boe', url: PLACSP.url, procedencia: [BOE, PLACSP] }), [
+    'También la ha anunciado el BOE.',
+  ]);
+  const agregada = { fuente: 'agregadas', url: 'https://ccaa.example/1' };
+  assert.deepEqual(textos({ ...agregada, procedencia: [agregada, BOE] }), [
+    'Publicada en una plataforma autonómica o local, agregada a la PLACSP.',
+    'También la ha anunciado el BOE.',
+  ]);
+});
