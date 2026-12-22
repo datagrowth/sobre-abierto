@@ -1,4 +1,5 @@
-// Con qué fórmula se puntúa el precio: lo que clasifica Hermes, contrastado con el texto. Fórmulas y cifras inventadas.
+// Con qué fórmula se puntúa el precio: lo que clasifica Hermes, contrastado con el texto. Las fórmulas van escritas como
+// las escriben los órganos; las cifras son inventadas.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { OfertaEconomicaLoteData } from '../../src/dominios/licitaciones/oferta/guion.js';
