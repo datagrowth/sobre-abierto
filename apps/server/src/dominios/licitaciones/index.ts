@@ -74,6 +74,7 @@ import { resumenRegeneracion, vueltaRegeneracion } from './fichaRegeneracion.js'
 import path from 'node:path';
 import type { OrigenMetricas } from '../../nucleo/hermes/metricas.js';
 import { fichasRecientes } from './fichaMetricas.js';
+import { prepararCalibracion } from './encajeCalibracion.js';
 import {
   instruccionesResumen,
   PayloadResumen,
@@ -945,6 +946,8 @@ export function iniciarLicitaciones(): void {
   repararPliegosGuardados().catch((err: unknown) =>
     log.warn('reparación de ZIP guardados como PDF fallida', { error: errorMessage(err) }),
   );
+  // Para que quien abra Oportunidades después de un reinicio no espere a la calibración.
+  prepararCalibracion(dbLicitaciones());
   if (!config.licitaciones.activo) {
     log.info('ingesta de licitaciones desactivada (LICITACIONES_ACTIVO=0)');
     setInterval(() => {

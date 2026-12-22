@@ -69,7 +69,9 @@ Reglas de convivencia:
 - **Nada caro se calcula dos veces.** SQLite es síncrono: mientras una consulta tarda, el servidor no atiende a nadie.
   Por eso el histórico de precios de cada CPV de 2 cifras se lee una vez y se guarda en memoria (lo que trae la
   ingesta, que va en otro hilo, entra en la estadística en menos de media hora) y de cada licitación seguida se
-  recuerda qué barreras la dejaron fuera hasta que llega otra ficha u otro descarte.
+  recuerda qué barreras la dejaron fuera hasta que llega otra ficha u otro descarte. La calibración del encaje, que
+  recorre todas las decisiones, se hace a trozos en segundo plano y mientras tanto vale la anterior. Lo que aun así
+  pasa de un segundo queda en el log (`nucleo/peticionesLentas.ts`).
 
 ## Del radar a la oferta
 
@@ -284,6 +286,10 @@ descargan al abrirlas (`lazy` en `App.jsx` y `PropuestasVista.jsx`). Los fichero
 nombre, así que el servidor los sirve con caché de un año (`immutable`) y comprimidos (brotli o gzip, igual que
 `/api` y `/hermes-vault`; `/mcp` no, porque responde en streaming). Si tras un despliegue una pestaña abierta pide
 una sección que ya no existe, la web se recarga sola para traer la nueva.
+
+Los eventos de la plataforma dicen a la pantalla abierta que hay algo nuevo y ella vuelve a pedir sus datos. Los que
+llegan seguidos se agrupan (`apps/web/src/lib/agrupar.js`): una recarga al momento y, mientras sigan llegando, una
+cada segundo y medio como mucho.
 
 ## Biblioteca de Conocimiento
 

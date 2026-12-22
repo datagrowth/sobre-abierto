@@ -58,6 +58,10 @@ variables obligatorias (sin ellas Compose no arranca) son las que van sin coment
 `MONITOR_BASIC_AUTH_*` debe ser distinto del login del dashboard de Hermes: Hermes lee su propio
 entorno y no recibe el del monitor.
 
+Si la web va lenta, `$DC logs $MON | grep "petición lenta"` dice qué rutas han pasado de un segundo,
+cuánto han tardado y si quien las pidió se fue antes de tener la respuesta (`cortada`). Mientras una consulta lenta
+trabaja, las demás peticiones esperan.
+
 ## Dominios
 
 Publica solo `hermes-monitor`, puerto `3110`, con HTTPS (`https://plataforma.example.com`). Por

@@ -121,6 +121,27 @@ test('should_show_the_four_tabs_and_dim_what_hermes_discarded', async ({ page })
   await expect(page.getByTestId('oportunidades-pestana-desiertas')).toHaveText('Desiertas');
 });
 
+test('should_reload_the_list_twice_at_most_for_a_burst_of_events', async ({ page }) => {
+  // Arrange
+  const consultas = await servirLista(page);
+  await page.goto(LISTA);
+  await expect(page.locator(`tr[data-fila="${CASO_E}"]`)).toBeVisible();
+  const antes = consultas.length;
+
+  // Act: una criba de 40 avisa una vez por licitación; por el socket llegan de una en una
+  await page.evaluate(async () => {
+    for (let i = 0; i < 40; i += 1) {
+      window.dispatchEvent(new CustomEvent('plataforma', { detail: { tipo: 'licitacion.criba', recurso: `p-${i}` } }));
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  });
+  await expect.poll(() => consultas.length - antes).toBe(2);
+  await page.waitForTimeout(2000);
+
+  // Assert: una al momento y otra con lo que trajeron las demás
+  expect(consultas.length - antes).toBe(2);
+});
+
 test('should_mark_a_pending_one_that_looks_like_a_deserted_one_that_someone_followed', async ({ page }) => {
   // Arrange
   await servirLista(page);
