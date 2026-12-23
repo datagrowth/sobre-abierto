@@ -105,9 +105,11 @@ function useRevision(consulta, version, activa) {
 
 const OPCIONES_COMUNIDAD = COMUNIDADES.map(([key, label]) => ({ key, label }));
 
+// Un <fieldset> no baja por defecto del ancho mínimo de su contenido, y con una etiqueta larga todos los grupos se
+// salían de la columna: de ahí min-w-0. grid-cols-1 hace lo mismo con las rejillas de dentro.
 function Grupo({ titulo, children }) {
   return (
-    <fieldset className="grid gap-1 border-0 p-0 m-0">
+    <fieldset className="grid grid-cols-1 gap-1 min-w-0 border-0 p-0 m-0">
       <legend className="text-leyenda font-bold text-tinta mb-1.5 p-0">{titulo}</legend>
       {children}
     </fieldset>
@@ -185,13 +187,13 @@ function ListaEtiquetas({ lista, onChange, nombre, etiqueta }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {lista.map((x) => (
-        <Chip key={x} title={etiqueta(x).titulo}>
-          <span>{etiqueta(x).texto}</span>
+        <Chip key={x} title={etiqueta(x).titulo} className="max-w-full">
+          <span className="min-w-0 truncate">{etiqueta(x).texto}</span>
           <button
             type="button"
             aria-label={`Quitar «${x}» de ${nombre}`}
             onClick={() => onChange(lista.filter((y) => y !== x))}
-            className="inline-flex bg-transparent border-0 p-0 text-tinta-2 cursor-pointer"
+            className="inline-flex shrink-0 items-center bg-transparent border-0 p-0 text-tinta-2 cursor-pointer"
           >
             <X size={12} aria-hidden="true" />
           </button>
@@ -201,14 +203,14 @@ function ListaEtiquetas({ lista, onChange, nombre, etiqueta }) {
   );
 }
 
-function Etiquetas({ lista, onChange, nombre, etiqueta = (x) => ({ texto: x, titulo: undefined }) }) {
+function Etiquetas({ lista, onChange, nombre, etiqueta = (x) => ({ texto: x, titulo: x }) }) {
   const [texto, setTexto] = useState('');
   const anadir = () => {
     onChange(anadirEtiqueta(lista, texto));
     setTexto('');
   };
   return (
-    <div className="grid gap-1.5">
+    <div className="grid grid-cols-1 gap-1.5">
       <ListaEtiquetas lista={lista} onChange={onChange} nombre={nombre} etiqueta={etiqueta} />
       <Entrada
         aria-label={`Añadir a ${nombre}`}
@@ -256,7 +258,7 @@ function BuscadorCpv({ lista, onChange, etiqueta }) {
   };
   const abierta = texto.trim() !== '' && sugerencias.length > 0;
   return (
-    <div className="grid gap-1.5">
+    <div className="grid grid-cols-1 gap-1.5">
       <ListaEtiquetas lista={lista} onChange={onChange} nombre="los prefijos CPV" etiqueta={etiqueta} />
       <div className="relative">
         <Entrada
@@ -328,7 +330,7 @@ function Filtros({ f, pestana, opiniones }) {
   const { filtros, cambiar, restablecer } = f;
   const cpv = useDescripcionesCpv(filtros.cpv);
   return (
-    <div aria-label="Filtros" role="group" className="grid gap-4 content-start text-tabla">
+    <div aria-label="Filtros" role="group" className="grid grid-cols-1 gap-4 content-start text-tabla">
       {pestana === 'por_revisar' && (
         <Grupo titulo="Opinión de Hermes">
           <Casillas
