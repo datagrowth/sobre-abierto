@@ -1,8 +1,9 @@
 // El Pipeline sobre la respuesta real de GET /pipeline (e2e/datos): cinco columnas, la
 // tarjeta mínima con su carpeta de Drive, abrir la ficha desde la tarjeta, la vista lista con su
 // CSV y el aviso de lo que está por revisar.
+import { Buffer } from 'node:buffer';
 import { test, expect } from '@playwright/test';
-import { entrarComo, leerDatos, persona, servirFixture, USUARIOS } from './api.js';
+import { desbordeHorizontal, entrarComo, leerDatos, persona, servirFixture, USUARIOS } from './api.js';
 
 const CASO_E = 'p-91000080';
 const COLUMNAS = ['en_preparacion', 'lista_para_firmar', 'presentada', 'en_evaluacion', 'resuelta'];
@@ -217,4 +218,145 @@ test('should_show_a_reader_that_it_is_overdue_without_the_steps', async ({ page 
   const fila = page.getByTestId('pipeline-lista').locator(`[data-fila="${CASO_E}"]`);
   await expect(fila).toContainText('Plazo vencido');
   await expect(fila.getByRole('button', { name: /^(Registrar|Descartar)/ })).toHaveCount(0);
+});
+
+// Sin memoria por lote: el CASO_B. El CASO_E pide una para el lote 2 y otra para el 4.
+const CASO_B = 'p-91000740';
+const PDF = { name: 'Memoria presentada.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 inventado') };
+const SUBIDA = {
+  ...{ memoria: 9, borrador: 9, version: 4, ruta: 'x.pdf', reconocidos: 0, total: 0, paginas: 1, avisos: [] },
+  ...{ aprende: false, evalua: false, sustituye: null },
+};
+const botonSubir = (page, id) =>
+  page.getByTestId(`tarjeta-${id}`).getByRole('button', { name: /^Subir memoria presentada/ });
+const rutaSubida = (id) => `/api/licitaciones/licitaciones/${id}/oferta/memoria/presentada`;
+
+/** Guarda lo que llega a la subida de la memoria presentada y responde como el servidor. */
+async function servirSubida(page, id) {
+  const subidas = [];
+  await page.route(
+    (url) => url.pathname === rutaSubida(id),
+    (route) => {
+      subidas.push(route.request().postDataBuffer().toString('latin1'));
+      return route.fulfill({ status: 201, json: SUBIDA });
+    },
+  );
+  return subidas;
+}
+
+test('should_upload_the_presented_memory_from_its_card @movil', async ({ page }) => {
+  // Arrange
+  await servirFixture(page, 'casoB');
+  const subidas = await servirSubida(page, CASO_B);
+  await page.goto('/#/pipeline');
+
+  // Act: también con el teclado, y sin abrir la ficha
+  await botonSubir(page, CASO_B).press('Enter');
+  const dialogo = page.getByTestId('subir-presentada-tarjeta');
+  await expect(dialogo.getByTestId('subir-presentada-panel-comun')).toBeVisible();
+  await expect(dialogo.getByRole('combobox')).toHaveCount(0);
+  expect(await desbordeHorizontal(page)).toBeLessThanOrEqual(0);
+  await dialogo.getByLabel('Memoria presentada (PDF o Word)').setInputFiles(PDF);
+  await dialogo.getByTestId('subir-presentada-enviar-comun').click();
+
+  // Assert
+  await expect(dialogo).toContainText('Subida como la memoria presentada (v4)');
+  expect(subidas).toHaveLength(1);
+  expect(subidas[0]).toContain('Memoria presentada.pdf');
+  expect(subidas[0]).not.toContain('name="lote"');
+  await dialogo.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await expect(dialogo).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/pipeline$/);
+});
+
+test('should_ask_which_lot_when_the_specifications_want_a_memory_for_each', async ({ page }) => {
+  // Arrange
+  await servirFixture(page, 'casoE');
+  const subidas = await servirSubida(page, CASO_E);
+  await page.goto('/#/pipeline');
+
+  // Act
+  await botonSubir(page, CASO_E).click();
+
+  // Assert: nada que subir hasta elegir el lote
+  const dialogo = page.getByTestId('subir-presentada-tarjeta');
+  const lote = dialogo.getByRole('combobox', { name: /^Lote/ });
+  await expect(lote.getByRole('option')).toHaveText([
+    'Elige el lote',
+    'Lote 2',
+    'Lote 4',
+    'Una común a todos los lotes',
+  ]);
+  await expect(dialogo.getByLabel('Memoria presentada (PDF o Word)')).toHaveCount(0);
+
+  // Act
+  await lote.selectOption({ label: 'Lote 4' });
+  await dialogo.getByLabel('Memoria presentada (PDF o Word)').setInputFiles(PDF);
+  await dialogo.getByTestId('subir-presentada-enviar-4').click();
+
+  // Assert
+  await expect(dialogo).toContainText('Subida como la memoria presentada (v4)');
+  expect(subidas[0]).toMatch(/name="lote"\r\n\r\n4\r\n/);
+
+  // Act: y una común, que va sin lote
+  await lote.selectOption({ label: 'Una común a todos los lotes' });
+  await dialogo.getByLabel('Memoria presentada (PDF o Word)').setInputFiles(PDF);
+  await dialogo.getByTestId('subir-presentada-enviar-comun').click();
+  await expect.poll(() => subidas.length).toBe(2);
+  expect(subidas[1]).not.toContain('name="lote"');
+});
+
+test('should_say_that_the_new_one_replaces_the_one_already_presented', async ({ page }) => {
+  // Arrange: el lote 2 ya tiene la suya
+  await servirFixture(page, 'casoE');
+  const ruta = `/api/licitaciones/licitaciones/${CASO_E}/oferta`;
+  const { body } = leerDatos('casoE')[`GET ${ruta}`];
+  const memorias = [{ ...body.memorias[0], version: 3, lote: '2', presentada: true }, ...body.memorias];
+  await page.route(
+    (url) => url.pathname === ruta,
+    (route) => route.fulfill({ json: { ...body, memorias } }),
+  );
+  await page.goto('/#/pipeline');
+
+  // Act
+  await botonSubir(page, CASO_E).click();
+  const dialogo = page.getByTestId('subir-presentada-tarjeta');
+  const lote = dialogo.getByRole('combobox', { name: /^Lote/ });
+  await lote.selectOption({ label: 'Lote 2' });
+
+  // Assert
+  await expect(dialogo).toContainText('Ya hay una presentada (v3). Si subes otra, la sustituye');
+  await lote.selectOption({ label: 'Lote 4' });
+  await expect(dialogo).not.toContainText('Ya hay una presentada');
+});
+
+test('should_say_why_the_presented_memory_cannot_be_uploaded_now', async ({ page }) => {
+  await servirFixture(page, 'casoB');
+  await page.route(
+    (url) => url.pathname === `/api/licitaciones/licitaciones/${CASO_B}/oferta`,
+    (route) => route.fulfill({ status: 500, json: { error: 'internal_error', message: 'La base está ocupada.' } }),
+  );
+  await page.goto('/#/pipeline');
+
+  await botonSubir(page, CASO_B).click();
+
+  await expect(page.getByTestId('subir-presentada-tarjeta')).toContainText('La base está ocupada.');
+});
+
+test('should_not_offer_a_reader_to_upload_the_presented_memory', async ({ page }) => {
+  await servirFixture(page, 'casoE');
+  await entrarComo(page, persona(USUARIOS[2]));
+
+  await page.goto('/#/pipeline');
+
+  await expect(page.getByTestId(`tarjeta-${CASO_E}`)).toBeVisible();
+  await expect(botonSubir(page, CASO_E)).toHaveCount(0);
+});
+
+test('should_say_that_the_folder_button_opens_drive', async ({ page }) => {
+  await servirFixture(page, 'casoE');
+
+  await page.goto('/#/pipeline');
+
+  await expect(page.getByTestId(`tarjeta-drive-${CASO_E}`)).toHaveText('Drive');
 });

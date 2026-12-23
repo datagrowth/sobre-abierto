@@ -90,7 +90,7 @@ function Presentada({ id, m, onCambio }) {
 }
 
 // lote: el de la memoria presentada si el pliego pide una por lote (null: la común).
-function Panel({ id, lote = null, onCambio, onCerrar }) {
+export function PanelSubirPresentada({ id, lote = null, onCambio, onCerrar }) {
   const entrada = useRef(null);
   const [archivo, setArchivo] = useState(null);
   const [notas, setNotas] = useState('');
@@ -171,7 +171,7 @@ function Panel({ id, lote = null, onCambio, onCerrar }) {
         >
           Subir como presentada
         </Boton>
-        <Boton onClick={onCerrar}>Cancelar</Boton>
+        <Boton onClick={onCerrar}>{aviso?.tono === 'info' ? 'Cerrar' : 'Cancelar'}</Boton>
       </div>
       <div style={{ ...apagado, marginTop: 6 }}>
         Si encuentra los títulos de los apartados del guion la reparte por apartados; si no, la guarda entera. Ya no se
@@ -219,7 +219,7 @@ export function BotonSubirPresentada({ id, lote = null, porLotes = false, hay = 
           {textoBotonPresentada(lote, porLotes)}
         </Boton>
       </div>
-      {abierto && <Panel id={id} lote={lote} onCambio={onCambio} onCerrar={() => setAbierto(false)} />}
+      {abierto && <PanelSubirPresentada id={id} lote={lote} onCambio={onCambio} onCerrar={() => setAbierto(false)} />}
     </>
   );
 }

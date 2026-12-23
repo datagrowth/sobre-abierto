@@ -6,6 +6,15 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Subir la memoria presentada desde la tarjeta del Pipeline**, sin entrar en la pestaña Oferta de la ficha. Si el pliego pide una
+  memoria por lote, primero se elige el lote.
+
+### Cambiado
+
+- El botón de la carpeta en las tarjetas del Pipeline dice «Drive»: abre la carpeta y no sirve para subir archivos.
+
 ### Corregido
 
 - El Pipeline marca las ofertas que se han quedado sin presentar: con el plazo pasado, la tarjeta de «En preparación» o «Lista para
