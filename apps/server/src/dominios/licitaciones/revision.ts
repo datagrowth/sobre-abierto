@@ -30,7 +30,7 @@ type PestanaRevision = (typeof PESTANAS_REVISION)[number];
 const OPINIONES = ['interesa', 'revisar', 'descartar'] as const;
 type Opinion = (typeof OPINIONES)[number];
 
-const lista = <T extends z.ZodType<string, string>>(item: T) =>
+export const lista = <T extends z.ZodType<string, string>>(item: T) =>
   z
     .string()
     .optional()

@@ -11,7 +11,7 @@ export type Responsable = { id: number; nombre: string };
 // Una base de licitaciones abierta sin la del núcleo al lado (los tests de cada dominio) no tiene
 // usuarios: sin la tabla, ninguna oferta tiene responsable.
 const conUsuarios = new WeakMap<Db, boolean>();
-function hayUsuarios(db: Db): boolean {
+export function hayUsuarios(db: Db): boolean {
   let hay = conUsuarios.get(db);
   if (hay === undefined) {
     hay =

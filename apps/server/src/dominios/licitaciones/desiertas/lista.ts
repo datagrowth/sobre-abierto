@@ -10,10 +10,11 @@ import { evaluarFila, semaforo, type FilaEvaluable, type Semaforo } from '../gon
 import { COLUMNAS_LOTES } from '../lotes.js';
 import { RESULTADOS_ADJUDICADOS } from '../placsp/codigos.js';
 import { normalizar, pasaResuelto, type FiltrosData } from '../prefiltro.js';
-import { filtrosDe, FiltroRevision, ordenadas } from '../revision.js';
+import { filtrosDe, FiltroRevision, lista, ordenadas } from '../revision.js';
 import { sqlConocida, type Db } from '../store.js';
 import { tituloCorto } from '../tituloCorto.js';
 import { encajeDesierta, type EncajeDesierta } from './encaje.js';
+import { contactosApuntados, ESTADOS_CONTACTO, type SeguimientoContacto, type YaContactado } from './contacto.js';
 import { condicionDesierta } from './tabla.js';
 
 const log = logger('licitaciones');
@@ -41,6 +42,8 @@ export const FiltroDesiertas = FiltroRevision.pick({
   orden: z.enum(ORDENES).optional(),
   // Lo que no tiene dato de afinidad no llega a ningún mínimo.
   afinidad_min: z.coerce.number().int().min(1).max(100).optional(),
+  // Cómo va el contacto con el órgano: lo que nadie ha tocado está «sin_contactar».
+  contacto: lista(z.enum(ESTADOS_CONTACTO)),
 });
 
 export type ItemDesierta = {
@@ -69,6 +72,9 @@ export type ItemDesiertaDeLaLista = ItemDesierta & {
   // El que tendríamos con los datos de hoy; null si no se pudo calcular.
   encaje: EncajeDesierta | null;
   contacto: ContactoOrgano | null;
+  // Lo que ha apuntado quien le escribe, y si ya se le escribió por otra. No sale de esta lista.
+  seguimiento: SeguimientoContacto;
+  ya_contactado: YaContactado | null;
   // La ficha en la plataforma que publica, para consultar el contacto allí cuando no lo trae el feed.
   url: string | null;
 };
@@ -254,17 +260,21 @@ function organosDe(db: Db, filas: Fila[]): Map<number, string> {
 // Lo que ponen las fuentes autonómicas cuando no publican el órgano: no son todos el mismo.
 const SIN_NOMBRE = normalizarOrgano('Órgano sin nombre');
 
-/** Cuántos contratos más se le han quedado desiertos al órgano de cada fila; null si no se sabe qué órgano es. */
-function otrasDesiertasEn(db: Db, delPeriodo: Fila[]): (x: Fila) => number | null {
-  // Sin NIF, el nombre con su superior: «Alcaldía» o «Área de Cultura» pueden ser de cualquier ayuntamiento.
+// Con qué se reconoce al órgano de cada fila: su NIF o, sin él, su nombre con el superior («Alcaldía» o «Área de Cultura»
+// pueden ser de cualquier ayuntamiento); null si no se sabe.
+function clavesDeOrgano(db: Db, filas: Fila[]): (x: Fila) => string | null {
   const organos = organosDe(
     db,
-    delPeriodo.filter((x) => !x.organo_nif),
+    filas.filter((x) => !x.organo_nif),
   );
-  const claveDe = (x: Fila) => {
+  return (x) => {
     const nombre = organos.get(x.fila) ?? null;
     return x.organo_nif || (nombre === SIN_NOMBRE ? null : nombre);
   };
+}
+
+/** Cuántos contratos más se le han quedado desiertos al órgano de cada fila; null si no se sabe qué órgano es. */
+function otrasDesiertasEn(delPeriodo: Fila[], claveDe: (x: Fila) => string | null): (x: Fila) => number | null {
   const porOrgano = new Map<string, Set<string>>();
   for (const x of delPeriodo) {
     const clave = claveDe(x);
@@ -284,9 +294,13 @@ function semaforoDe(evals: Evaluacion[], lotes: string[], todos: boolean): Semaf
 }
 
 // El encaje de una fila con lo que exige su lote. Un fallo la deja sin encaje y no tumba la lista.
-function encajesDe(db: Db, perfil: PerfilEmpresaData | null, delPeriodo: Fila[], ahoraMs: number) {
+function encajesDe(
+  db: Db,
+  perfil: PerfilEmpresaData | null,
+  otrasDesiertas: ReturnType<typeof otrasDesiertasEn>,
+  ahoraMs: number,
+) {
   const ctx = contextoEncaje(db, perfil, ahoraMs);
-  const otrasDesiertas = otrasDesiertasEn(db, delPeriodo);
   return (x: Fila, afinidad: Afinidad, guardada: Guardada): EncajeDesierta | null => {
     try {
       const lotes_interes = x.lote ? JSON.stringify([{ id: x.lote, motivo: 'Quedó desierto' }]) : null;
@@ -362,7 +376,10 @@ function afinidadesDe(db: Db, filas: Fila[], perfil: PerfilEmpresaData | null, a
 export function listaDesiertas(db: Db, f: z.infer<typeof FiltroDesiertas>, ahoraMs = Date.now()): ListaDesiertas {
   // `comunidad` es un prefijo de NUTS, como el de Ajustes › Filtros. Solo la página pasa a ItemDesierta.
   const delPeriodo = filasDelPeriodo(db, { ahoraMs });
-  const filas = queCumplen(delPeriodo, { ...filtrosDe(f), nuts_prefijos: f.comunidad ?? [] }, f.texto);
+  const contactos = contactosApuntados(db);
+  const filas = queCumplen(delPeriodo, { ...filtrosDe(f), nuts_prefijos: f.comunidad ?? [] }, f.texto).filter(
+    (x) => !f.contacto || f.contacto.includes(contactos.de(x).estado),
+  );
   const perfil = leerPerfilEmpresa(db)?.perfil ?? null;
   const { afinidad_min: minima } = f;
   // Por fecha y sin una mínima basta con medir las de la página.
@@ -377,7 +394,8 @@ export function listaDesiertas(db: Db, f: z.infer<typeof FiltroDesiertas>, ahora
   const desde = (f.pagina - 1) * f.limite;
   const pagina = todas.slice(desde, desde + f.limite);
   const leer = db.prepare(SQL_GUARDADA);
-  const encaje = encajesDe(db, perfil, delPeriodo, ahoraMs);
+  const organoDe = clavesDeOrgano(db, delPeriodo);
+  const encaje = encajesDe(db, perfil, otrasDesiertasEn(delPeriodo, organoDe), ahoraMs);
   const afinidades = deTodas ?? afinidadesDe(db, pagina, perfil, ahoraMs);
   const items = aItems(db, pagina).map((item, i) => {
     const x = pagina[i]!;
@@ -388,6 +406,8 @@ export function listaDesiertas(db: Db, f: z.infer<typeof FiltroDesiertas>, ahora
       afinidad,
       encaje: encaje(x, afinidad, guardada),
       contacto: contactoDe(guardada),
+      seguimiento: contactos.de(x),
+      ya_contactado: contactos.porOtra(x, organoDe(x)),
       url: x.url,
     };
   });
