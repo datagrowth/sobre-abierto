@@ -23,6 +23,7 @@ import {
 } from './prefiltro.js';
 import { leerLotesInteres } from './lotes.js';
 import { SQL_CON_ERROR, tituloCorto } from './pipeline.js';
+import { conPosibleDuplicada } from './duplicadas.js';
 import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion } from './valoracion.js';
 
 // Por fecha de cierre, la más cercana primero. Lo que descartó Hermes (criba «descartar» o ficha «No go») va a
@@ -111,6 +112,8 @@ export type ItemRevision = {
   desierta_de: string | null;
   // La añadió una persona porque no la traía ninguna fuente, aunque después haya llegado.
   a_mano: boolean;
+  // Puede ser la misma que otra guardada (duplicadas.ts).
+  posible_duplicada: boolean;
 };
 export type ListaRevision = {
   total: number;
@@ -212,7 +215,12 @@ const SIN_PLAZO = '9999';
 const opinionDe = (r: Fila): Opinion =>
   opinionQueManda({ de_hermes: Boolean(r.de_hermes), decision_ficha: r.decision_ficha, veredicto_ia: r.veredicto_ia });
 
-function aItem(r: Fila, enPliego: EnPliego | null, encaje: Encaje | null, valoracion: Valoracion | null): ItemRevision {
+function aItem(
+  r: Fila,
+  enPliego: EnPliego | null,
+  encaje: Encaje | null,
+  valoracion: Valoracion | null,
+): Omit<ItemRevision, 'posible_duplicada'> {
   const opinion = opinionDe(r);
   return {
     id: r.id,
@@ -368,9 +376,13 @@ export function listaRevision(
         .map((x) => x.r)
     : porPlazo;
   const pagina = vistas.slice(desde, desde + f.limite);
+  const duplicadas = conPosibleDuplicada(db);
   return {
     total: vistas.length,
-    items: pagina.map((r) => aItem(r, enPliego(r), encaje(r), valoraciones.de(r))),
+    items: pagina.map((r) => ({
+      ...aItem(r, enPliego(r), encaje(r), valoraciones.de(r)),
+      posible_duplicada: duplicadas.has(r.id),
+    })),
     cuentas,
     opiniones,
     orden: porEncaje ? 'encaje' : 'plazo',

@@ -11,6 +11,7 @@ import { cpvsTexto, guardarClasificacion, rellenarClasificacion, SQL_CLASIFICACI
 import { indexarTexto, rellenarBuscador, SQL_BUSCADOR } from './buscador.js';
 import { SQL_BUSQUEDAS } from './busquedasTabla.js';
 import { SQL_ACTAS_MERCADO } from './actasMercadoTabla.js';
+import { SQL_DUPLICADAS } from './duplicadasTabla.js';
 import { SQL_PREGUNTAS_PLIEGO } from './preguntasPliegoTabla.js';
 import { finContrato, guardarContratos, rellenarContratos, SQL_CONTRATOS } from './contratos.js';
 import { SQL_INDICES, SQL_RENOVACIONES } from './indices/tabla.js';
@@ -307,7 +308,7 @@ CREATE TABLE IF NOT EXISTS oferta_hilo (
   id INTEGER PRIMARY KEY, licitacion_id TEXT NOT NULL, pregunta TEXT, autor TEXT NOT NULL, tipo TEXT NOT NULL,
   texto TEXT NOT NULL, datos TEXT, estado TEXT, creado_en TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS oferta_hilo_licitacion ON oferta_hilo(licitacion_id, id);
-${SQL_CLASIFICACION}${SQL_BUSCADOR}${SQL_BUSQUEDAS}${SQL_PARTICIPACIONES}${SQL_ACTAS_MERCADO}${SQL_CONTRATOS}${SQL_INDICES}${SQL_CALIDAD}${SQL_RENOVACIONES}${SQL_DESIERTAS}${SQL_PREGUNTAS_PLIEGO}${SQL_CLAVES}`;
+${SQL_CLASIFICACION}${SQL_BUSCADOR}${SQL_BUSQUEDAS}${SQL_PARTICIPACIONES}${SQL_ACTAS_MERCADO}${SQL_CONTRATOS}${SQL_INDICES}${SQL_CALIDAD}${SQL_RENOVACIONES}${SQL_DESIERTAS}${SQL_PREGUNTAS_PLIEGO}${SQL_CLAVES}${SQL_DUPLICADAS}`;
 
 // Índices sobre columnas que añade la migración: van después de ella.
 // licitaciones_organo_norm y _dir3: antecedentes y comparables del mismo órgano cuando no

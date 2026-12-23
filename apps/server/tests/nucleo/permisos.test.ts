@@ -177,7 +177,15 @@ test('should_let_an_editor_add_a_tender_by_hand_but_not_a_lector', async () => {
     'no se ha guardado; buscarla sí puede',
   );
   const editor = await entrar('editor@example.com');
-  assert.equal((await pedir(editor, 'POST', '/api/licitaciones/alta-manual', alta)).status, 201);
+  const nueva = await pedir(editor, 'POST', '/api/licitaciones/alta-manual', alta);
+  assert.equal(nueva.status, 201);
+
+  // Tampoco dice si dos que se parecen son la misma: al unirlas se quita una.
+  for (const que of ['unir', 'distinta']) {
+    const ruta = `/api/licitaciones/licitaciones/${nueva.body['id']}/${que}`;
+    assert.equal((await pedir(lector, 'POST', ruta, { otra: 'p-30000001' })).status, 403, que);
+    assert.notEqual((await pedir(editor, 'POST', ruta, { otra: 'p-30000001' })).status, 403, que);
+  }
 });
 
 test('should_give_403_to_a_lector_saving_decisions_but_let_them_read', async () => {

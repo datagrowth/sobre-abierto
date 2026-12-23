@@ -2,6 +2,8 @@
 // comunes (responder, invalido, fallo) son del núcleo.
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import { dbLicitaciones } from './db.js';
+import { idVigente } from './duplicadas.js';
 import { ES_ID_LICITACION } from './idLicitacion.js';
 
 const Id = z.string().regex(ES_ID_LICITACION);
@@ -11,7 +13,7 @@ export function confirmado(req: Request): boolean {
   return req.query['confirmar'] === '1';
 }
 
-/** Valida el :id de licitación de la ruta antes de llamar al manejador. */
+/** Valida el :id de licitación de la ruta antes de llamar al manejador. Si se unió a otra, le da el de la que quedó. */
 export function conId(fn: (id: string, req: Request, res: Response) => void) {
   return (req: Request, res: Response): void => {
     const id = Id.safeParse(req.params['id']);
@@ -19,7 +21,7 @@ export function conId(fn: (id: string, req: Request, res: Response) => void) {
       res.status(400).json({ error: 'invalid_input', message: 'Id de licitación no válido.' });
       return;
     }
-    fn(id.data, req, res);
+    fn(idVigente(dbLicitaciones(), id.data), req, res);
   };
 }
 

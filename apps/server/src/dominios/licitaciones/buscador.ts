@@ -36,6 +36,11 @@ export function indexarTexto(
   ).run(f.rowid, l.titulo, l.organo.nombre, l.expediente, lotes);
 }
 
+/** Saca del índice una licitación que se va a borrar. Va antes de borrarla, en la misma transacción. */
+export function quitarTexto(db: Db, id: string): void {
+  db.prepare('DELETE FROM busca_texto WHERE rowid = (SELECT rowid FROM licitaciones WHERE id = ?)').run(id);
+}
+
 /** Relleno de una vez con lo que ya había (arreglo de store.ts, después del de los lotes). */
 export function rellenarBuscador(db: Db): void {
   db.exec(`INSERT OR REPLACE INTO busca_texto (rowid, titulo, organo, expediente, lotes)

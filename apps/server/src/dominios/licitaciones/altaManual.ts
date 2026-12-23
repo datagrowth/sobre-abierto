@@ -8,6 +8,7 @@ import { normalizarOrgano } from './antecedentes/texto.js';
 import { claveOrigen, expedienteComparable } from './claves.js';
 import { SOLO_A_MANO } from './fuentes.js';
 import { ES_ID_LICITACION } from './idLicitacion.js';
+import { marcarDistintas, posiblesDuplicadas } from './duplicadas.js';
 import { guardarDeFuente } from './observaciones.js';
 import { seguirLicitacion } from './oportunidades.js';
 import type { LicitacionData } from './placsp/mapper.js';
@@ -183,6 +184,8 @@ export function anadirAMano(db: Db, e: AltaManualData): ResultadoAlta {
       const id = `x-${crypto.randomBytes(6).toString('hex')}`;
       guardarDeFuente(db, licitacionDe(id, e));
       seguirLicitacion(db, id);
+      // Las que se parecen ya las ha visto quien la añade, o no se habría llegado aquí.
+      for (const x of posiblesDuplicadas(db, id)) marcarDistintas(db, id, x.id);
       log.info('licitación añadida a mano', { licitacion: id });
       return { nueva: true, id };
     })

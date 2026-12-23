@@ -137,6 +137,17 @@ function apuntar(db: Db, id: string, l: LicitacionData, mapper: number | null, p
   ).run(l.fuente, l.atom_id, id, l.actualizada_en, JSON.stringify(l), mapper, ahora, primera ?? ahora);
 }
 
+/** Apunta como la versión de su fuente lo que solo consta en la fila, antes de que la licitación tenga varias. */
+function apuntarFila(db: Db, fila: FilaLicitacion): void {
+  // Las retiradas anteriores a `licitaciones_bajas` solo constan en la fila.
+  if (fila.borrada_en) apuntarBaja(db, fila.atom_id, { cuando: fila.borrada_en, motivo: fila.borrada_motivo });
+  const { mapper } = JSON.parse(fila.datos) as { mapper?: number };
+  apuntar(db, fila.id, desdeFila(fila), mapper ?? 0, fila.vista_en);
+}
+
+const tieneFuentes = (db: Db, id: string): boolean =>
+  db.prepare('SELECT 1 FROM licitacion_fuentes WHERE licitacion_id = ? LIMIT 1').get(id) !== undefined;
+
 const numero = (v: Version) => Number(/\d+$/.exec(v.l.id)?.[0] ?? NaN);
 const acabada = (v: Version) => v.baja !== null || v.l.estado === 'ANUL';
 
@@ -201,20 +212,25 @@ export function guardarDeFuente(
 ): { id: string; guardado: Guardado } {
   const id = idCanonico(db, l);
   const dePlacsp = l.fuente === 'perfiles' || l.fuente === 'agregadas';
-  const varias = db.prepare('SELECT 1 FROM licitacion_fuentes WHERE licitacion_id = ? LIMIT 1').get(id) !== undefined;
+  const varias = tieneFuentes(db, id);
   if (id === l.id && dePlacsp && !varias) return { id, guardado: guardarLicitacion(db, l, origen) };
   const conocida = versionConocida(db, l);
   if (conocida && Date.parse(conocida) > Date.parse(l.actualizada_en)) return { id, guardado: 'igual' };
   const fila = varias ? null : obtenerLicitacion(db, id);
-  if (fila && fila.atom_id !== l.atom_id) {
-    // Las retiradas anteriores a `licitaciones_bajas` solo constan en la fila.
-    if (fila.borrada_en) apuntarBaja(db, fila.atom_id, { cuando: fila.borrada_en, motivo: fila.borrada_motivo });
-    const { mapper } = JSON.parse(fila.datos) as { mapper?: number };
-    apuntar(db, id, desdeFila(fila), mapper ?? 0, fila.vista_en);
-  }
+  if (fila && fila.atom_id !== l.atom_id) apuntarFila(db, fila);
   apuntar(db, id, l, sinPliegos(l.fuente) && !l.documentos.length ? null : VERSION_MAPPER);
   guardarClave(db, id, l.url);
   return { id, guardado: recomponer(db, id, l, origen) };
+}
+
+/** Pasa a `queda` lo que han dicho las fuentes de `sobra` y sus claves: lo siguiente que digan irá a ella. */
+export function pasarFuentes(db: Db, sobra: string, queda: string): void {
+  for (const id of [sobra, queda]) {
+    const fila = tieneFuentes(db, id) ? null : obtenerLicitacion(db, id);
+    if (fila) apuntarFila(db, fila);
+  }
+  db.prepare('UPDATE licitacion_fuentes SET licitacion_id = ? WHERE licitacion_id = ?').run(queda, sobra);
+  db.prepare('UPDATE OR IGNORE licitacion_claves SET licitacion_id = ? WHERE licitacion_id = ?').run(queda, sobra);
 }
 
 /** Las licitaciones de una fuente de las que otra ha dicho algo después de `desde`. */
