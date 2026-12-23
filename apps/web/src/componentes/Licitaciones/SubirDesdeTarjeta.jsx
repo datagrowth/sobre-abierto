@@ -10,7 +10,24 @@ import { PanelSubirPresentada } from './Oferta/SubirMemoriaPresentada';
 // Vale para todos los lotes, y se sube sin decir ninguno.
 const COMUN = 'comun';
 
-function Subida({ id, o, onHecho, onCerrar }) {
+// Antes de subirla: a cuál sustituye o, si la oferta sigue en preparación, que no es el sitio de los borradores.
+function Antes({ o, yaHay }) {
+  if (yaHay)
+    return (
+      <Aviso tono="aviso">
+        Ya hay una presentada (v{yaHay.version}). Si subes otra, la sustituye y la anterior queda en el historial.
+      </Aviso>
+    );
+  if (o.presentada_o_vencida) return null;
+  return (
+    <Aviso tono="aviso">
+      Aún no consta como presentada. Súbela solo si es la que se entregó: las versiones de trabajo se descartan. Si es
+      un borrador, súbelo en la pestaña Oferta de la ficha.
+    </Aviso>
+  );
+}
+
+function Subida({ id, o, fase, onFase, onHecho, onCerrar }) {
   const lotes = o.memoria_lotes ?? [];
   const [elegido, setElegido] = useState(lotes.length ? '' : COMUN);
   const lote = elegido === COMUN ? null : elegido;
@@ -19,7 +36,14 @@ function Subida({ id, o, onHecho, onCerrar }) {
     <>
       {lotes.length > 0 && (
         <Campo etiqueta="Lote" ayuda="El pliego pide una memoria para cada lote.">
-          <Selector value={elegido} onChange={(e) => setElegido(e.target.value)}>
+          <Selector
+            value={elegido}
+            disabled={fase === 'subiendo'}
+            onChange={(e) => {
+              setElegido(e.target.value);
+              onFase(null);
+            }}
+          >
             <option value="" disabled>
               Elige el lote
             </option>
@@ -32,13 +56,9 @@ function Subida({ id, o, onHecho, onCerrar }) {
           </Selector>
         </Campo>
       )}
-      {yaHay && (
-        <Aviso tono="aviso">
-          Ya hay una presentada (v{yaHay.version}). Si subes otra, la sustituye y la anterior queda en el historial.
-        </Aviso>
-      )}
+      {elegido && fase !== 'subida' && <Antes o={o} yaHay={yaHay} />}
       {/* Con otro lote se empieza de cero: el archivo elegido era para el anterior. */}
-      {elegido && <PanelSubirPresentada key={elegido} id={id} lote={lote} onCambio={onHecho} onCerrar={onCerrar} />}
+      {elegido && <PanelSubirPresentada key={elegido} {...{ id, lote, onCerrar, onFase }} onCambio={onHecho} />}
     </>
   );
 }
@@ -46,11 +66,13 @@ function Subida({ id, o, onHecho, onCerrar }) {
 /** tarjeta: la del tablero. onHecho: tras subirla. */
 export default function SubirDesdeTarjeta({ tarjeta, onHecho, onCerrar }) {
   const carga = useCarga(() => licitacionesApi.oferta(tarjeta.id), [tarjeta.id]);
+  const [fase, setFase] = useState(null);
+  const cerrar = () => fase !== 'subiendo' && onCerrar();
   return (
     <Dialogo
       abierto
       titulo={`Subir la memoria presentada · ${tarjeta.expediente}`}
-      onCerrar={onCerrar}
+      onCerrar={cerrar}
       ancho={560}
       testid="subir-presentada-tarjeta"
     >
@@ -61,11 +83,13 @@ export default function SubirDesdeTarjeta({ tarjeta, onHecho, onCerrar }) {
           <Subida
             id={tarjeta.id}
             o={carga.data ?? {}}
+            fase={fase}
+            onFase={setFase}
             onHecho={() => {
               carga.recargar();
               onHecho();
             }}
-            onCerrar={onCerrar}
+            onCerrar={cerrar}
           />
         )}
       </div>

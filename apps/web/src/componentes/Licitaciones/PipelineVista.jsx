@@ -142,6 +142,8 @@ function Tarjeta({ t, onAbrir, mover }) {
       onDragEnd={mover?.alTerminar}
       className={clases(
         'relative grid gap-1.5 min-w-0 px-3 py-2.5 rounded-tarjeta border border-borde bg-lienzo hover:border-borde-control focus-within:border-tinta',
+        // Con «Mover» abierto, su menú va por encima de los botones de la tarjeta de debajo.
+        'has-[[aria-expanded=true]]:z-10',
         mover && 'cursor-grab active:cursor-grabbing',
       )}
     >
@@ -171,7 +173,7 @@ function Tarjeta({ t, onAbrir, mover }) {
       <Cierre t={t} />
       {mover && <PasosVencida t={t} onMover={mover.onMover} />}
       {mover && (
-        <span className="relative z-[1] -mx-1.5">
+        <span className="relative z-[1] justify-self-start -mx-1.5">
           <Boton
             variante="texto"
             tamano="pequeno"
@@ -255,7 +257,8 @@ function Tablero({ columnas, onAbrir, onMover, onSubir }) {
     ? {
         alEmpezar: setArrastrada,
         alTerminar: () => setArrastrada(null),
-        ...{ onMover, onSubir },
+        onMover,
+        onSubir,
         destinos: (t) => destinosDe(t.columna, columnas),
       }
     : null;

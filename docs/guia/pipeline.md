@@ -23,7 +23,8 @@ ofrece los dos pasos que quedan, **Registrar la presentación** o **Descartar** 
 Una vez descartada sale del Pipeline y, como la pestaña Descartadas de Oportunidades solo enseña lo que sigue en plazo, se
 vuelve a ella por su ficha.
 **Subir memoria presentada**, en cada tarjeta, sube el PDF o el Word que se entregó, también con el plazo vencido. Es lo mismo
-que en la pestaña Oferta de la ficha; si el pliego pide una memoria por lote, primero se elige el lote. Lo ven `editor` y
+que hacerlo desde la ficha; si el pliego pide una memoria por lote, primero se elige el lote. No es para borradores: al subirla
+se descartan las versiones de trabajo, y el diálogo lo avisa si la oferta aún no consta como presentada. Lo ven `editor` y
 `admin`. El botón **Drive** solo abre la carpeta: ahí no se sube nada a la plataforma.
 **Mover una tarjeta** (arrastrándola o con su botón **Mover**, para teclado y móvil) hace la acción
 real, para que el tablero no contradiga lo registrado: a Presentada abre el registro de la

@@ -89,8 +89,9 @@ function Presentada({ id, m, onCambio }) {
   );
 }
 
-// lote: el de la memoria presentada si el pliego pide una por lote (null: la común).
-export function PanelSubirPresentada({ id, lote = null, onCambio, onCerrar }) {
+// lote: el de la memoria presentada si el pliego pide una por lote (null: la común). onFase: 'subiendo', 'subida' o 'fallo',
+// para el diálogo que lo contiene: subir un Word puede tardar, y si se cierra antes nadie sabría si ha fallado.
+export function PanelSubirPresentada({ id, lote = null, onCambio, onCerrar, onFase }) {
   const entrada = useRef(null);
   const [archivo, setArchivo] = useState(null);
   const [notas, setNotas] = useState('');
@@ -103,7 +104,18 @@ export function PanelSubirPresentada({ id, lote = null, onCambio, onCerrar }) {
     if (entrada.current) entrada.current.value = '';
     return textoSubidaPresentada(r);
   };
-  const subir = () => hacer(() => licitacionesApi.subirMemoriaPresentada(id, archivo, notas.trim(), lote), hecha);
+  const enviar = async () => {
+    onFase?.('subiendo');
+    try {
+      const r = await licitacionesApi.subirMemoriaPresentada(id, archivo, notas.trim(), lote);
+      onFase?.('subida');
+      return r;
+    } catch (e) {
+      onFase?.('fallo');
+      throw e;
+    }
+  };
+  const subir = () => hacer(enviar, hecha);
   const clave = `${id}-${lote ?? 'comun'}`;
   return (
     <section
@@ -171,7 +183,9 @@ export function PanelSubirPresentada({ id, lote = null, onCambio, onCerrar }) {
         >
           Subir como presentada
         </Boton>
-        <Boton onClick={onCerrar}>{aviso?.tono === 'info' ? 'Cerrar' : 'Cancelar'}</Boton>
+        <Boton onClick={onCerrar} disabled={ocupado}>
+          {aviso?.tono === 'info' ? 'Cerrar' : 'Cancelar'}
+        </Boton>
       </div>
       <div style={{ ...apagado, marginTop: 6 }}>
         Si encuentra los títulos de los apartados del guion la reparte por apartados; si no, la guarda entera. Ya no se
