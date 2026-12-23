@@ -59,12 +59,16 @@ ninguno), hasta 10 en total y cada uno con su lote. La ficha también los enseñ
 ## Desiertas
 
 La pestaña **Desiertas** enseña los contratos que no se adjudicaron, para ver qué compra cada órgano y no consigue y
-estar atento a si lo vuelve a publicar.
+estar atento a si lo vuelve a publicar. Salen primero los que más se parecen a lo que hacemos.
 
 - **Qué entra.** Cada lote (o el contrato entero, si no tiene lotes) con un resultado desierto en la PLACSP, provisional
   o definitivo, de los últimos 12 meses por la fecha del resultado, y ninguno adjudicado. Tampoco sale lo retirado de la
   PLACSP. La fila dice qué pasó («No se presentó nadie», «Se presentó 1 y
   no valió», «Se presentaron 3 y ninguna valió», «Sin dato de ofertas»), con el importe del lote y el órgano.
+- **Orden.** La columna **Temática** (más abajo) dice de 0 a 100 cuánto se parece el lote desierto a lo que hemos presentado.
+  Van primero los más parecidos y, a igual temática, los más recientes. Pulsando **Fecha** o **Temática** se cambia el orden,
+  otro clic lo invierte y se recuerda durante la sesión. Sin perfil de empresa ni nada presentado, va por fecha.
+- **Temática mínima** deja solo los que llegan a 20, 40, 60 u 80. De serie no filtra; con un mínimo, lo que no tiene dato no sale.
 - **Filtros.** Valen los de Oportunidades que tienen sentido en algo ya resuelto: la búsqueda, la comunidad autónoma,
   el importe por lote, los CPV, las palabras clave y las que descartan, el tipo de contrato y las lenguas. No valen la
   opinión de Hermes, «Qué puntúa» ni la búsqueda en los pliegos. Sin CPV ni palabras clave, entra cualquier tema.
@@ -89,7 +93,7 @@ estar atento a si lo vuelve a publicar.
   adjudicación directa que no pasa por la PLACSP), no hay nada que ver.
 
 Las desiertas del sector que se acaban de conocer y las que vuelven a salir también llegan en el
-[resumen por correo](plazos-y-avisos.md).
+[resumen por correo](plazos-y-avisos.md), que va por fecha y no mira la temática.
 
 ## Oportunidades por estado
 

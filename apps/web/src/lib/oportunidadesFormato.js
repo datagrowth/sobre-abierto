@@ -98,9 +98,9 @@ export function consultaRevision({
 
 /**
  * La consulta de GET /desiertas: los filtros de Oportunidades que valen para algo ya resuelto. No llevan ni la
- * pestaña, ni la opinión de Hermes, ni qué puntúa, ni la búsqueda en los pliegos.
+ * pestaña, ni la opinión de Hermes, ni qué puntúa, ni la búsqueda en los pliegos; sí la temática mínima.
  */
-export function consultaDesiertas({ texto = '', filtros, pagina = 1, limite = 50 }) {
+export function consultaDesiertas({ texto = '', filtros, orden = null, pagina = 1, limite = 50 }) {
   const q = new URLSearchParams({ pagina: String(pagina), limite: String(limite) });
   if (texto.trim()) q.set('texto', texto.trim());
   const f = filtros ?? filtrosIniciales(null);
@@ -108,6 +108,8 @@ export function consultaDesiertas({ texto = '', filtros, pagina = 1, limite = 50
   if (f.importe_min !== null) q.set('importe_min', String(f.importe_min));
   if (f.importe_max !== null) q.set('importe_max', String(f.importe_max));
   for (const k of ['cpv', 'palabras', 'excluir', 'tipos', 'idiomas']) if (f[k].length) q.set(k, f[k].join(','));
+  if (f.afinidad_min) q.set('afinidad_min', String(f.afinidad_min));
+  if (orden) q.set('orden', `${orden.clave}.${orden.sentido}`);
   return q.toString();
 }
 
@@ -185,7 +187,8 @@ export function conFilasVistas(consulta, n) {
 /** El orden a la vista: el que ha elegido la persona o, si no, el que ha puesto el servidor. */
 export function ordenALaVista(elegido, delServidor) {
   if (elegido) return elegido;
-  return delServidor === 'encaje' ? { clave: 'encaje', sentido: 'desc' } : { clave: 'cierre', sentido: 'asc' };
+  // Por cierre, lo más próximo primero; en lo demás, lo más alto o lo más reciente.
+  return delServidor === 'plazo' ? { clave: 'cierre', sentido: 'asc' } : { clave: delServidor, sentido: 'desc' };
 }
 
 /**

@@ -66,6 +66,7 @@ test('should_have_no_serious_accessibility_violations_in_oportunidades-desiertas
     ofertas: 2,
     que_paso: 'Se presentaron 2 y ninguna valió',
     encontrada_id: null,
+    afinidad: { valor: 64, detalle: 'Título: 40 de 60, lo más parecido es «Curso de datos» · CPV: 24 de 40' },
   };
   const items = [
     { ...base, id: 'p-7|2', licitacion_id: 'p-7', lote: '2', avisar: false },
@@ -87,7 +88,7 @@ test('should_have_no_serious_accessibility_violations_in_oportunidades-desiertas
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ total: items.length, items }),
+        body: JSON.stringify({ total: items.length, items, orden: 'tematica' }),
       }),
   );
   await page.goto('/#/oportunidades/desiertas');

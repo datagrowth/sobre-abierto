@@ -82,6 +82,7 @@ const DESIERTA = {
   que_paso: 'Se presentaron 2 y ninguna valió',
   avisar: false,
   encontrada_id: null,
+  afinidad: { valor: 64, detalle: 'Título: 40 de 60, lo más parecido es «Curso de datos» · CPV: 24 de 40' },
 };
 
 async function servirDesiertas(page, items = [DESIERTA], total = items.length) {
@@ -96,7 +97,11 @@ async function servirDesiertas(page, items = [DESIERTA], total = items.length) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ total, items: items.slice(desde, desde + Number(q.get('limite'))) }),
+        body: JSON.stringify({
+          total,
+          items: items.slice(desde, desde + Number(q.get('limite'))),
+          orden: 'tematica',
+        }),
       });
     },
   );

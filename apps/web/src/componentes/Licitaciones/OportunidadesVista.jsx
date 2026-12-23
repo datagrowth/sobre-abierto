@@ -38,10 +38,11 @@ import usePersistente from '../../hooks/usePersistente';
 import { ir } from '../../hooks/useRuta';
 import useAnchoPantalla from '../../hooks/useAnchoPantalla';
 import useFilasVistas from '../../hooks/useFilasVistas';
-import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Tabla, Vacio } from '../ui';
+import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Selector, Tabla, Vacio } from '../ui';
 import DescarteTipificado from './DescarteTipificado';
 import GuardarBusqueda from './GuardarBusqueda';
 import DescargarCsv from '../comun/DescargarCsv';
+import CeldaTematica from './CeldaTematica';
 import DesiertasVista from './DesiertasVista';
 
 function useFiltros() {
@@ -74,6 +75,10 @@ function useFiltros() {
   };
 }
 
+const MINIMOS_TEMATICA = [
+  { valor: '', texto: 'Cualquiera' },
+  ...[20, 40, 60, 80].map((n) => ({ valor: n, texto: `${n} o más` })),
+];
 const OPCIONES_COMUNIDAD = COMUNIDADES.map(([key, label]) => ({ key, label }));
 
 function Grupo({ titulo, children }) {
@@ -325,6 +330,17 @@ function Filtros({ f, pestana, opiniones }) {
           </small>
         </Grupo>
       )}
+      {pestana === 'desiertas' && (
+        <Grupo titulo="Temática mínima">
+          <Selector
+            opciones={MINIMOS_TEMATICA}
+            value={filtros.afinidad_min ?? ''}
+            onChange={(e) => cambiar('afinidad_min', Number(e.target.value) || null)}
+            aria-label="Temática mínima"
+            data-testid="filtro-afinidad"
+          />
+        </Grupo>
+      )}
       <Grupo titulo="Comunidad autónoma">
         <div className="max-h-[220px] overflow-y-auto pr-1" data-testid="filtro-comunidades">
           <Casillas
@@ -419,20 +435,6 @@ function Encaje({ fila }) {
     <span className="grid justify-items-end tabular-nums" title={resumenEncaje(e)} data-testid={`encaje-${fila.id}`}>
       <b>{e.valor}</b>
       {!e.elegible && <small className="text-leyenda text-impide">no elegible</small>}
-    </span>
-  );
-}
-
-// Lo que se parece el tema a lo que hemos presentado; el título dice a qué contrato y qué pone el CPV.
-function Tematica({ fila }) {
-  const valor = fila.afinidad?.valor ?? null;
-  return (
-    <span
-      className={valor === null ? 'text-tinta-2' : 'tabular-nums'}
-      title={fila.afinidad?.detalle}
-      data-testid={`tematica-${fila.id}`}
-    >
-      {valor ?? '—'}
     </span>
   );
 }
@@ -546,7 +548,7 @@ function columnas(pestana, accion) {
       alinear: 'derecha',
       ordenable: true,
       primero: 'desc',
-      celda: (f) => <Tematica fila={f} />,
+      celda: (f) => <CeldaTematica id={f.id} afinidad={f.afinidad} />,
       ancho: 90,
     },
     { clave: 'opinion', titulo: 'Hermes', celda: (f) => <Hermes fila={f} />, ancho: 200 },
@@ -589,6 +591,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
   const [guardando, setGuardando] = useState(false);
   const [enPliegos, setEnPliegos] = usePersistente('oportunidades.buscar-en-pliegos', false);
   const [orden, setOrden] = usePersistente('oportunidades.orden', null);
+  const [ordenDesiertas, setOrdenDesiertas] = usePersistente('desiertas.orden', null);
   useEffect(() => {
     const t = setTimeout(() => setBusqueda(texto), 300);
     return () => clearTimeout(t);
@@ -706,7 +709,9 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
           {deDesiertas &&
             (f.listos ? (
               <DesiertasVista
-                consulta={consultaDesiertas({ texto: busqueda, filtros: f.filtros })}
+                consulta={consultaDesiertas({ texto: busqueda, filtros: f.filtros, orden: ordenDesiertas })}
+                orden={ordenDesiertas}
+                onOrden={setOrdenDesiertas}
                 version={version}
                 onVerLicitacion={onAbrir}
               />

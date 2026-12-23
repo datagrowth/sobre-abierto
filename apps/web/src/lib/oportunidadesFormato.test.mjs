@@ -15,6 +15,7 @@ import {
   PESTANAS_OPORTUNIDADES,
   filtrosIniciales,
   leerImporte,
+  ordenALaVista,
   textoOpinion,
   textoPieDesiertas,
   textoPieOportunidades,
@@ -77,6 +78,34 @@ test('should_send_the_order_only_when_a_person_has_chosen_one', () => {
     new URLSearchParams(consultaRevision({ filtros: filtrosIniciales(null), orden: o })).get('orden');
   assert.equal(orden({ clave: 'encaje', sentido: 'desc' }), 'encaje.desc');
   assert.equal(orden(null), null);
+});
+
+test('should_show_the_order_of_the_server_until_a_person_chooses_one', () => {
+  assert.deepEqual(ordenALaVista(null, 'plazo'), { clave: 'cierre', sentido: 'asc' });
+  assert.deepEqual(ordenALaVista(null, 'encaje'), { clave: 'encaje', sentido: 'desc' });
+  assert.deepEqual(ordenALaVista(null, 'tematica'), { clave: 'tematica', sentido: 'desc' });
+  assert.deepEqual(ordenALaVista(null, 'fecha'), { clave: 'fecha', sentido: 'desc' });
+  const elegido = { clave: 'fecha', sentido: 'asc' };
+  assert.equal(ordenALaVista(elegido, 'tematica'), elegido);
+});
+
+test('should_send_the_order_and_the_minimum_affinity_of_the_deserted_ones_only_when_chosen', () => {
+  // Arrange
+  const pedir = (cambios, orden = null) =>
+    new URLSearchParams(consultaDesiertas({ filtros: { ...filtrosIniciales(null), ...cambios }, orden }));
+
+  // Act y Assert
+  assert.equal(pedir({ afinidad_min: 40 }).get('afinidad_min'), '40');
+  assert.equal(pedir({}, { clave: 'fecha', sentido: 'desc' }).get('orden'), 'fecha.desc');
+  assert.deepEqual([...pedir({}).keys()], ['pagina', 'limite']);
+  assert.equal(pedir({ afinidad_min: null }).has('afinidad_min'), false, 'Cualquiera');
+  assert.equal(
+    new URLSearchParams(consultaRevision({ filtros: { ...filtrosIniciales(null), afinidad_min: 40 } })).has(
+      'afinidad_min',
+    ),
+    false,
+    'en las demás pestañas no filtra',
+  );
 });
 
 test('should_read_amounts_written_in_spanish', () => {

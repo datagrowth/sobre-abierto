@@ -12,6 +12,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   CSV sale en el mismo orden. Las cabeceras que ordenan llevan una flecha antes de pulsarlas, también en las demás listas.
 - **Columna «Temática» en Oportunidades**, de 0 a 100: cuánto se parece el tema a lo que hemos presentado, por el título y el CPV y
   sin la opinión de Hermes. Se puede ordenar por ella, dice a qué oferta nuestra se parece más y sale en el CSV.
+- **Desiertas, por parecido**: la columna «Temática» también está en Desiertas, y salen primero las que más se parecen a lo que
+  hemos presentado. Pulsando «Fecha» se vuelve al orden de antes, y con «Temática mínima» se quitan las que se parecen poco. El
+  resumen por correo no cambia.
 
 ### Cambiado
 

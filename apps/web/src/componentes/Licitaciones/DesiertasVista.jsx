@@ -8,10 +8,12 @@ import {
   enlaceCorreo,
   enlaceTelefono,
   MAX_FILAS,
+  ordenALaVista,
   textoPieDesiertas,
 } from '../../lib/oportunidadesFormato';
 import useFilasVistas from '../../hooks/useFilasVistas';
 import { Aviso, Boton, Esqueleto, Tabla, Vacio } from '../ui';
+import CeldaTematica from './CeldaTematica';
 
 const AVISO_SEGUIDA = 'Si el órgano la vuelve a publicar, entrará en Por revisar como «quedó desierta antes».';
 const AVISO_DEJADA = 'Ya no te avisamos de esta desierta.';
@@ -113,7 +115,23 @@ function columnas(onAvisar, ocupado, onVerLicitacion) {
         </span>
       ),
     },
-    { clave: 'fecha', titulo: 'Fecha', celda: (d) => <span className="whitespace-nowrap">{fechaCorta(d.fecha)}</span> },
+    // Lo que se puede ordenar lleva la clave con que lo pide GET /desiertas.
+    {
+      clave: 'tematica',
+      titulo: 'Temática',
+      alinear: 'derecha',
+      ordenable: true,
+      primero: 'desc',
+      celda: (d) => <CeldaTematica id={`${d.licitacion_id}-${d.lote || 'contrato'}`} afinidad={d.afinidad} />,
+      ancho: 90,
+    },
+    {
+      clave: 'fecha',
+      titulo: 'Fecha',
+      ordenable: true,
+      primero: 'desc',
+      celda: (d) => <span className="whitespace-nowrap">{fechaCorta(d.fecha)}</span>,
+    },
     { clave: 'importe', titulo: 'Importe', alinear: 'derecha', celda: (d) => euros(d.importe), ancho: 110 },
     { clave: 'que_paso', titulo: 'Qué pasó', celda: (d) => d.que_paso },
     {
@@ -129,14 +147,15 @@ function columnas(onAvisar, ocupado, onVerLicitacion) {
 }
 
 /**
- * consulta: la de GET /desiertas (consultaDesiertas); onVerLicitacion(id): abre la ficha. Se monta al abrir la pestaña:
- * al volver a ella empieza de la primera página.
+ * consulta: la de GET /desiertas (consultaDesiertas), que ya lleva el orden; orden, onOrden: el que ha elegido la persona, o
+ * null; onVerLicitacion(id): abre la ficha. Se monta al abrir la pestaña: al volver a ella empieza de la primera página.
  */
-export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
+export default function DesiertasVista({ consulta, version, orden, onOrden, onVerLicitacion }) {
   const lista = useFilasVistas(licitacionesApi.desiertas, consulta, version);
-  const { cargar, verMas } = lista;
-  // Con otra consulta no se enseña lo de la anterior mientras llega la nueva.
-  const carga = lista.alDia ? lista.carga : { kind: 'loading' };
+  const { alDia, cargar, verMas } = lista;
+  // Mientras llega otra consulta se siguen viendo las filas de la anterior, apagadas para que no parezcan las nuevas: sin la
+  // tabla, quien ordena con el teclado perdería la cabecera que acaba de pulsar.
+  const carga = alDia || lista.carga.data?.total > 0 ? lista.carga : { kind: 'loading' };
   // Cada fila con su aviso en marcha; y el resultado de un aviso se enseña junto a la lista de su consulta. Si falló, con
   // cualquiera: nadie más le dice a la persona que el aviso no se ha guardado.
   const [ocupado, setOcupado] = useState(() => new Set());
@@ -175,10 +194,16 @@ export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
         />
       )}
       {datos && datos.total > 0 && (
-        <>
+        <div
+          aria-busy={!alDia}
+          className={`grid gap-1.5 min-w-0 transition-opacity motion-reduce:transition-none ${alDia ? '' : 'opacity-60'}`}
+        >
           <Tabla
             columnas={columnas(avisar, ocupado, onVerLicitacion)}
             filas={datos.items}
+            orden={ordenALaVista(orden, datos.orden)}
+            onOrden={onOrden}
+            yaOrdenadas
             onFila={(d) => onVerLicitacion(d.licitacion_id)}
             etiqueta="Oportunidades: Desiertas"
             testid="tabla-desiertas"
@@ -194,7 +219,7 @@ export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
               </Boton>
             )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );
