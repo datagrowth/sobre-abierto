@@ -51,7 +51,16 @@ type Componente = {
   detalle: string;
   de_hermes: boolean;
 };
-export type Encaje = { valor: number | null; elegible: boolean; etiqueta: string | null; componentes: Componente[] };
+export type Encaje = {
+  valor: number | null;
+  elegible: boolean;
+  etiqueta: string | null;
+  /** Para decir si la elegibilidad se cumple o está por confirmar; null si no se ha evaluado. */
+  semaforo: Pick<Semaforo, 'color' | 'motivo'> | null;
+  /** El encaje más alto que se le permite; null si es elegible. */
+  tope: number | null;
+  componentes: Componente[];
+};
 
 /** Lo de una licitación que necesita el encaje. plazo: hora peninsular sin zona, como la guarda la PLACSP. */
 export type EntradaEncaje = {
@@ -316,6 +325,8 @@ export function encajeDe(ctx: ContextoEncaje, e: EntradaEncaje): Encaje {
     valor: bruto === null ? null : elegible ? bruto : Math.min(bruto, TOPE_NO_ELEGIBLE),
     elegible,
     etiqueta: elegible ? null : 'no elegible',
+    semaforo: e.semaforo && { color: e.semaforo.color, motivo: e.semaforo.motivo },
+    tope: elegible ? null : TOPE_NO_ELEGIBLE,
     componentes,
   };
 }
