@@ -1,0 +1,183 @@
+// Añadir a mano una licitación que no trae ninguna fuente, buscando antes si ya está guardada.
+import crypto from 'node:crypto';
+import { z } from 'zod';
+import { logger } from '../../nucleo/log.js';
+import { normalizarOrgano } from './antecedentes/texto.js';
+import { claveOrigen, expedienteComparable } from './claves.js';
+import { guardarDeFuente } from './observaciones.js';
+import { seguirLicitacion } from './oportunidades.js';
+import type { LicitacionData } from './placsp/mapper.js';
+import { esUrlDePliego } from './placsp/fuentes.js';
+import type { Db } from './store.js';
+
+// Es una fuente más, la que menos manda (fuentes.ts): cuando otra traiga la licitación, reconocida por el enlace a su
+// ficha, quedará una sola con los datos oficiales y con lo que ya se hubiera hecho en ella. El enlace solo sirve para eso y
+// para abrirlo en el navegador: el servidor no lo visita (SOLO_A_MANO).
+const log = logger('licitaciones.alta');
+
+const MAX_COINCIDENCIAS = 20;
+
+const Texto = (max: number) =>
+  z
+    .string()
+    .transform((t) => t.replace(/\s+/g, ' ').trim())
+    .pipe(z.string().min(1, 'No puede estar vacío.').max(max));
+
+const Enlace = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine(
+    esUrlDePliego,
+    'El enlace tiene que ser https y de la PLACSP o de las plataformas de Madrid, Cataluña o Euskadi. Si está en otra, usa el número de expediente y deja el enlace vacío.',
+  )
+  .transform((raw) => new URL(raw).href);
+
+const existe = (local: string): boolean => {
+  const ms = Date.parse(`${local}Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(local);
+};
+// En hora peninsular y sin zona, como los plazos de la PLACSP.
+const Plazo = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/, 'El plazo es una fecha con hora.')
+  .transform((t) => (t.length === 16 ? `${t}:00` : t))
+  .refine(existe, 'Esa fecha no existe.');
+
+/** Si un formulario deja un campo sin rellenar, llega vacío. */
+const opcional = <T extends z.ZodType>(campo: T) => z.preprocess((v) => (v === '' ? null : v), campo.nullish());
+
+export const BusquedaAlta = z
+  .object({ enlace: opcional(Enlace), expediente: opcional(Texto(100)) })
+  .refine((b) => b.enlace || b.expediente, 'Escribe el enlace o el número de expediente.');
+
+export const AltaManual = z.object({
+  expediente: Texto(100),
+  titulo: Texto(1000),
+  organo: Texto(300),
+  enlace: opcional(Enlace),
+  fecha_limite: opcional(Plazo),
+  importe: z.number().nonnegative().max(1e12).nullish(),
+  // Con el dígito de control («72300000-8») o sin él: se guarda sin él, como los de las fuentes.
+  cpvs: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^\d{8}(-\d)?$/, 'Un CPV son ocho cifras.')
+        .transform((c) => c.slice(0, 8)),
+    )
+    .max(50)
+    .default([]),
+  // Quien la añade ya ha visto las que comparten expediente y órgano, y dice que es distinta.
+  otra: z.boolean().default(false),
+});
+export type AltaManualData = z.infer<typeof AltaManual>;
+
+export type Coincidencia = {
+  id: string;
+  expediente: string;
+  titulo: string;
+  organo: string;
+  fecha_limite: string | null;
+};
+export type Encontradas = {
+  por: 'enlace' | 'expediente';
+  coincidencias: Coincidencia[];
+  /** Si el enlace identifica una licitación: solo así se reconocerá cuando la traiga una fuente. */
+  enlace_reconocido: boolean;
+};
+export type ResultadoAlta =
+  { nueva: true; id: string } | { nueva: false; por: Encontradas['por']; coincidencias: Coincidencia[] };
+
+type Fila = Coincidencia & { organo_norm: string | null };
+const COLUMNAS = 'l.id, l.expediente, l.titulo, l.organo_nombre AS organo, l.organo_norm, l.fecha_limite';
+const sinNorma = ({ organo_norm: _norma, ...c }: Fila): Coincidencia => c;
+
+function porEnlace(db: Db, enlace: string): Fila[] {
+  const clave = claveOrigen(enlace);
+  if (!clave) return [];
+  return db
+    .prepare(
+      `SELECT ${COLUMNAS} FROM licitacion_claves c JOIN licitaciones l ON l.id = c.licitacion_id WHERE c.clave = ?
+      ORDER BY julianday(l.actualizada_en) DESC, l.id LIMIT ${MAX_COINCIDENCIAS}`,
+    )
+    .all(clave) as Fila[];
+}
+
+// Varios órganos usan el mismo número: que coincida no dice que sea la misma.
+function porExpediente(db: Db, expediente: string, organo?: string): Fila[] {
+  const norma = organo === undefined ? null : normalizarOrgano(organo);
+  return db
+    .prepare(
+      `SELECT ${COLUMNAS} FROM licitaciones l WHERE ${expedienteComparable('l.expediente')} = ${expedienteComparable('@expediente')}
+      ${norma ? 'AND l.organo_norm = @norma' : ''}
+      ORDER BY julianday(l.actualizada_en) DESC, l.id LIMIT ${MAX_COINCIDENCIAS}`,
+    )
+    .all({ expediente, ...(norma ? { norma } : {}) }) as Fila[];
+}
+
+/** Las licitaciones guardadas con ese enlace o, sin él, con ese expediente. */
+export function buscarParaAlta(db: Db, b: z.infer<typeof BusquedaAlta>): Encontradas {
+  const enlace_reconocido = Boolean(b.enlace && claveOrigen(b.enlace));
+  if (b.enlace) return { por: 'enlace', coincidencias: porEnlace(db, b.enlace).map(sinNorma), enlace_reconocido };
+  return { por: 'expediente', coincidencias: porExpediente(db, b.expediente!).map(sinNorma), enlace_reconocido };
+}
+
+function licitacionDe(e: AltaManualData, ahoraIso: string): LicitacionData {
+  const id = `x-${crypto.randomBytes(6).toString('hex')}`;
+  return {
+    id,
+    atom_id: `manual:${id}`,
+    fuente: 'manual',
+    expediente: e.expediente,
+    titulo: e.titulo,
+    url: e.enlace ?? null,
+    estado: 'PUB',
+    actualizada_en: ahoraIso,
+    organo: { nombre: e.organo, nif: null, dir3: null, ciudad: null },
+    tipo_contrato: null,
+    procedimiento: null,
+    presupuesto_sin_iva: e.importe ?? null,
+    presupuesto_con_iva: null,
+    valor_estimado: null,
+    cpvs: [...new Set(e.cpvs)],
+    nuts: null,
+    lugar: null,
+    duracion: null,
+    periodo: null,
+    publicada_en: null,
+    fecha_limite: e.fecha_limite ?? null,
+    fecha_solicitud: null,
+    criterios: [],
+    requisitos: [],
+    garantias: [],
+    documentos: [],
+    lotes: [],
+    presentacion: { codigo: null, maximo_lotes: null, maximo_adjudicables: null, combinacion: null },
+    resultados: [],
+  };
+}
+
+/** Las guardadas que impiden añadirla: con el mismo enlace, siempre; con el mismo expediente y órgano, si nadie ha dicho que es otra. */
+function repetidas(db: Db, e: AltaManualData): Omit<Encontradas, 'enlace_reconocido'> | null {
+  const mismas = e.enlace ? porEnlace(db, e.enlace) : [];
+  if (mismas.length) return { por: 'enlace', coincidencias: mismas.map(sinNorma) };
+  const parecidas = e.otra ? [] : porExpediente(db, e.expediente, e.organo);
+  return parecidas.length ? { por: 'expediente', coincidencias: parecidas.map(sinNorma) } : null;
+}
+
+/** Añade la licitación a Por revisar, o devuelve las que ya están guardadas y pueden ser la misma. */
+export function anadirAMano(db: Db, e: AltaManualData): ResultadoAlta {
+  // Con el bloqueo desde el principio: el hilo de ingesta puede estar guardando la misma.
+  return db
+    .transaction((): ResultadoAlta => {
+      const ya = repetidas(db, e);
+      if (ya) return { nueva: false, ...ya };
+      const { id } = guardarDeFuente(db, licitacionDe(e, new Date().toISOString()));
+      seguirLicitacion(db, id);
+      log.info('licitación añadida a mano', { licitacion: id });
+      return { nueva: true, id };
+    })
+    .immediate();
+}

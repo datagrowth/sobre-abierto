@@ -110,6 +110,7 @@ function textoFaltan(faltan: DocumentoQueFalta[]): string {
 // «No falta nada» no está comprobado: o los datos son de antes de leer los «Otros documentos»,
 // o la revisión de la página del expediente falla (con su código) y lo comprobado caducó.
 function textoSinComprobar(c: CompletitudPliegos): string {
+  if (c.a_mano) return 'Añadida a mano: la aplicación no baja sus documentos, súbelos en Pliegos';
   const error = c.expediente?.error;
   const motivo = error
     ? `la comprobación de la página del expediente falla (${error})`
