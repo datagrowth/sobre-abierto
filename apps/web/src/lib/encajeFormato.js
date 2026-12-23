@@ -48,25 +48,36 @@ export function totalEncaje(e) {
 }
 const sobreMaximo = (e) => `${enPuntos(suma(conDatos(e), decimas))} de ${suma(conDatos(e), maximo)}`;
 
-/** Por qué el total da ese encaje: los criterios que no cuentan y el tope. */
+// El encaje antes del tope. Si el tope no ha recortado es el del servidor: recalcularlo podría dar uno más o uno menos.
+function sinTope(e) {
+  if (e.elegible || e.valor < e.tope) return e.valor;
+  const exactos = suma(conDatos(e), (c) => maximo(c) * c.valor);
+  return Math.max(e.tope, Math.round(exactos / suma(conDatos(e), maximo)));
+}
+const recortado = (e) => sinTope(e) > e.valor;
+
+/** Por qué el total da ese encaje: los criterios que no cuentan, el redondeo y el tope. */
 export function pieEncaje(e) {
   if (!e) return [];
   if (e.valor === null) return ['Todavía no hay datos de ningún criterio.'];
   const max = suma(conDatos(e), maximo);
-  // El encaje antes del tope, como lo redondea el servidor.
-  const sinTope = Math.round(suma(conDatos(e), (c) => maximo(c) * c.valor) / max);
+  const puntos = sinTope(e);
   const faltan = e.componentes.filter((c) => c.valor === null).map((c) => c.etiqueta);
   const nombres = new Intl.ListFormat('es', { type: 'conjunction' }).format(faltan);
   const frases = faltan.length
     ? [
         `${nombres} ${faltan.length === 1 ? 'no tiene datos y no cuenta' : 'no tienen datos y no cuentan'}: el máximo baja de 100 a ${max}. ` +
-          `El encaje es lo conseguido sobre ese máximo: ${sobreMaximo(e)} equivale a ${sinTope} de 100.`,
+          `El encaje es lo conseguido sobre ese máximo: ${sobreMaximo(e)} equivale a ${puntos} de 100.`,
       ]
-    : ['El encaje es la suma de los puntos, redondeada.'];
+    : [];
+  if (!faltan.length && !recortado(e)) frases.push('El encaje es la suma de los puntos, redondeada.');
+  // Las filas se redondean y su suma puede caer al otro lado: que nadie eche la cuenta y crea que está mal.
+  if (Math.round((suma(conDatos(e), decimas) * 10) / max) !== puntos)
+    frases.push(`Cada fila se redondea a un decimal: con los puntos exactos sale ${puntos}.`);
   if (!e.elegible)
     frases.push(
-      sinTope > e.valor
-        ? `Los puntos darían ${sinTope}, pero hay un excluyente que no cumplimos y el encaje se queda en ${e.valor}.`
+      recortado(e)
+        ? `Los puntos darían ${puntos}, pero hay un excluyente que no cumplimos y el encaje se queda en ${e.valor}.`
         : `Hay un excluyente que no cumplimos: aunque sumara más, el encaje no pasaría de ${e.tope}.`,
     );
   return frases;
@@ -77,7 +88,7 @@ export function resumenEncaje(e) {
   if (!e) return '';
   const criterios = e.componentes.map((c) => `${c.etiqueta} ${c.valor === null ? 'sin datos' : puntosDe(c)}`);
   const total = totalEncaje(e);
-  return [...criterios, total && `Total ${total}${e.elegible ? '' : ', por un excluyente'}`]
+  return [...criterios, total && `Total ${total}${recortado(e) ? ', por un excluyente' : ''}`]
     .filter(Boolean)
     .join(' · ');
 }

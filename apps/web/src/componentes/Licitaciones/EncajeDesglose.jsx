@@ -26,7 +26,7 @@ export default function EncajeDesglose({ encaje }) {
           <div
             key={f.clave}
             className="grid items-center gap-x-3 gap-y-0.5"
-            style={{ gridTemplateColumns: 'minmax(110px, 1.2fr) minmax(48px, 2fr) 104px' }}
+            style={{ gridTemplateColumns: 'minmax(110px, 1.2fr) minmax(48px, 2fr) 112px' }}
             title={f.detalle ?? undefined}
           >
             <span>{f.etiqueta}</span>

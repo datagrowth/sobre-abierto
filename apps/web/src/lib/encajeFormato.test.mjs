@@ -74,6 +74,11 @@ test('should_explain_the_cap_when_there_is_a_requirement_we_do_not_meet', () => 
     'Los puntos darían 70, pero hay un excluyente que no cumplimos y el encaje se queda en 20.',
   );
 
+  // Con todos los datos no dice que el encaje sea la suma, porque el tope la recorta
+  assert.deepEqual(pieEncaje(encaje(20, [100, 50, 60, 100, 67, 13], NO_ELEGIBLE)), [
+    'Los puntos darían 72, pero hay un excluyente que no cumplimos y el encaje se queda en 20.',
+  ]);
+
   // Con menos puntos que el tope, el tope no cambia nada
   const bajo = encaje(9, [0, 0, 60, 0, 0, 0], NO_ELEGIBLE);
   assert.equal(totalEncaje(bajo), '9 de 100 → 9');
@@ -104,6 +109,20 @@ test('should_show_one_decimal_only_when_needed_and_a_total_that_adds_up', () => 
   assert.equal(totalEncaje(e), '58 de 100 → 58');
 });
 
+test('should_always_explain_the_number_the_server_gives', () => {
+  // El servidor suma con decimales binarios: 66,49999… se queda en 66
+  const justo = encaje(66, [84, 43, 80, 27, 100, null]);
+  assert.match(pieEncaje(justo)[0], /59,9 de 90 equivale a 66 de 100\.$/);
+
+  // Las filas redondeadas suman 59,5; con los puntos exactos son 59,4
+  const redondeado = encaje(59, [100, 0, 85, 79, 33, 15]);
+  assert.equal(totalEncaje(redondeado), '59,5 de 100 → 59');
+  assert.deepEqual(pieEncaje(redondeado), [
+    'El encaje es la suma de los puntos, redondeada.',
+    'Cada fila se redondea a un decimal: con los puntos exactos sale 59.',
+  ]);
+});
+
 test('should_name_every_criterion_without_data', () => {
   const e = encaje(70, [70, 83, 80, null, 100, null]);
   assert.match(pieEncaje(e)[0], /^Economía e Historial no tienen datos y no cuentan: el máximo baja de 100 a 75\./);
@@ -122,5 +141,6 @@ test('should_sum_up_the_breakdown_in_the_same_points_for_the_list', () => {
     'Temática 21 de 30 · Solvencia y medios 16,6 de 20 · Competencia 12 de 15 · Economía sin datos · Capacidad 10 de 10 · Historial 0 de 10 · Total 59,6 de 85 → 70',
   );
   assert.match(resumenEncaje({ ...ENCAJE, ...NO_ELEGIBLE, valor: 20 }), /Total 59,6 de 85 → 20, por un excluyente$/);
+  assert.match(resumenEncaje(encaje(9, [0, 0, 60, 0, 0, 0], NO_ELEGIBLE)), /Total 9 de 100 → 9$/, 'el tope no recorta');
   assert.equal(resumenEncaje(null), '');
 });

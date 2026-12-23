@@ -21,8 +21,8 @@ const NO_ELEGIBLE = {
   ],
 };
 
-test('should_explain_the_encaje_with_the_points_on_screen @movil', async ({ page }) => {
-  // Arrange
+/** La ficha del caso E con ese encaje, abierta en el Resumen. Devuelve la tarjeta. */
+async function abrirCon(page, encaje) {
   await servirFixture(page, 'casoE');
   const [clave, { body }] = Object.entries(leerDatos('casoE')).find(([k]) =>
     /^GET \/api\/licitaciones\/licitaciones\/[\w-]+$/.test(k),
@@ -33,15 +33,35 @@ test('should_explain_the_encaje_with_the_points_on_screen @movil', async ({ page
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ...body, encaje: NO_ELEGIBLE }),
+        body: JSON.stringify({ ...body, encaje }),
       }),
   );
-
-  // Act
   await page.goto(`/#/licitacion/${body.id}/resumen`);
+  return page.getByTestId('encaje-desglose');
+}
 
-  // Assert
-  const tarjeta = page.getByTestId('encaje-desglose');
+test('should_keep_the_eligibility_to_confirm_in_line_with_the_points @movil', async ({ page }) => {
+  // Arrange y Act
+  const semaforo = { color: 'ambar', motivo: '2 por confirmar.' };
+  const tarjeta = await abrirCon(page, {
+    ...NO_ELEGIBLE,
+    valor: 70,
+    elegible: true,
+    etiqueta: null,
+    semaforo,
+    tope: null,
+  });
+
+  // Assert: ni se sale de su columna ni la ensancha
+  const chip = tarjeta.getByText('Por confirmar', { exact: true });
+  await expect(chip).toBeVisible();
+  const derecha = async (x) => x.evaluate((n) => n.getBoundingClientRect().right);
+  expect(await derecha(chip)).toBeLessThanOrEqual((await derecha(tarjeta.getByTestId('encaje-total'))) + 0.5);
+});
+
+test('should_explain_the_encaje_with_the_points_on_screen @movil', async ({ page }) => {
+  const tarjeta = await abrirCon(page, NO_ELEGIBLE);
+
   await expect(tarjeta).toContainText('Encaje 20 · no elegible');
   for (const texto of ['Tope 20', '21 de 30', '16,6 de 20', '12 de 15', 'Sin datos', '10 de 10', '0 de 10'])
     await expect(tarjeta.getByText(texto, { exact: true })).toBeVisible();
