@@ -1602,6 +1602,7 @@
         "faltan": [],
         "citados_sin_pliego": [],
         "sin_comprobar": false,
+        "a_mano": false,
         "expediente": null
       },
       "cambiada_a_mano": false,
