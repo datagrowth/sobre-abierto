@@ -11,9 +11,11 @@ import {
   ordenALaVista,
   textoPieDesiertas,
 } from '../../lib/oportunidadesFormato';
+import { textoEncaje } from '../../lib/encajeFormato';
 import useFilasVistas from '../../hooks/useFilasVistas';
-import { Aviso, Boton, Esqueleto, Tabla, Vacio } from '../ui';
+import { Aviso, Boton, Dialogo, Esqueleto, Tabla, Vacio } from '../ui';
 import CeldaTematica from './CeldaTematica';
+import { ComoSaleElEncaje } from './EncajeDesglose';
 
 const AVISO_SEGUIDA = 'Si el órgano la vuelve a publicar, entrará en Por revisar como «quedó desierta antes».';
 const AVISO_DEJADA = 'Ya no te avisamos de esta desierta.';
@@ -64,7 +66,7 @@ function CeldaAviso({ d, onAvisar, ocupada, onVerLicitacion }) {
         escribe
         variante={d.avisar ? 'texto' : undefined}
         cargando={ocupada}
-        testid={`avisar-desierta-${d.licitacion_id}-${d.lote || 'contrato'}`}
+        testid={`avisar-desierta-${claveTestid(d)}`}
         etiqueta={
           d.avisar ? `Avisando de ${contrato}: pulsa para quitar el aviso` : `Avisarme si vuelve a salir: ${contrato}`
         }
@@ -86,7 +88,51 @@ function CeldaAviso({ d, onAvisar, ocupada, onVerLicitacion }) {
   );
 }
 
-function columnas(onAvisar, ocupado, onVerLicitacion) {
+const claveTestid = (d) => `${d.licitacion_id}-${d.lote || 'contrato'}`;
+
+// El encaje que tendríamos. El número abre cómo sale: en un título al pasar el ratón no se leería en el móvil ni con teclado.
+function CeldaEncaje({ d, onVerEncaje }) {
+  const e = d.encaje;
+  if (!e || e.valor === null)
+    return (
+      <span className="text-tinta-2" title="Faltan datos para el encaje" data-testid={`encaje-${claveTestid(d)}`}>
+        —
+      </span>
+    );
+  return (
+    <span className="grid justify-items-end" data-testid={`encaje-${claveTestid(d)}`}>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={`Encaje ${e.valor} de ${contratoDesierta(d)}: ver cómo sale`}
+        className="font-bold text-tinta underline decoration-dotted underline-offset-2 bg-transparent border-0 p-0 cursor-pointer"
+        onClick={(ev) => {
+          parar(ev);
+          onVerEncaje(d);
+        }}
+      >
+        {e.valor}
+      </button>
+      {!e.elegible && <small className="text-leyenda text-impide whitespace-nowrap">no elegible</small>}
+    </span>
+  );
+}
+
+function DialogoEncaje({ d, onCerrar }) {
+  return (
+    <Dialogo abierto titulo={textoEncaje(d.encaje)} onCerrar={onCerrar} ancho={560} testid="desierta-encaje">
+      <div className="max-h-[70vh] overflow-auto">
+        <p className="m-0 mb-3 text-tabla text-tinta-2">
+          <b className="text-tinta">{contratoDesierta(d)}</b>. Es el que tendríamos con nuestros datos de hoy y lo que
+          pedía este contrato. Si lo vuelven a publicar, puede pedir otra cosa.
+        </p>
+        <ComoSaleElEncaje encaje={d.encaje} />
+      </div>
+    </Dialogo>
+  );
+}
+
+function columnas({ onAvisar, ocupado, onVerLicitacion, onVerEncaje }) {
   return [
     {
       clave: 'titulo',
@@ -122,8 +168,15 @@ function columnas(onAvisar, ocupado, onVerLicitacion) {
       alinear: 'derecha',
       ordenable: true,
       primero: 'desc',
-      celda: (d) => <CeldaTematica id={`${d.licitacion_id}-${d.lote || 'contrato'}`} afinidad={d.afinidad} />,
+      celda: (d) => <CeldaTematica id={claveTestid(d)} afinidad={d.afinidad} />,
       ancho: 90,
+    },
+    {
+      clave: 'encaje',
+      titulo: 'Encaje',
+      alinear: 'derecha',
+      celda: (d) => <CeldaEncaje d={d} onVerEncaje={onVerEncaje} />,
+      ancho: 80,
     },
     {
       clave: 'fecha',
@@ -132,13 +185,13 @@ function columnas(onAvisar, ocupado, onVerLicitacion) {
       primero: 'desc',
       celda: (d) => <span className="whitespace-nowrap">{fechaCorta(d.fecha)}</span>,
     },
-    { clave: 'importe', titulo: 'Importe', alinear: 'derecha', celda: (d) => euros(d.importe), ancho: 110 },
+    { clave: 'importe', titulo: 'Importe', alinear: 'derecha', celda: (d) => euros(d.importe), ancho: 90 },
     { clave: 'que_paso', titulo: 'Qué pasó', celda: (d) => d.que_paso },
     {
       clave: 'avisar',
       titulo: <span className="sr-only">Aviso</span>,
       nitida: true,
-      ancho: 150,
+      ancho: 100,
       celda: (d) => (
         <CeldaAviso d={d} onAvisar={onAvisar} ocupada={ocupado.has(d.id)} onVerLicitacion={onVerLicitacion} />
       ),
@@ -160,6 +213,7 @@ export default function DesiertasVista({ consulta, version, orden, onOrden, onVe
   // cualquiera: nadie más le dice a la persona que el aviso no se ha guardado.
   const [ocupado, setOcupado] = useState(() => new Set());
   const [resultado, setResultado] = useState(null);
+  const [conEncaje, setConEncaje] = useState(null);
   const marcar = (id, en) =>
     setOcupado((antes) => {
       const ahora = new Set(antes);
@@ -199,7 +253,7 @@ export default function DesiertasVista({ consulta, version, orden, onOrden, onVe
           className={`grid gap-1.5 min-w-0 transition-opacity motion-reduce:transition-none ${alDia ? '' : 'opacity-60'}`}
         >
           <Tabla
-            columnas={columnas(avisar, ocupado, onVerLicitacion)}
+            columnas={columnas({ onAvisar: avisar, ocupado, onVerLicitacion, onVerEncaje: setConEncaje })}
             filas={datos.items}
             orden={ordenALaVista(orden, datos.orden)}
             onOrden={onOrden}
@@ -221,6 +275,7 @@ export default function DesiertasVista({ consulta, version, orden, onOrden, onVe
           </div>
         </div>
       )}
+      {conEncaje && <DialogoEncaje d={conEncaje} onCerrar={() => setConEncaje(null)} />}
     </div>
   );
 }

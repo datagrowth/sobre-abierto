@@ -69,6 +69,20 @@ estar atento a si lo vuelve a publicar. Salen primero los que más se parecen a 
   Van primero los más parecidos y, a igual temática, los más recientes. Pulsando **Fecha** o **Temática** se cambia el orden,
   otro clic lo invierte y se recuerda durante la sesión. Sin perfil de empresa ni nada presentado, va por fecha.
 - **Temática mínima** deja solo los que llegan a 20, 40, 60 u 80. De serie no filtra; con un mínimo, lo que no tiene dato no sale.
+- **Encaje.** El que tendríamos en ese contrato con nuestros datos de hoy, para saber si vale la pena preguntar al órgano. Al
+  pulsar el número se abre cómo sale, en puntos. No es el de la ficha: aquí no opina Hermes, no hay plazo que mida la capacidad
+  y, en vez de la competencia, cuenta el hueco que dejó el contrato.
+
+  | Criterio | Máximo | De dónde sale |
+  |---|---|---|
+  | Temática | 35 | La de la columna |
+  | Solvencia y medios | 20 | Los requisitos publicados que tocan a ese lote, como en Oportunidades |
+  | Hueco | 15 | 12 si no se presentó nadie y 7,5 si ninguna oferta valió; 3 más si al órgano se le quedaron desiertos otros 2 contratos o más en 12 meses |
+  | Economía | 15 | El importe frente al de las que ganamos |
+  | Historial | 15 | Lo que ganamos con ese órgano. Hacen falta 5 licitaciones con resultado |
+
+  Lo que no tiene datos no cuenta y con un excluyente que no cumplimos no pasa de 20, igual que en [Encaje](#encaje). No se ordena
+  por esta columna: solo se calcula en las filas que se ven. Si el órgano lo vuelve a publicar, puede pedir otra cosa.
 - **Filtros.** Valen los de Oportunidades que tienen sentido en algo ya resuelto: la búsqueda, la comunidad autónoma,
   el importe por lote, los CPV, las palabras clave y las que descartan, el tipo de contrato y las lenguas. No valen la
   opinión de Hermes, «Qué puntúa» ni la búsqueda en los pliegos. Sin CPV ni palabras clave, entra cualquier tema.

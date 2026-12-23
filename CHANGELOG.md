@@ -15,6 +15,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - **Desiertas, por parecido**: la columna «Temática» también está en Desiertas, y salen primero las que más se parecen a lo que
   hemos presentado. Pulsando «Fecha» se vuelve al orden de antes, y con «Temática mínima» se quitan las que se parecen poco. El
   resumen por correo no cambia.
+- **Encaje de una desierta**: una columna dice qué encaje tendríamos en ese contrato con nuestros datos de hoy, y al pulsarla se ve
+  cómo sale en puntos. Cuenta el tema, la solvencia, la economía, el historial y el hueco que dejó: más si no se presentó nadie o si
+  al órgano se le quedan desiertos varios. El encaje de Oportunidades no cambia.
 
 ### Cambiado
 
