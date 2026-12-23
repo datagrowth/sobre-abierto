@@ -12,7 +12,12 @@ import { pedirPermitida } from './placsp/descarga.js';
 import { MAX_ZIP_RECUPERACION, recorrerAtomsVerificados } from './placsp/zip.js';
 import { leerPaginaAtom, instanteAtomValido, idAtomValido, type Borrada } from './placsp/atom.js';
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
-import { siguientePiezaRecuperacion, type PiezaPendiente } from './recuperacionIntervalos.js';
+import {
+  porSiAcaso,
+  siguientePiezaRecuperacion,
+  SIN_MAS_INTENTOS,
+  type PiezaPendiente,
+} from './recuperacionIntervalos.js';
 import { idCanonico, versionConocida } from './observaciones.js';
 import { aplicarPagina } from './sincronizar.js';
 import { encolarEfectoIngesta } from './efectosIngesta.js';
@@ -20,8 +25,9 @@ import { marcarSemanaCoberturaPendiente } from './cobertura.js';
 import type { Db } from './store.js';
 
 const DIA_MS = 86_400_000;
-// Un hueco puede ser un parón de verdad: releer cada día un ZIP de cientos de MB hasta que cierre el mes sería demasiado.
-const ESPERA_HUECO_MS = 7 * DIA_MS;
+// Unos tres días de reintentos: de sobra para una caída de la PLACSP. Un ZIP de cientos de MB no se baja cada día sin fin
+// si nadie lo ha pedido.
+const MAX_INTENTOS_POR_SI_ACASO = 10;
 const TIMEOUT_MS = 4 * 60 * 60_000;
 // El avance se apunta cada 8 MB o, con la línea lenta, cada 15 s: su hora dice si la descarga sigue viva.
 const AVISO_BYTES = 8 * 1024 * 1024;
@@ -223,6 +229,9 @@ function completarFallo(
     : Object.hasOwn(mensajes, error.code)
       ? mensajes[error.code]
       : 'No se pudo procesar el archivo de recuperación.';
+  // Con entradas rechazadas el archivo ya se ha leído entero y lo válido está guardado: bajarlo otra vez no aporta nada.
+  const dejarlo =
+    porSiAcaso(p.motivo) && (error.code === 'entradas_rechazadas' || p.intentos + 1 >= MAX_INTENTOS_POR_SI_ACASO);
   const demora = Math.max(Math.min(DIA_MS, 15 * 60_000 * 2 ** Math.min(p.intentos, 7)), error.retryAfter ?? 0);
   db.prepare(
     `UPDATE recuperacion_piezas SET estado='error', intentos=intentos+1, error=?,
@@ -231,7 +240,7 @@ function completarFallo(
   ).run(
     mensaje,
     hoy.toISOString(),
-    new Date(Math.min(MAX_FECHA_MS, hoy.getTime() + demora)).toISOString(),
+    dejarlo ? SIN_MAS_INTENTOS : new Date(Math.min(MAX_FECHA_MS, hoy.getTime() + demora)).toISOString(),
     Number(conservar),
     Number(conservar),
     ...clave(p),
@@ -351,15 +360,16 @@ function finalizarPieza(db: Db, p: PiezaPendiente, hoy: Date, ruta: string): voi
     completarFallo(db, p, hoy, { code: 'entradas_rechazadas', message: '' }, ruta, false);
     return;
   }
-  // Un archivo del mes en curso es mutable. Incluso la revisión cerrada conserva el hueco visible.
-  const esperando = (p.descargado_en ?? hoy.toISOString()).slice(0, p.mes.length) <= p.mes;
+  // Un archivo del mes en curso es mutable. Incluso la revisión cerrada conserva el hueco visible. Un hueco no espera: si
+  // hace falta leer el mes otra vez, lo decide la revisión de huecos (huecosIngesta.ts).
+  const esperando = p.motivo !== 'hueco' && (p.descargado_en ?? hoy.toISOString()).slice(0, p.mes.length) <= p.mes;
   db.prepare(
     `UPDATE recuperacion_piezas SET estado=?, intentos=0, error=NULL, huella_zip=NULL, descargado_en=NULL,
       actualizado_en=?, proximo_intento=? WHERE intervalo=? AND mes=?`,
   ).run(
     esperando ? 'esperando' : 'parcial',
     hoy.toISOString(),
-    new Date(Math.min(MAX_FECHA_MS, hoy.getTime() + (p.motivo === 'hueco' ? ESPERA_HUECO_MS : DIA_MS))).toISOString(),
+    new Date(Math.min(MAX_FECHA_MS, hoy.getTime() + DIA_MS)).toISOString(),
     ...clave(p),
   );
   fs.rmSync(ruta, { force: true });

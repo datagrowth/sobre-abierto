@@ -3,7 +3,7 @@ import { festivosEntre, sumarDias } from '../../nucleo/festivos.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 import { ok, type Result } from '../../nucleo/result.js';
 import type { FuenteId } from './placsp/fuentes.js';
-import { pedirRecuperacion } from './recuperacionIntervalos.js';
+import { pedirRecuperacion, SIN_MAS_INTENTOS } from './recuperacionIntervalos.js';
 import { syncEstado, type Db } from './store.js';
 
 // Contar por días caza el hueco grande; el parcial, unas horas sin leer, no se nota en la cuenta y lo cubre la relectura.
@@ -13,6 +13,8 @@ const DIAS_VIGILADOS = 90;
 const DIAS_DE_MARGEN = 3;
 /** Por debajo de esta parte de la mediana de ese día de la semana, el día es sospechoso. */
 const FRACCION_SOSPECHOSA = 0.25;
+/** Lo que se espera para volver a leer el mes en curso si le siguen faltando días: su ZIP pesa cientos de MB. */
+const DIAS_ENTRE_LECTURAS = 7;
 
 type DiaSospechoso = { dia: string; entradas: number; habitual: number };
 export type HuecosFuente = {
@@ -78,25 +80,43 @@ function diasSospechosos(db: Db, fuente: FuenteId, desde: string, hasta: string)
 const SQL_PIEZAS = `SELECT 1 FROM recuperacion_piezas p JOIN recuperacion_intervalos i ON i.id = p.intervalo
   WHERE i.fuente = @fuente AND p.desde <= @desde AND p.hasta >= @hasta`;
 
-const pedida = (db: Db, fuente: FuenteId, tramo: { desde: string; hasta: string }) =>
-  !!db.prepare(`${SQL_PIEZAS} LIMIT 1`).get({ fuente, desde: tramo.desde, hasta: tramo.hasta });
+const pedido = (db: Db, fuente: FuenteId, m: Mes) =>
+  !!db.prepare(`${SQL_PIEZAS} LIMIT 1`).get({ fuente, desde: m.desde, hasta: m.hasta });
 
 /** El archivo del mes entero ya se ha leído después de cerrar: lo que siga vacío es que no se publicó. */
 const releido = (db: Db, fuente: FuenteId, m: Mes) =>
   !!db.prepare(`${SQL_PIEZAS} AND p.estado = 'parcial' LIMIT 1`).get({ fuente, desde: m.desde, hasta: m.hasta });
 
+/** El mes en curso ya tiene una lectura en cola, o una de hace menos de una semana. */
+const enEspera = (db: Db, fuente: FuenteId, m: Mes, ahora: Date) =>
+  !!db
+    .prepare(
+      `SELECT 1 FROM recuperacion_piezas p JOIN recuperacion_intervalos i ON i.id = p.intervalo
+      WHERE i.fuente = ? AND i.motivo = 'hueco' AND p.desde = ?
+        AND ((p.estado <> 'parcial' AND p.proximo_intento < ?) OR p.actualizado_en > ?) LIMIT 1`,
+    )
+    .get(
+      ...[fuente, m.desde, SIN_MAS_INTENTOS],
+      new Date(ahora.getTime() - DIAS_ENTRE_LECTURAS * 86_400_000).toISOString(),
+    );
+
+/** Un día que ya cubre lo que pidió una persona o un bloqueo, que se relee solo hasta que cierra el mes. */
+const cubierto = (db: Db, fuente: FuenteId, dia: string) =>
+  !!db.prepare(`${SQL_PIEZAS} AND i.motivo <> 'hueco' LIMIT 1`).get({ fuente, desde: dia, hasta: dia });
+
 type Pedido = { fuente: FuenteId; desde: string; hasta: string; motivo: 'hueco' | 'relectura' };
 
 /** Lo que hay que pedir para una fuente: un tramo por mes con días sospechosos y los demás meses cerrados, una vez. */
-function pedidosDe(db: Db, fuente: FuenteId, dias: DiaSospechoso[], hoy: string): Pedido[] {
+function pedidosDe(db: Db, fuente: FuenteId, dias: DiaSospechoso[], ahora: Date): Pedido[] {
+  const hoy = horaLocalEspana(ahora.getTime()).slice(0, 10);
   const pedidos: Pedido[] = [];
   for (const m of mesesEntre(sumarDias(hoy, -DIAS_VIGILADOS), hoy)) {
     const delMes = dias.filter((d) => d.dia >= m.desde && d.dia <= m.hasta);
     if (cerrado(m, hoy)) {
       const motivo = delMes.length ? 'hueco' : 'relectura';
-      if (!pedida(db, fuente, m)) pedidos.push({ fuente, desde: m.desde, hasta: m.hasta, motivo });
+      if (!pedido(db, fuente, m)) pedidos.push({ fuente, desde: m.desde, hasta: m.hasta, motivo });
       // Entre el fin del mes y su cierre no se pide nada: en unos días se lee entero.
-    } else if (hoy <= m.hasta && delMes.some((d) => !pedida(db, fuente, { desde: d.dia, hasta: d.dia })))
+    } else if (hoy <= m.hasta && !enEspera(db, fuente, m, ahora) && delMes.some((d) => !cubierto(db, fuente, d.dia)))
       pedidos.push({ fuente, desde: m.desde, hasta: sumarDias(hoy, -1), motivo: 'hueco' });
   }
   return pedidos;
@@ -104,7 +124,7 @@ function pedidosDe(db: Db, fuente: FuenteId, dias: DiaSospechoso[], hoy: string)
 
 /**
  * Mira los últimos 90 días de cada fuente, guarda los sospechosos y pide lo que falte por recuperar. Se puede llamar las
- * veces que haga falta: un mes no se pide dos veces. No mira más allá de la marca confirmada del feed, que ya tiene su
+ * veces que haga falta: un mes cerrado no se pide dos veces, ni el mes en curso más de una vez por semana. No mira más allá de la marca confirmada del feed, que ya tiene su
  * aviso, ni una fuente que no haya terminado su primera carga.
  */
 export function revisarHuecos(db: Db, fuentes: readonly FuenteId[], ahora = new Date()): Result<{ pedidos: number }> {
@@ -123,7 +143,7 @@ export function revisarHuecos(db: Db, fuentes: readonly FuenteId[], ahora = new 
     const dias =
       hasta < desde ? [] : diasSospechosos(db, fuente, desde, hasta).filter((d) => !releido(db, fuente, mesDe(d.dia)));
     guardar.run(fuente, desde, hasta, ahora.toISOString(), JSON.stringify(dias));
-    pendientes.push(...pedidosDe(db, fuente, dias, hoy));
+    pendientes.push(...pedidosDe(db, fuente, dias, ahora));
   }
   // Los huecos, delante: si la cola se llena, lo que espera a otro día son las relecturas.
   pendientes.sort((a, b) => a.motivo.localeCompare(b.motivo));

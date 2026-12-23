@@ -9,9 +9,13 @@ import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { zipSync, strToU8 } from 'fflate';
 import { abrirNucleo } from '../../src/nucleo/db.js';
-import { ok } from '../../src/nucleo/result.js';
+import { fail, ok } from '../../src/nucleo/result.js';
+import { pedirHistorico } from '../../src/dominios/licitaciones/historico.js';
 import { huecosIngesta, revisarHuecos } from '../../src/dominios/licitaciones/huecosIngesta.js';
-import { cargarIntervaloPendiente } from '../../src/dominios/licitaciones/recuperacionCarga.js';
+import {
+  cargarIntervaloPendiente,
+  type DescargarZipRecuperacion,
+} from '../../src/dominios/licitaciones/recuperacionCarga.js';
 import {
   listarRecuperaciones,
   pedirRecuperacion,
@@ -29,6 +33,15 @@ const SIN_NOVEDADES = `<feed xmlns="http://www.w3.org/2005/Atom"><entry>
   <id>https://contrataciondelestado.es/sindicacion/licitacionesPerfilContratante/101</id>
   <updated>2026-10-07T10:00:00Z</updated><title>Ejemplo</title><ContractFolderStatus>
   <ContractFolderStatusCode>PUB</ContractFolderStatusCode></ContractFolderStatus></entry></feed>`;
+const RECHAZADA = SIN_NOVEDADES.replace('PUB', '');
+const conZip =
+  (atom: string): DescargarZipRecuperacion =>
+  async (_url, destino) => {
+    const zip = zipSync({ 'pagina.atom': strToU8(atom) });
+    fs.writeFileSync(destino, zip);
+    return ok<{ bytes: number }>({ bytes: zip.length });
+  };
+const sinArchivo: DescargarZipRecuperacion = async () => fail<{ bytes: number }>('placsp_http_404', 'No está.');
 const dentroDe = (dias: number) => new Date(HOY.getTime() + dias * DIA_MS);
 
 /** Una base con 8 licitaciones cada laborable (4 los viernes) de `fuentes`, salvo los días de `otros`. */
@@ -70,16 +83,28 @@ function base(t: TestContext, otros: Record<string, number> = {}, fuentes: Fuent
         .map((r) => [r.fuente, r.desde, r.hasta, r.motivo])
         .sort(),
     // Un ZIP oficial que no trae ninguna licitación de los días vacíos: el parón era de verdad.
-    leerVacio: (hoy = HOY) =>
-      cargarIntervaloPendiente(db, {
-        dataDir: dir,
-        hoy,
-        descargar: async (_url, destino) => {
-          const zip = zipSync({ 'pagina.atom': strToU8(SIN_NOVEDADES) });
-          fs.writeFileSync(destino, zip);
-          return ok<{ bytes: number }>({ bytes: zip.length });
-        },
-      }),
+    leerVacio: (hoy = HOY) => cargarIntervaloPendiente(db, { dataDir: dir, hoy, descargar: conZip(SIN_NOVEDADES) }),
+    // Días seguidos de revisión y lectura, como en el hilo de verdad: lo que se descarga en cada uno.
+    seguir: async (dias: number, descargar: DescargarZipRecuperacion) => {
+      const bajadas: string[] = [];
+      for (let i = 0; i < dias; i += 1) {
+        const hoy = dentroDe(i);
+        guardarSyncEstado(db, { ...syncEstado(db, 'perfiles'), hasta: hoy.toISOString() });
+        revisarHuecos(db, fuentes, hoy);
+        while (
+          (
+            await cargarIntervaloPendiente(db, {
+              ...{ dataDir: dir, hoy },
+              descargar: (url, destino, avance) => {
+                bajadas.push(`${hoy.toISOString().slice(0, 10)} ${/\d{6}/.exec(url)?.[0]}`);
+                return descargar(url, destino, avance);
+              },
+            })
+          ).data?.procesadas
+        );
+      }
+      return bajadas;
+    },
   };
 }
 
@@ -214,10 +239,8 @@ test('should_keep_warning_about_a_day_of_the_current_month_until_it_closes', asy
   await b.leerVacio();
   const r = b.revisar();
 
-  // Assert: se vuelve a leer a la semana, no cada día, y no se pide otra vez.
-  const diciembre = listarRecuperaciones(b.db).find((x) => x.motivo === 'hueco')!;
-  assert.equal(diciembre.estado, 'esperando');
-  assert.equal(diciembre.piezas[0]!.proximo_intento, dentroDe(7).toISOString());
+  // Assert: no se pide otra vez, pero el día sigue señalado.
+  assert.equal(listarRecuperaciones(b.db).find((x) => x.motivo === 'hueco')!.estado, 'parcial');
   assert.equal(b.dias()!.length, 1);
   assert.equal(r.data?.pedidos, 0);
 
@@ -232,6 +255,88 @@ test('should_keep_warning_about_a_day_of_the_current_month_until_it_closes', asy
   // Assert
   assert.ok(b.pedidos().some(([, desde, hasta]) => desde === '2026-12-01' && hasta === '2026-12-31'));
   assert.deepEqual(b.dias(), []);
+});
+
+test('should_read_the_open_month_again_after_a_week_only_while_the_gap_is_still_there', async (t) => {
+  // Arrange: la lectura del día 16 no trae nada; la del 23, sí.
+  const b = base(t, { '2026-12-03': 0 });
+  for (let i = 0; i < 20; i += 1) b.publicar(dentroDe(i).toISOString().slice(0, 10), 8);
+  let lecturas = 0;
+
+  // Act: hasta el 4 de enero.
+  const bajadas = await b.seguir(20, (url, destino, avance) => {
+    if (url.includes('202612') && ++lecturas === 2) b.publicar('2026-12-03', 8);
+    return conZip(SIN_NOVEDADES)(url, destino, avance);
+  });
+
+  // Assert: el 23 se rellena y ya no se vuelve a bajar hasta que diciembre cierra.
+  assert.deepEqual(
+    bajadas.filter((x) => x.endsWith('202612')),
+    ['2026-12-16 202612', '2026-12-23 202612', '2027-01-03 202612'],
+  );
+});
+
+test('should_not_download_the_open_month_again_for_each_new_gap', async (t) => {
+  // Arrange: la base no tiene nada desde el día 16, así que cada laborable añade un día sospechoso.
+  const b = base(t, { '2026-12-03': 0 });
+
+  // Act
+  const bajadas = await b.seguir(16, conZip(SIN_NOVEDADES));
+
+  // Assert
+  assert.deepEqual(
+    bajadas.filter((x) => x.endsWith('202612')),
+    ['2026-12-16 202612', '2026-12-23 202612', '2026-12-30 202612'],
+  );
+});
+
+test('should_give_up_on_a_monthly_file_that_always_fails_and_free_its_place', async (t) => {
+  // Arrange
+  const b = base(t, { '2026-10-06': 0 });
+
+  // Act
+  const bajadas = await b.seguir(25, sinArchivo);
+
+  // Assert: diez intentos por archivo, y no uno al día para siempre.
+  const octubre = listarRecuperaciones(b.db).find((r) => r.desde === '2026-10-01')!.piezas[0]!;
+  assert.equal(bajadas.filter((x) => x.endsWith('202610')).length, 10);
+  assert.deepEqual([octubre.estado, octubre.intentos, octubre.proximo_intento], ['error', 10, null]);
+  assert.equal(b.dias()!.length > 0, true, 'el día sigue señalado: nadie ha leído el mes');
+  for (let i = 1; i <= 45; i += 1) {
+    const dia = new Date(Date.parse('2026-01-01') + i * DIA_MS).toISOString().slice(0, 10);
+    pedirRecuperacion(b.db, { fuente: 'agregadas', desde: dia, hasta: dia, motivo: 'manual', repetir: false }, HOY);
+  }
+  const cabe = { fuente: 'agregadas', desde: '2026-02-01', hasta: '2026-02-28', motivo: 'relectura' } as const;
+  assert.equal(pedirRecuperacion(b.db, { ...cabe, repetir: false }, HOY).data?.pedidos, 1);
+});
+
+test('should_not_download_again_a_file_read_whole_because_one_entry_was_not_valid', async (t) => {
+  // Arrange
+  const b = base(t);
+
+  // Act
+  const bajadas = await b.seguir(3, conZip(RECHAZADA));
+
+  // Assert: lo válido ya está guardado, y el archivo de un mes cerrado no cambia.
+  assert.deepEqual(bajadas.sort(), ['2026-12-16 202609', '2026-12-16 202610', '2026-12-16 202611']);
+  assert.ok(listarRecuperaciones(b.db).every((r) => r.estado === 'error' && r.piezas[0]!.proximo_intento === null));
+});
+
+test('should_put_first_and_keep_trying_a_month_that_someone_asks_to_read_again', async (t) => {
+  // Arrange: los tres meses cerrados se dejaron de intentar.
+  const b = base(t);
+  await b.seguir(1, conZip(RECHAZADA));
+  const noviembre = { fuente: 'perfiles', desde: '2026-11-01', hasta: '2026-11-30' } as const;
+  assert.equal(siguientePiezaRecuperacion(b.db, dentroDe(90)), undefined);
+
+  // Act
+  const r = pedirRecuperacion(b.db, { ...noviembre, motivo: 'incidencia', repetir: true }, dentroDe(6));
+  revisarHuecos(b.db, ['perfiles'], dentroDe(6));
+
+  // Assert
+  assert.equal(r.data?.pedidos, 1);
+  const siguiente = siguientePiezaRecuperacion(b.db, dentroDe(6))!;
+  assert.deepEqual([siguiente.mes, siguiente.motivo], ['2026-11', 'incidencia']);
 });
 
 test('should_stop_warning_as_soon_as_the_missing_tenders_arrive', (t) => {
@@ -280,11 +385,11 @@ test('should_leave_the_monthly_reread_for_the_end_of_the_queue', (t) => {
 });
 
 test('should_not_take_a_gap_reread_for_a_blocked_interval_already_registered', (t) => {
-  // Arrange: el hueco se relee cada semana y un bloqueo, cada día; el bloqueo conserva su propio intervalo.
+  // Arrange: el hueco no se relee solo, y noviembre está pedido por si acaso, sin leer. El bloqueo se registra entero.
   const b = base(t, { '2026-12-03': 0 });
   b.revisar();
   const recuperacion = {
-    ...{ desde: '2026-12-10T00:00:00Z', objetivo: '2026-12-16T00:00:00Z', siguiente: null, ultimo_avance: null },
+    ...{ desde: '2026-11-20T00:00:00Z', objetivo: '2026-12-16T00:00:00Z', siguiente: null, ultimo_avance: null },
     ...{ estado: 'bloqueada' as const, motivo: 'Corte', paginas: 1, intentos: 3, rechazadas: 0 },
   };
   guardarSyncEstado(b.db, { ...syncEstado(b.db, 'perfiles'), recuperacion });
@@ -294,7 +399,7 @@ test('should_not_take_a_gap_reread_for_a_blocked_interval_already_registered', (
 
   // Assert
   assert.equal(r.data?.pedidos, 1);
-  assert.ok(b.pedidos().some((p) => p.join(' ') === 'perfiles 2026-12-10 2026-12-16 bloqueo_feed'));
+  assert.ok(b.pedidos().some((p) => p.join(' ') === 'perfiles 2026-11-20 2026-12-16 bloqueo_feed'));
 });
 
 test('should_leave_room_in_the_queue_and_try_again_later_when_it_is_filling_up', (t) => {
@@ -336,7 +441,7 @@ test('should_look_for_gaps_on_its_own_in_the_real_worker', async (t) => {
     workerData: datosDeIngesta(b.dir, ['perfiles', 'agregadas']),
   });
   try {
-    for (let i = 0; i < 150 && !b.pedidos().length; i += 1) await esperar(100);
+    for (let i = 0; i < 150 && b.pedidos().length < 2; i += 1) await esperar(100);
   } finally {
     await hilo.terminate();
   }
@@ -345,4 +450,41 @@ test('should_look_for_gaps_on_its_own_in_the_real_worker', async (t) => {
   assert.ok(b.dias()!.length > 40);
   assert.ok(b.pedidos().length >= 2);
   assert.ok(b.pedidos().every(([fuente, , , motivo]) => fuente === 'perfiles' && motivo === 'hueco'));
+});
+
+test('should_look_for_gaps_while_the_worker_is_loading_the_history', async (t) => {
+  // Arrange: el hilo arranca sin la primera carga del feed y con años de histórico por delante, a medio segundo por archivo.
+  const b = base(t);
+  b.db.exec('DELETE FROM licitaciones; UPDATE sync_estado SET hasta = NULL');
+  assert.equal(pedirHistorico(b.db, { fuentes: ['perfiles'], desde: 2018, repetir: false }).error, null);
+  const red = path.join(b.dir, 'red.mjs');
+  fs.writeFileSync(
+    red,
+    `globalThis.fetch = async (url) => {
+      if (String(url).endsWith('.zip')) await new Promise((r) => setTimeout(r, 500));
+      return new Response(null, { status: 503 });
+    };`,
+  );
+  const cuenta = (sql: string) => b.db.prepare(sql).pluck().get() as number;
+
+  // Act: la primera carga del feed termina con el histórico ya empezado.
+  const hilo = new Worker(new URL('../../src/dominios/licitaciones/worker.ts', import.meta.url), {
+    execArgv: ['--import', 'tsx', '--import', pathToFileURL(red).href],
+    workerData: datosDeIngesta(b.dir, ['perfiles', 'agregadas']),
+  });
+  let pendientes = 0;
+  try {
+    const empezado = "SELECT COUNT(*) FROM historico_estado WHERE estado = 'descargando'";
+    for (let i = 0; i < 150 && !cuenta(empezado); i += 1) await esperar(100);
+    await esperar(300);
+    guardarSyncEstado(b.db, { ...syncEstado(b.db, 'perfiles'), hasta: new Date().toISOString() });
+    for (let i = 0; i < 60 && b.pedidos().length < 2; i += 1) await esperar(100);
+    pendientes = cuenta("SELECT COUNT(*) FROM historico_estado WHERE estado = 'pendiente'");
+  } finally {
+    await hilo.terminate();
+  }
+
+  // Assert
+  assert.ok(b.pedidos().length >= 2);
+  assert.ok(pendientes > 0, 'y no al acabar el histórico');
 });

@@ -997,6 +997,7 @@ export function avancePieza(p) {
 /** Cuándo se vuelve a intentar un mes que falló o que espera al cierre. Null si se está intentando o no hace falta. */
 export function textoIntento(p, ahora = Date.now()) {
   if (p.estado !== 'error' && p.estado !== 'esperando') return null;
+  if (p.proximo_intento === null) return 'no se vuelve a intentar solo: pídelo con «Repetir»';
   // Con la hora ya pasada le toca, pero se baja un archivo cada vez y puede haber otro delante.
   return Date.parse(p.proximo_intento) > ahora
     ? `próximo intento: ${fechaHora(p.proximo_intento)}`

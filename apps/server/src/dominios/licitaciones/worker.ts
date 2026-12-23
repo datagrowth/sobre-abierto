@@ -195,7 +195,16 @@ function lanzarArchivos(ms = 0): void {
 }
 
 // Cada fuente, una vez al día desde su primera carga, y otra vez al acabar un archivo, que puede haber traído lo que faltaba.
+// Si falla no para lo que se esté cargando: se vuelve a mirar al día siguiente.
 function vigilarHuecos(): void {
+  try {
+    revisarHuecosDelDia();
+  } catch {
+    log.error('no se pudieron revisar los huecos de la ingesta');
+  }
+}
+
+function revisarHuecosDelDia(): void {
   const hoy = horaLocalEspana().slice(0, 10);
   const fuentes = DE_PLACSP.filter(
     (f) => datos.fuentes.includes(f) && huecosRevisados.get(f) !== hoy && syncEstado(db, f).hasta,
@@ -225,7 +234,11 @@ async function procesarArchivos(): Promise<void> {
         dataDir: datos.dataDir,
         todo: datos.historicoTodo,
         alCandidatas: (nuevas) => post({ type: 'candidatas', nuevas }),
-        ceder: () => hayRecuperacionPendiente(db),
+        // El histórico puede durar días, y sin mirar aquí los huecos nadie los pediría hasta el final.
+        ceder: () => {
+          vigilarHuecos();
+          return hayRecuperacionPendiente(db);
+        },
       });
       if (r.error) log.error('carga del histórico fallida');
       else avance = hayRecuperacionPendiente(db);
