@@ -106,6 +106,9 @@ export const licitacionesApi = {
   buscarParaAlta: (busqueda) => request(`${BASE}/alta-manual?${new URLSearchParams(busqueda)}`),
   anadirAMano: (alta) => request(`${BASE}/alta-manual`, json('POST', alta)),
   corregirAMano: (id, alta) => request(`${BASE}/alta-manual/${encodeURIComponent(id)}`, json('PUT', alta)),
+  // El aviso de posible duplicada: unir deja una sola y devuelve { id } de la que queda.
+  unir: (id, otra) => request(deLicitacion(id, '/unir'), json('POST', { otra })),
+  marcarDistinta: (id, otra) => request(deLicitacion(id, '/distinta'), json('POST', { otra })),
   // Oportunidades › Desiertas (la consulta la arma consultaDesiertas) y «Avisarme si vuelve a salir» (seguir = false lo quita).
   desiertas: (consulta) => request(`${BASE}/desiertas?${consulta}`),
   avisarDesierta: (desierta, seguir = true) =>

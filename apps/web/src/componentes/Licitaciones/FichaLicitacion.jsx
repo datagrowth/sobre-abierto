@@ -43,6 +43,7 @@ import ResponsableOferta from './ResponsableOferta';
 import { conResponsable } from '../../lib/responsableFormato';
 import { carpetasDrive } from '../../lib/carpetasDrive';
 import Confirmacion from '../comun/Confirmacion';
+import PosibleDuplicada from './PosibleDuplicada';
 import PreciosLicitacion from './PreciosLicitacion';
 import PresentacionOferta from './Oferta/PresentacionOferta';
 import OfertaPestana from './Oferta/OfertaPestana';
@@ -414,7 +415,8 @@ function useFicha(id) {
   }, [cargar]);
   // Solo los eventos de esta licitación (y la reconexión), no cada «version» del dominio: así
   // llegan solas la ficha de Hermes o el descarte automático sin recargar con lo de otras.
-  useEventosLicitacion(id, (d) => {
+  // Un enlace a la que se unió a otra trae la que quedó, y los eventos son de esa.
+  useEventosLicitacion(estado.data?.id ?? id, (d) => {
     if (String(d?.tipo ?? '').startsWith('licitacion') || d?.tipo === 'plataforma-reconectado') cargar();
   });
   return { estado, cargar };
@@ -495,6 +497,7 @@ export default function FichaLicitacion({
       )}
       {/* Arriba y en todas las pestañas: quien prepara la oferta tiene que verlo. */}
       {f.retirada && <Aviso tono="error">{textoRetirada(f.retirada)}</Aviso>}
+      <PosibleDuplicada f={f} onCambio={tras} />
       <AvisoRecarga carga={{ ...estado, recargar: cargar }} />
       <Pestanas
         vistas={pestanas}

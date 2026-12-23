@@ -136,6 +136,12 @@ flowchart TD
   persona: solo admite el de una ficha de las plataformas conocidas y, mientras nadie más traiga la licitación (`SOLO_A_MANO`),
   queda fuera de la revisión de la página del expediente. Su expediente puede cambiar, al corregirlo o al llegar el oficial: lo
   que genere la oferta sigue en la carpeta donde ya se escribió.
+- **Sin la misma clave, decide una persona.** Si una añadida a mano y una oficial tienen el mismo expediente y un órgano
+  parecido, `duplicadas.ts` avisa y no toca nada. Al unirlas (`unir.ts`) queda la que tenga trabajo de una persona; con trabajo
+  en las dos no se unen. La que sobra se borra, porque todo lo suyo se rehace, y sus fuentes y claves pasan a la que queda: lo
+  que publique después el órgano llega a ella. `licitaciones_unidas` guarda el id antiguo para que sus enlaces sigan
+  sirviendo. Una tabla con `licitacion_id` que no esté en `SE_REHACE` cuenta como trabajo: si alguien añade una y no la
+  apunta, impide unir, pero no se pierde nada.
 - **Cada fuente, su lector.** El hilo de ingesta reparte las vueltas y cada fuente tiene su ritmo, sus reintentos y su
   marca: si una falla, las demás siguen. El BOE (`boe/`) no se convierte a Atom: apunta cada anuncio del sumario en
   `anuncios_boe` antes de leerlo, para reanudar un corte, y lee solo los apartados que el formulario del boletín escribe

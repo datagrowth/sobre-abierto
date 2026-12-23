@@ -72,7 +72,12 @@ por lo que puntúa, porque eso no se sabe hasta que llegue de una fuente. La pue
   Madrid, Cataluña o Euskadi. Si no lo hay, se deja vacío.
 - **Si después llega por una fuente oficial con ese enlace, queda una sola**: valen los datos oficiales, lo escrito a mano solo
   completa lo que no traigan, y se conservan las decisiones, los pliegos y la oferta. Desde entonces sus documentos se bajan
-  como los de las demás. Sin enlace no se puede reconocer y saldrán las dos.
+  como los de las demás.
+- **Si llega sin que se la reconozca por el enlace**, salen las dos. Cuando el expediente coincide y el órgano se parece, llevan
+  la etiqueta «posible duplicada» y el aviso está en las dos fichas. **Es la misma: unirlas** deja una sola, la que tenga
+  trabajo hecho, con los datos oficiales; si no lo hay en ninguna, la oficial, en Por revisar. El enlace de la otra lleva a la
+  que queda, y no se puede deshacer. Con trabajo en las dos no se unen: hay que seguir en una y descartar la otra. **Son
+  distintas** quita el aviso.
 - **Corregir los datos**, en su ficha, cambia lo que se escribió, también el enlace, mientras no la traiga ninguna fuente.
 
 ## Qué puntúa

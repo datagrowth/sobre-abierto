@@ -553,6 +553,17 @@ function columnas(pestana, accion) {
               </Chip>
             </span>
           )}
+          {f.posible_duplicada && (
+            <span className="mt-0.5">
+              <Chip
+                tono="riesgo"
+                testid={`posible-duplicada-${f.id}`}
+                title="Otra tiene el mismo expediente y un órgano parecido: en su ficha se decide si son la misma"
+              >
+                posible duplicada
+              </Chip>
+            </span>
+          )}
           {f.en_pliego && (
             <span data-testid={`en-pliego-${f.id}`} className="text-leyenda text-tinta mt-0.5">
               {textoEnPliego(f.en_pliego)}
