@@ -3,9 +3,11 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { logger } from '../../nucleo/log.js';
 import { fail, ok, type Result } from '../../nucleo/result.js';
+import { organoParecido } from './antecedentes/organo.js';
 import { normalizarOrgano } from './antecedentes/texto.js';
 import { claveOrigen, expedienteComparable } from './claves.js';
 import { SOLO_A_MANO } from './fuentes.js';
+import { ES_ID_LICITACION } from './idLicitacion.js';
 import { guardarDeFuente } from './observaciones.js';
 import { seguirLicitacion } from './oportunidades.js';
 import type { LicitacionData } from './placsp/mapper.js';
@@ -18,6 +20,7 @@ import type { Db } from './store.js';
 const log = logger('licitaciones.alta');
 
 const MAX_COINCIDENCIAS = 20;
+const MAX_VISTAS = 500;
 
 const Texto = (max: number) =>
   z
@@ -25,13 +28,14 @@ const Texto = (max: number) =>
     .transform((t) => t.replace(/\s+/g, ' ').trim())
     .pipe(z.string().min(1, 'No puede estar vacío.').max(max));
 
+// Uno que no identifique la licitación no serviría para reconocerla cuando llegue por una fuente.
 const Enlace = z
   .string()
   .trim()
   .max(2000)
   .refine(
-    esUrlDePliego,
-    'El enlace tiene que ser https y de la PLACSP o de las plataformas de Madrid, Cataluña o Euskadi. Si está en otra, usa el número de expediente y deja el enlace vacío.',
+    (url) => esUrlDePliego(url) && claveOrigen(url) !== null,
+    'El enlace tiene que ser el de su ficha en la PLACSP (el que lleva «idEvl») o en las plataformas de Madrid, Cataluña o Euskadi. Si no lo tienes, usa el número de expediente y deja el enlace vacío.',
   )
   .transform((raw) => new URL(raw).href);
 
@@ -71,8 +75,8 @@ export const AltaManual = z.object({
     )
     .max(50)
     .default([]),
-  // Quien la añade ya ha visto las que comparten expediente y órgano, y dice que es distinta.
-  otra: z.boolean().default(false),
+  // Las guardadas con el mismo expediente que ya ha visto quien la añade: dice que no es ninguna.
+  vistas: z.array(z.string().regex(ES_ID_LICITACION)).max(MAX_VISTAS).default([]),
 });
 export type AltaManualData = z.infer<typeof AltaManual>;
 
@@ -85,46 +89,43 @@ export type Coincidencia = {
 };
 export type Encontradas = {
   por: 'enlace' | 'expediente';
+  /** Las últimas que cambiaron, sin pasar de MAX_COINCIDENCIAS. */
   coincidencias: Coincidencia[];
-  /** Si el enlace identifica una licitación: solo así se reconocerá cuando la traiga una fuente. */
-  enlace_reconocido: boolean;
+  total: number;
 };
-export type ResultadoAlta =
-  { nueva: true; id: string } | { nueva: false; por: Encontradas['por']; coincidencias: Coincidencia[] };
+export type ResultadoAlta = { nueva: true; id: string } | ({ nueva: false } & Encontradas);
 
 type Fila = Coincidencia & { organo_norm: string | null };
 const COLUMNAS = 'l.id, l.expediente, l.titulo, l.organo_nombre AS organo, l.organo_norm, l.fecha_limite';
-const sinNorma = ({ organo_norm: _norma, ...c }: Fila): Coincidencia => c;
+const RECIENTES = 'ORDER BY julianday(l.actualizada_en) DESC, l.id';
 
-function porEnlace(db: Db, enlace: string): Fila[] {
-  const clave = claveOrigen(enlace);
-  if (!clave) return [];
-  return db
+const encontradas = (por: Encontradas['por'], filas: Fila[]): Encontradas => ({
+  por,
+  coincidencias: filas.slice(0, MAX_COINCIDENCIAS).map(({ organo_norm: _norma, ...c }) => c),
+  total: filas.length,
+});
+
+const porEnlace = (db: Db, enlace: string): Fila[] =>
+  db
     .prepare(
-      `SELECT ${COLUMNAS} FROM licitacion_claves c JOIN licitaciones l ON l.id = c.licitacion_id WHERE c.clave = ?
-      ORDER BY julianday(l.actualizada_en) DESC, l.id LIMIT ${MAX_COINCIDENCIAS}`,
+      `SELECT ${COLUMNAS} FROM licitacion_claves c JOIN licitaciones l ON l.id = c.licitacion_id WHERE c.clave = ? ${RECIENTES}`,
     )
-    .all(clave) as Fila[];
-}
+    .all(claveOrigen(enlace)) as Fila[];
 
 // Varios órganos usan el mismo número: que coincida no dice que sea la misma.
-function porExpediente(db: Db, expediente: string, organo?: string): Fila[] {
-  const norma = organo === undefined ? null : normalizarOrgano(organo);
-  return db
+const porExpediente = (db: Db, expediente: string): Fila[] =>
+  db
     .prepare(
-      `SELECT ${COLUMNAS} FROM licitaciones l WHERE ${expedienteComparable('l.expediente')} = ${expedienteComparable('@expediente')}
-      ${norma ? 'AND l.organo_norm = @norma' : ''}
-      ORDER BY julianday(l.actualizada_en) DESC, l.id LIMIT ${MAX_COINCIDENCIAS}`,
+      `SELECT ${COLUMNAS} FROM licitaciones l
+      WHERE ${expedienteComparable('l.expediente')} = ${expedienteComparable('?')} ${RECIENTES}`,
     )
-    .all({ expediente, ...(norma ? { norma } : {}) }) as Fila[];
-}
+    .all(expediente) as Fila[];
 
 /** Las licitaciones guardadas con ese enlace o, sin él, con ese expediente. */
-export function buscarParaAlta(db: Db, b: z.infer<typeof BusquedaAlta>): Encontradas {
-  const enlace_reconocido = Boolean(b.enlace && claveOrigen(b.enlace));
-  if (b.enlace) return { por: 'enlace', coincidencias: porEnlace(db, b.enlace).map(sinNorma), enlace_reconocido };
-  return { por: 'expediente', coincidencias: porExpediente(db, b.expediente!).map(sinNorma), enlace_reconocido };
-}
+export const buscarParaAlta = (db: Db, b: z.infer<typeof BusquedaAlta>): Encontradas =>
+  b.enlace
+    ? encontradas('enlace', porEnlace(db, b.enlace))
+    : encontradas('expediente', porExpediente(db, b.expediente!));
 
 function licitacionDe(id: string, e: AltaManualData): LicitacionData {
   return {
@@ -160,12 +161,16 @@ function licitacionDe(id: string, e: AltaManualData): LicitacionData {
   };
 }
 
-/** Las guardadas que impiden añadirla: con el mismo enlace, siempre; con el mismo expediente y órgano, si nadie ha dicho que es otra. */
-function repetidas(db: Db, e: AltaManualData): Omit<Encontradas, 'enlace_reconocido'> | null {
+/** Las guardadas que impiden añadirla: con el mismo enlace, siempre; con el mismo expediente y órgano, si no se han visto ya. */
+function repetidas(db: Db, e: AltaManualData): Encontradas | null {
   const mismas = e.enlace ? porEnlace(db, e.enlace) : [];
-  if (mismas.length) return { por: 'enlace', coincidencias: mismas.map(sinNorma) };
-  const parecidas = e.otra ? [] : porExpediente(db, e.expediente, e.organo);
-  return parecidas.length ? { por: 'expediente', coincidencias: parecidas.map(sinNorma) } : null;
+  if (mismas.length) return encontradas('enlace', mismas);
+  const organo = normalizarOrgano(e.organo);
+  const vistas = new Set(e.vistas);
+  const parecidas = porExpediente(db, e.expediente).filter(
+    (l) => !vistas.has(l.id) && organoParecido(l.organo_norm, organo),
+  );
+  return parecidas.length ? encontradas('expediente', parecidas) : null;
 }
 
 /** Añade la licitación a Por revisar, o devuelve las que ya están guardadas y pueden ser la misma. */

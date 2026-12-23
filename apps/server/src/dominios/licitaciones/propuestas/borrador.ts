@@ -1,8 +1,12 @@
 // Borradores de la propuesta en Salidas/Licitaciones/<expediente> (<id>)/.
+import fs from 'node:fs';
+import path from 'node:path';
 import { ahora, type Db as DbNucleo } from '../../../nucleo/db.js';
 import { limpiarNombre } from '../../../nucleo/nombres.js';
 import { guardarOperacion, leerOperacion } from '../../../nucleo/operaciones.js';
+import { raicesActuales } from '../../../nucleo/salidas.js';
 import type { Db } from '../store.js';
+import { ES_ID_MANUAL } from '../idLicitacion.js';
 import { carpetaUnicaDe, ofertaEnUnica } from '../carpetasUnicas.js';
 import type { EstadoRevision } from './revision.js';
 
@@ -27,7 +31,17 @@ export function carpetaSalidas(l: Licitacion): string {
 /** Carpeta de la licitación dentro de Salidas (sin año: lo que se entrega se busca por expediente). */
 export function carpetaEnSalidas(l: Licitacion): string {
   const expediente = limpiarNombre(l.expediente.replace(/\//g, '-'), 80) || 'sin-expediente';
-  return `Salidas/Licitaciones/${expediente} (${l.id})`;
+  const empezada = ES_ID_MANUAL.test(l.id) ? carpetaEmpezada(l.id) : null;
+  return `Salidas/Licitaciones/${empezada ?? `${expediente} (${l.id})`}`;
+}
+
+// Solo cambia el expediente de una añadida a mano: al corregirlo o al llegar el oficial. Lo que ya se escribió no se mueve, y
+// lo siguiente va con ello.
+function carpetaEmpezada(id: string): string | null {
+  const { salidas } = raicesActuales();
+  const dir = salidas && path.join(salidas, 'Licitaciones');
+  if (!dir || !fs.existsSync(dir)) return null;
+  return fs.readdirSync(dir).find((nombre) => nombre.endsWith(` (${id})`)) ?? null;
 }
 
 // origen 'ensamblado': memoria .docx montada por la plataforma (oferta/ensamblado.ts), con su

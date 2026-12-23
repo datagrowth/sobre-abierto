@@ -59,16 +59,17 @@ guardada:
 - **Con el mismo enlace**, abre su ficha.
 - **Con el mismo expediente**, enseña cuáles son, porque varios órganos usan el mismo número. Se abre la que sea o se dice que
   no es ninguna.
-- **Si no está**, un formulario corto: expediente, título y órgano, que son obligatorios, y enlace, plazo, importe y CPV.
+- **Si no está**, un formulario corto: expediente, título y órgano, que son obligatorios, y enlace, plazo, importe y CPV. Al
+  guardarla se vuelve a mirar si hay otra con ese expediente y un órgano parecido.
 
 Entra en **Por revisar** con la marca «añadida a mano», aunque no pase los filtros, y sirve para la ficha, el Pipeline y la
-oferta como cualquier otra. Con el plazo vencido se guarda, pero no sale en la lista. La puede añadir quien tenga permiso de
-edición.
+oferta como cualquier otra. Con el plazo vencido se guarda, pero no sale en la lista. Tampoco sale al filtrar por comunidad o
+por lo que puntúa, porque eso no se sabe hasta que llegue de una fuente. La puede añadir quien tenga permiso de edición.
 
 - **Los pliegos se suben a mano**, en su ficha, porque la aplicación no baja nada de un enlace escrito por una persona. Con
   ellos ya se puede generar la ficha.
-- **El enlace sirve para reconocerla.** Tiene que ser de la PLACSP (el que lleva «idEvl») o de las plataformas de Madrid,
-  Cataluña o Euskadi. Si está en otra, se deja vacío.
+- **El enlace sirve para reconocerla.** Tiene que ser el de su ficha en la PLACSP (el que lleva «idEvl») o en las plataformas de
+  Madrid, Cataluña o Euskadi. Si no lo hay, se deja vacío.
 - **Si después llega por una fuente oficial con ese enlace, queda una sola**: valen los datos oficiales, lo escrito a mano solo
   completa lo que no traigan, y se conservan las decisiones, los pliegos y la oferta. Desde entonces sus documentos se bajan
   como los de las demás. Sin enlace no se puede reconocer y saldrán las dos.

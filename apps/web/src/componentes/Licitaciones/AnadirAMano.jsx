@@ -64,17 +64,22 @@ function Buscar({ inicial, onEncontradas, onCerrar }) {
   );
 }
 
-function Guardadas({ por, coincidencias, onAbrir, onOtra, enviando, error }) {
+function textoGuardadas({ por, coincidencias, total }) {
+  if (por === 'enlace') return 'Ya está guardada: es la del mismo enlace.';
+  const n = coincidencias.length;
+  const cuantas = `Hay ${plural(total, 'guardada', 'guardadas')} con ese expediente`;
+  if (total > n) return `${cuantas} y estas son las ${n} últimas. ¿Es alguna de estas?`;
+  return `${cuantas}. ${n === 1 ? '¿Es esta?' : '¿Es alguna de estas?'}`;
+}
+
+function Guardadas({ por, coincidencias, total, onAbrir, onOtra, enviando, error }) {
   const titulo = useRef(null);
   // El paso anterior ha desaparecido con lo que tenía el foco.
   useEffect(() => titulo.current?.focus(), []);
-  const una = coincidencias.length === 1;
   return (
     <div data-testid="alta-guardadas">
       <p ref={titulo} tabIndex={-1} className="m-0 mb-2 text-tabla text-tinta outline-none">
-        {por === 'enlace'
-          ? 'Ya está guardada: es la del mismo enlace.'
-          : `Hay ${plural(coincidencias.length, 'guardada', 'guardadas')} con ese expediente. ${una ? '¿Es esta?' : '¿Es alguna de estas?'}`}
+        {textoGuardadas({ por, coincidencias, total })}
       </p>
       <ul className={`list-none m-0 mb-3 ${DESPLAZABLE}`}>
         {coincidencias.map((c) => (
@@ -98,7 +103,7 @@ function Guardadas({ por, coincidencias, onAbrir, onOtra, enviando, error }) {
       <ErrorEnvio error={error} />
       {por === 'expediente' && (
         <Boton onClick={onOtra} cargando={enviando} testid="alta-otra">
-          {una ? 'No es esta: añadirla' : 'No es ninguna: añadirla'}
+          {coincidencias.length === 1 ? 'No es esta: añadirla' : 'No es ninguna: añadirla'}
         </Boton>
       )}
     </div>
@@ -111,9 +116,10 @@ function AyudaPlazo({ plazo }) {
   return canarias ? `Las ${canarias} en Canarias.` : 'Sin plazo, se queda en Por revisar hasta que la descartes.';
 }
 
-function Formulario({ intro, enviarTexto, datos, reconocido, onDatos, onEnviar, onCerrar, enviando, error }) {
+function Formulario({ intro, enviarTexto, datos, onDatos, onEnviar, onCerrar, enviando, error }) {
   const [errores, setErrores] = useState({});
   const formulario = useRef(null);
+  const plazo = useRef(null);
   // El primer campo con error puede estar fuera de la vista.
   useEffect(() => formulario.current?.querySelector('[aria-invalid="true"]')?.focus(), [errores]);
   const campo = (clave) => ({
@@ -123,9 +129,11 @@ function Formulario({ intro, enviarTexto, datos, reconocido, onDatos, onEnviar, 
   });
   const enviar = (e) => {
     e.preventDefault();
-    const r = cuerpoDeAlta(datos);
-    setErrores(r.errores);
-    if (!Object.keys(r.errores).length) onEnviar(r.cuerpo);
+    const { errores: malos, cuerpo } = cuerpoDeAlta(datos);
+    // Con la fecha o la hora a medias, el campo dice que está vacío: se guardaría sin plazo.
+    if (plazo.current.validity.badInput) malos.fecha_limite = 'La fecha o la hora están a medias.';
+    setErrores(malos);
+    if (!Object.keys(malos).length) onEnviar(cuerpo);
   };
   return (
     <form ref={formulario} onSubmit={enviar} data-testid="alta-formulario" noValidate>
@@ -142,17 +150,17 @@ function Formulario({ intro, enviarTexto, datos, reconocido, onDatos, onEnviar, 
         </Campo>
         <Campo
           etiqueta="Enlace a su ficha"
-          ayuda={
-            reconocido === false && datos.enlace
-              ? 'Este enlace no identifica la licitación: si después llega por una fuente oficial, saldrá dos veces. En la PLACSP, copia el que lleva «idEvl».'
-              : 'De la PLACSP o de las plataformas de Madrid, Cataluña o Euskadi. Con él, si después llega por una fuente oficial, queda una sola.'
-          }
+          ayuda="De la PLACSP (el que lleva «idEvl») o de las plataformas de Madrid, Cataluña o Euskadi. Con él, si después llega por una fuente oficial, queda una sola."
         >
           <Entrada {...campo('enlace')} maxLength={2000} />
         </Campo>
         <div className="grid gap-x-3 sm:grid-cols-2">
-          <Campo etiqueta="Fin del plazo (hora peninsular)" ayuda={<AyudaPlazo plazo={datos.fecha_limite} />}>
-            <Entrada {...campo('fecha_limite')} type="datetime-local" />
+          <Campo
+            etiqueta="Fin del plazo (hora peninsular)"
+            ayuda={<AyudaPlazo plazo={datos.fecha_limite} />}
+            error={errores.fecha_limite}
+          >
+            <Entrada {...campo('fecha_limite')} ref={plazo} type="datetime-local" />
           </Campo>
           <Campo etiqueta="Importe sin IVA (€)" error={errores.importe}>
             <Entrada {...campo('importe')} inputMode="decimal" maxLength={30} />
@@ -177,32 +185,30 @@ function Formulario({ intro, enviarTexto, datos, reconocido, onDatos, onEnviar, 
 
 function Pasos({ inicial, onAbrir, onCerrar }) {
   const [datos, setDatos] = useState(VACIO);
-  const [reconocido, setReconocido] = useState(null);
   // Lo guardado que puede ser la misma; `siguiente`: qué hacer si no lo es.
   const [guardadas, setGuardadas] = useState(null);
   const [paso, setPaso] = useState('buscar');
-  // El expediente cuyas coincidencias ya se han visto y no eran: no se vuelve a preguntar por ellas.
-  const [vistas, setVistas] = useState(null);
+  // Las que ya se han enseñado y no eran: el servidor no vuelve a preguntar por ellas.
+  const [vistas, setVistas] = useState([]);
   const { enviando, error, enviar } = useEnvio();
 
   const alBuscar = (busqueda, r) => {
     setDatos({ ...datos, ...busqueda });
-    setReconocido(busqueda.enlace ? r.enlace_reconocido : null);
     if (r.por === 'enlace' && r.coincidencias.length) return onAbrir(r.coincidencias[0].id);
     setGuardadas(r);
     return setPaso(r.coincidencias.length ? 'guardadas' : 'formulario');
   };
-  const anadir = (cuerpo) =>
+  const anadir = (cuerpo, yaVistas = vistas) =>
     enviar(async () => {
-      const r = await licitacionesApi.anadirAMano(cuerpo);
+      const r = await licitacionesApi.anadirAMano({ ...cuerpo, vistas: yaVistas });
       if (r.nueva) return onAbrir(r.id);
       setGuardadas({ ...r, cuerpo });
       return setPaso('guardadas');
     });
   const alSerOtra = () => {
-    if (guardadas.cuerpo) return anadir({ ...guardadas.cuerpo, otra: true });
-    setVistas(datos.expediente);
-    return setPaso('formulario');
+    const yaVistas = [...vistas, ...guardadas.coincidencias.map((c) => c.id)];
+    setVistas(yaVistas);
+    return guardadas.cuerpo ? anadir(guardadas.cuerpo, yaVistas) : setPaso('formulario');
   };
 
   if (paso === 'buscar') return <Buscar inicial={inicial} onEncontradas={alBuscar} onCerrar={onCerrar} />;
@@ -213,12 +219,8 @@ function Pasos({ inicial, onAbrir, onCerrar }) {
       intro="No está guardada. Escribe lo que sepas: son obligatorios el expediente, el título y el órgano."
       enviarTexto="Añadir a Por revisar"
       datos={datos}
-      reconocido={reconocido}
-      onDatos={(d) => {
-        if (d.enlace !== datos.enlace) setReconocido(null);
-        setDatos(d);
-      }}
-      onEnviar={(cuerpo) => anadir({ ...cuerpo, otra: cuerpo.expediente === vistas })}
+      onDatos={setDatos}
+      onEnviar={(cuerpo) => anadir(cuerpo)}
       onCerrar={onCerrar}
       enviando={enviando}
       error={error}
@@ -248,7 +250,6 @@ function Correccion({ f, onHecho, onCerrar }) {
       intro="Se pueden corregir mientras no llegue por una fuente oficial. Desde entonces valen los suyos."
       enviarTexto="Guardar los cambios"
       datos={datos}
-      reconocido={null}
       onDatos={setDatos}
       onEnviar={corregir}
       onCerrar={onCerrar}

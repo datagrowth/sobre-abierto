@@ -76,3 +76,17 @@ test('should_fill_the_form_with_what_was_typed_to_correct_it', () => {
   const vacia = formularioDe({ ...ficha, fecha_limite: null, importe: null, cpvs: [] });
   assert.deepEqual([vacia.fecha_limite, vacia.importe, vacia.cpvs, vacia.enlace], ['', '', '', '']);
 });
+
+test('should_not_read_a_decimal_point_as_thousands', () => {
+  const importe = (texto) =>
+    cuerpoDeAlta({ ...formularioDe({ expediente: 'E', titulo: 'T', organo: 'O', cpvs: [] }), importe: texto });
+  for (const [texto, n] of [
+    ['45.000,50 €', 45000.5],
+    ['45000,5', 45000.5],
+    ['1.234.567', 1234567],
+    ['45000', 45000],
+  ])
+    assert.deepEqual([importe(texto).errores, importe(texto).cuerpo.importe], [{}, n], texto);
+  for (const texto of ['45000.50', '1234.5', '45.00', '1.2345', '45,000.50', '-3'])
+    assert.ok(importe(texto).errores.importe, texto);
+});

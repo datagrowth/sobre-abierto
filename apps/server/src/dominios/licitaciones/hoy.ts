@@ -118,6 +118,10 @@ function textoSinComprobar(c: CompletitudPliegos): string {
   return `Sin comprobar si la PLACSP publica más documentos (${motivo}): revísalo en la PLACSP`;
 }
 
+// De una añadida a mano nunca se sabrá si están todos: con alguno subido, ya no se pide cada día.
+const hayPliegos = (db: Db, id: string): boolean =>
+  db.prepare("SELECT 1 FROM pliegos WHERE licitacion_id = ? AND estado = 'descargado' LIMIT 1").get(id) !== undefined;
+
 // Lo que la empresa prepara con documentos publicados que no están en Drive (no se bajaron o fallan):
 // un anexo con criterios o el modelo que hay que rellenar no puede faltar sin que se sepa.
 function pliegosQueFaltan(db: Db, ahoraMs: number): ItemHoy[] {
@@ -131,7 +135,7 @@ function pliegosQueFaltan(db: Db, ahoraMs: number): ItemHoy[] {
   return filas.flatMap((f) => {
     const c = completitudPliegos(db, f.id, ahoraMs);
     const faltan = faltanConAviso(c);
-    const sinComprobar = c?.sin_comprobar ? textoSinComprobar(c) : null;
+    const sinComprobar = c?.sin_comprobar && !(c.a_mano && hayPliegos(db, f.id)) ? textoSinComprobar(c) : null;
     if (!faltan.length && !sinComprobar) return [];
     const detalle = [faltan.length ? textoFaltan(faltan) : null, sinComprobar].filter(Boolean).join(' · ');
     return [

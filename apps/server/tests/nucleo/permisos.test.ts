@@ -169,6 +169,7 @@ test('should_let_an_editor_add_a_tender_by_hand_but_not_a_lector', async () => {
   const alta = { expediente: 'EJ 1/2027', titulo: 'Panel de datos', organo: 'Ayuntamiento de Villaejemplo', cpvs: [] };
   const lector = await entrar('lector@example.com');
   assert.equal((await pedir(lector, 'POST', '/api/licitaciones/alta-manual', alta)).status, 403);
+  assert.equal((await pedir(lector, 'PUT', '/api/licitaciones/alta-manual/x-000000000000', alta)).status, 403);
   const busqueda = await pedir(lector, 'GET', '/api/licitaciones/alta-manual?expediente=EJ1%2F2027');
   assert.deepEqual(
     [busqueda.status, busqueda.body['coincidencias']],

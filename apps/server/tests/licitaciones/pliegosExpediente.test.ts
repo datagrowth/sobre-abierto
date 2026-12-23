@@ -397,7 +397,7 @@ test('should_never_open_a_link_typed_by_a_person_until_a_source_confirms_it', as
     fecha_limite: '2026-10-15T08:00:00',
     importe: null,
     cpvs: [],
-    otra: false,
+    vistas: [],
   });
   assert.ok(alta.nueva);
   db.prepare("UPDATE oportunidades SET estado = 'en_preparacion' WHERE licitacion_id = ?").run(alta.id);

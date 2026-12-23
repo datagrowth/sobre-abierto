@@ -34,7 +34,7 @@ async function servirAlta(page, encontradas, altas = []) {
   );
   return pedido;
 }
-const NADA = { por: 'expediente', coincidencias: [], enlace_reconocido: false };
+const NADA = { por: 'expediente', coincidencias: [], total: 0 };
 
 async function buscar(page, texto) {
   await page.goto(LISTA);
@@ -47,7 +47,7 @@ async function buscar(page, texto) {
 
 test('should_open_the_tender_that_is_already_stored_with_that_link', async ({ page }) => {
   // Arrange
-  const pedido = await servirAlta(page, { por: 'enlace', coincidencias: [GUARDADA], enlace_reconocido: true });
+  const pedido = await servirAlta(page, { por: 'enlace', coincidencias: [GUARDADA], total: 1 });
 
   // Act
   await buscar(page, ENLACE);
@@ -90,14 +90,14 @@ test('should_add_what_is_not_stored_and_open_its_ficha @movil', async ({ page })
   expect(pedido.altas).toEqual([
     {
       ...{ expediente: 'EJ 12/2027', titulo: 'Mantenimiento de faros', organo: 'Cabildo de Isla Ejemplo' },
-      ...{ enlace: null, fecha_limite: '2027-11-20T14:00', importe: 45000.5, cpvs: ['72300000-8'], otra: false },
+      ...{ enlace: null, fecha_limite: '2027-11-20T14:00', importe: 45000.5, cpvs: ['72300000-8'], vistas: [] },
     },
   ]);
 });
 
 test('should_let_a_person_say_that_the_same_file_number_is_another_tender', async ({ page }) => {
   // Arrange
-  const pedido = await servirAlta(page, { ...NADA, coincidencias: [GUARDADA, { ...GUARDADA, id: 'p-8' }] }, [
+  const pedido = await servirAlta(page, { ...NADA, coincidencias: [GUARDADA, { ...GUARDADA, id: 'p-8' }], total: 30 }, [
     { nueva: true, id: 'x-1a2b3c4d5e6f' },
   ]);
 
@@ -105,7 +105,9 @@ test('should_let_a_person_say_that_the_same_file_number_is_another_tender', asyn
   const dialogo = await buscar(page, 'EJ 12/2027');
 
   // Assert
-  await expect(dialogo.getByText('Hay 2 guardadas con ese expediente. ¿Es alguna de estas?')).toBeFocused();
+  await expect(
+    dialogo.getByText('Hay 30 guardadas con ese expediente y estas son las 2 últimas. ¿Es alguna de estas?'),
+  ).toBeFocused();
   await expect(dialogo.getByRole('listitem').first()).toContainText(
     'Cabildo de Isla Ejemplo · EJ 12/2027 · cierre sáb 20 nov',
   );
@@ -116,21 +118,21 @@ test('should_let_a_person_say_that_the_same_file_number_is_another_tender', asyn
   await dialogo.getByLabel('Órgano de contratación').fill('Cabildo de Isla Ejemplo');
   await dialogo.getByRole('button', { name: 'Añadir a Por revisar' }).click();
 
-  // Assert: ya ha dicho que es otra
+  // Assert: dice cuáles ha visto, y el servidor mira las demás
   await expect(page).toHaveURL(/#\/licitacion\/x-1a2b3c4d5e6f$/);
-  expect(pedido.altas.map((a) => a.otra)).toEqual([true]);
+  expect(pedido.altas.map((a) => a.vistas)).toEqual([['p-7', 'p-8']]);
 });
 
 test('should_ask_again_when_the_form_matches_one_that_the_search_did_not_find', async ({ page }) => {
-  // Arrange: el enlace no identificaba nada, pero el expediente y el órgano sí
-  const pedido = await servirAlta(page, { por: 'enlace', coincidencias: [], enlace_reconocido: false }, [
-    { nueva: false, por: 'expediente', coincidencias: [GUARDADA] },
+  // Arrange: ese enlace no está guardado, pero el expediente y el órgano sí
+  const pedido = await servirAlta(page, { por: 'enlace', coincidencias: [], total: 0 }, [
+    { nueva: false, por: 'expediente', coincidencias: [GUARDADA], total: 1 },
     { nueva: true, id: 'x-1a2b3c4d5e6f' },
   ]);
 
   // Act
-  const dialogo = await buscar(page, 'https://contrataciondelestado.es/wps/portal/plataforma');
-  await expect(dialogo.getByText('Este enlace no identifica la licitación')).toBeVisible();
+  const dialogo = await buscar(page, ENLACE);
+  await expect(dialogo.getByLabel('Enlace a su ficha')).toHaveValue(ENLACE);
   await dialogo.getByLabel('Expediente').fill('EJ 12/2027');
   await dialogo.getByLabel('Título').fill('Mantenimiento de faros');
   await dialogo.getByLabel('Órgano de contratación').fill('Cabildo de Isla Ejemplo');
@@ -139,7 +141,26 @@ test('should_ask_again_when_the_form_matches_one_that_the_search_did_not_find', 
 
   // Assert
   await expect(page).toHaveURL(/#\/licitacion\/x-1a2b3c4d5e6f$/);
-  expect(pedido.altas.map((a) => a.otra)).toEqual([false, true]);
+  expect(pedido.altas.map((a) => a.vistas)).toEqual([[], ['p-7']]);
+});
+
+test('should_not_take_a_half_written_deadline_for_no_deadline', async ({ page }) => {
+  // Arrange
+  const pedido = await servirAlta(page, NADA);
+  const dialogo = await buscar(page, 'EJ 12/2027');
+  await dialogo.getByLabel('Título').fill('Mantenimiento de faros');
+  await dialogo.getByLabel('Órgano de contratación').fill('Cabildo de Isla Ejemplo');
+
+  // Act: la fecha, sin la hora
+  const plazo = dialogo.getByLabel('Fin del plazo (hora peninsular)');
+  await plazo.click();
+  await plazo.pressSequentially('11202027');
+  await dialogo.getByRole('button', { name: 'Añadir a Por revisar' }).click();
+
+  // Assert
+  await expect(dialogo.getByText('La fecha o la hora están a medias.')).toBeVisible();
+  await expect(plazo).toBeFocused();
+  expect(pedido.altas).toEqual([]);
 });
 
 test('should_say_why_a_link_is_not_accepted_and_keep_what_was_written', async ({ page }) => {
