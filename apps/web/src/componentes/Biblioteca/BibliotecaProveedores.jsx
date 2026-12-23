@@ -29,7 +29,10 @@ function Enlace({ url }) {
   );
 }
 
-const texto = (v) => <span className="[overflow-wrap:anywhere]">{v ?? '—'}</span>;
+// El ancho mínimo evita que en un móvil una columna de texto se quede en una palabra por línea: se desplaza la tabla.
+const texto = (v, minimo = 'min-w-[140px]') => (
+  <span className={`block [overflow-wrap:anywhere] ${minimo}`}>{v ?? '—'}</span>
+);
 
 function columnas(onOpenNote) {
   return [
@@ -38,7 +41,7 @@ function columnas(onOpenNote) {
       titulo: 'Proveedor',
       ancho: '20%',
       celda: (p) => (
-        <span className="grid gap-0.5 justify-items-start [overflow-wrap:anywhere]">
+        <span className="grid gap-0.5 justify-items-start min-w-[140px] [overflow-wrap:anywhere]">
           <button
             type="button"
             onClick={() => onOpenNote(p.path)}
@@ -58,10 +61,10 @@ function columnas(onOpenNote) {
         </span>
       ),
     },
-    { clave: 'ofrece', titulo: 'Qué ofrece', ancho: '25%', celda: (p) => texto(p.ofrece) },
-    { clave: 'precio', titulo: 'Precio orientativo', ancho: '15%', celda: (p) => texto(p.precio) },
+    { clave: 'ofrece', titulo: 'Qué ofrece', ancho: '25%', celda: (p) => texto(p.ofrece, 'min-w-[160px]') },
+    { clave: 'precio', titulo: 'Precio orientativo', ancho: '15%', celda: (p) => texto(p.precio, 'min-w-[110px]') },
     { clave: 'contacto', titulo: 'Contacto', ancho: '18%', celda: (p) => texto(p.contacto) },
-    { clave: 'notas', titulo: 'Notas', celda: (p) => texto(p.notas) },
+    { clave: 'notas', titulo: 'Notas', celda: (p) => texto(p.notas, 'min-w-[240px]') },
   ];
 }
 
@@ -76,8 +79,10 @@ function DesdeDrive({ abierto }) {
           <a href={DESCARGA} download="Nombre del proveedor.md" className="text-tinta underline">
             Descarga la plantilla
           </a>
-          , rellénala con un editor de texto y sube el archivo a esa carpeta. Un documento de Google no vale. Si el
-          proveedor sirve para varios casos, ponlos así: <code>caso: [&quot;Encuestas&quot;, &quot;Datos&quot;]</code>.
+          , rellénala con un editor de texto y sube el archivo a esa carpeta, en Drive o con «Subir documento». Deja las
+          comillas: sin ellas, unos dos puntos en un dato estropean la ficha entera. Un documento de Google no vale. Si
+          el proveedor sirve para varios casos, ponlos así:{' '}
+          <code>caso: [&quot;Encuestas&quot;, &quot;Datos&quot;]</code>.
         </p>
         <pre className="m-0 p-3 rounded-control border border-borde bg-superficie-2 text-leyenda font-mono whitespace-pre-wrap">
           {PLANTILLA_PROVEEDOR.trim()}
@@ -135,10 +140,13 @@ function NuevoProveedor({ casos, onCreado, onSoloLectura, onCerrar }) {
       }
     >
       <div className="max-h-[60vh] overflow-auto">
-        <Campo etiqueta="Nombre">
+        <Campo etiqueta="Nombre" ayuda="Obligatorio.">
           <Entrada {...campo('nombre')} maxLength={120} required />
         </Campo>
-        <Campo etiqueta="Caso" ayuda="El tema o la necesidad que cubre. Los que comparten caso salen juntos.">
+        <Campo
+          etiqueta="Caso"
+          ayuda="Obligatorio. El tema o la necesidad que cubre. Los que comparten caso salen juntos."
+        >
           <Entrada {...campo('caso')} maxLength={80} list="casos-de-proveedores" required />
         </Campo>
         <datalist id="casos-de-proveedores">
@@ -242,6 +250,8 @@ export default function BibliotecaProveedores({ onOpenNote }) {
           onCreado={(nombre) => {
             setNuevo(false);
             setCreado(nombre);
+            // Con el filtro o la búsqueda de antes podría no verse el que se acaba de guardar.
+            setF({ caso: '', texto: '' });
             carga.recargar();
           }}
         />

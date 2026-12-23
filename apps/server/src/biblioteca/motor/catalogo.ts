@@ -15,9 +15,9 @@ const comparable = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 
 // Por la carpeta, de lo más específico a lo más general.
 const POR_CARPETA: [RegExp, TipoNota][] = [
-  // Antes que los casos de éxito: dentro, los proveedores van por casos («Proveedores/Casos de datos»). Solo si la carpeta
-  // empieza así, para no cambiar de tipo un caso de éxito que trate de proveedores.
-  [/(^|\/)proveedor/, 'proveedor'],
+  // Antes que los casos de éxito: dentro, los proveedores van por casos («Proveedores/Casos de datos»). Solo la carpeta de
+  // fuera, para no cambiar de tipo un caso de éxito o una normativa que trate de proveedores.
+  [/^proveedor/, 'proveedor'],
   [/plantilla/, 'plantilla'],
   [/caso|exito|referencia/, 'caso_exito'],
   [/metodolog/, 'metodologia'],

@@ -30,7 +30,7 @@ y documentos (PDF, Word, Excel, PowerPoint, Google Docs…).
   escaneados. Una fila abre la nota; la referencia sigue siendo Drive.
 - **Proveedores:** a quién pedir cada cosa (datos, encuestas, traducciones…), agrupado por **caso**, que es el tema o la
   necesidad que cubre. De cada uno se ve qué ofrece, un precio orientativo, el enlace, el contacto y las notas; el nombre abre
-  su nota. Se filtra por caso y se busca en todo lo anterior. Más abajo, [cómo se guardan](#proveedores).
+  su nota. Se filtra por caso y se busca en todo lo que enseña la lista. Más abajo, [cómo se guardan](#proveedores).
 - **Propuestas de Hermes**, con su origen (desde un documento, un párrafo que se repite o un
   acta) y su tipo, y **Editar antes** (título y cuerpo) además de Aprobar y Rechazar.
 - **Documentos sin nota:** lo de Drive que aún no tiene nota, con **Pedir nota** uno a uno o
@@ -45,8 +45,8 @@ y documentos (PDF, Word, Excel, PowerPoint, Google Docs…).
 
 Cada proveedor es una nota de Conocimiento con el tipo `proveedor`; no hay otra base de datos. Con **Añadir proveedor**, un
 `editor` o un `admin` rellena los datos y la nota se guarda en la carpeta `Proveedores`. Para cambiarla o borrarla, se abre
-desde su nombre. También se puede hacer a mano en Drive, y es la única forma si las notas son de solo lectura en la web: la
-pestaña da la plantilla para descargar.
+desde su nombre. Si las notas son de solo lectura en la web, se rellena la plantilla que da la pestaña y se sube a esa carpeta,
+en Drive o con **Subir documento**; para cambiarla, en Drive.
 
 ```markdown
 ---
@@ -63,11 +63,14 @@ Dan una muestra gratis. Tardan una semana.
 ```
 
 - Tiene que ser un archivo `.md`: un documento de Google no vale.
+- Deja las comillas: sin ellas, unos dos puntos en un dato (`ofrece: Aforos: diarios`) impiden leer la ficha entera.
 - Si sirve para varios casos, van en una lista, `caso: ["Encuestas", "Datos"]`, y sale en todos.
-- En una carpeta `Proveedores` no hace falta el `tipo`, y sin `caso` cuenta la subcarpeta: `Proveedores/Encuestas/…`.
-- Las notas largas salen recortadas en la lista. **Revisar** avisa de que lleva más de 12 meses sin tocarse: el precio o el
-  contacto pueden haber cambiado.
-- Lo ve todo el equipo, y Hermes puede leerlo como cualquier otra nota.
+- En la carpeta `Proveedores` de Conocimiento no hace falta el `tipo`, y sin `caso` cuenta la subcarpeta:
+  `Proveedores/Encuestas/…`.
+- Las notas largas salen recortadas en la lista, y la búsqueda llega hasta ahí. **Revisar** avisa de que lleva más de
+  12 meses sin tocarse: el precio o el contacto pueden haber cambiado.
+- Lo ve todo el equipo, y Hermes puede leerlo como cualquier otra nota. No tapa un hueco: tener a quién comprar algo no
+  acredita experiencia propia.
 
 ## Google Drive
 

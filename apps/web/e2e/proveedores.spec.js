@@ -2,7 +2,7 @@
 // web o, si las notas son de solo lectura, se explica cómo hacerlo en Drive. Proveedores inventados.
 import { test, expect } from '@playwright/test';
 import { desbordeHorizontal, entrarComo, persona, USUARIOS } from './api.js';
-import { VAULT, abrirBiblioteca } from './biblioteca-datos.js';
+import { PROVEEDORES, VAULT, abrirBiblioteca } from './biblioteca-datos.js';
 
 const abrir = (page, opciones) => abrirBiblioteca(page, '/proveedores', opciones);
 const panel = (page) => page.getByTestId('biblioteca-proveedores');
@@ -38,6 +38,23 @@ test('should_group_suppliers_by_case_and_open_their_note @movil', async ({ page 
   await expect(page).toHaveURL(/#\/biblioteca\/notas\/Proveedores/);
 });
 
+test('should_keep_a_supplier_with_long_notes_readable_on_a_phone @movil', async ({ page }) => {
+  // Arrange: las notas llegan recortadas a 300 caracteres
+  const [primero] = PROVEEDORES;
+  const largas = {
+    ...primero,
+    proveedor: { ...primero.proveedor, notas: 'Entregan los datos cada lunes. '.repeat(10) },
+  };
+
+  // Act
+  await abrir(page, { proveedores: [largas] });
+
+  // Assert
+  const fila = await caso(page, 'Encuestas').locator('tbody tr').boundingBox();
+  expect(fila.height, 'ninguna columna se queda en una palabra por línea').toBeLessThan(300);
+  expect(await desbordeHorizontal(page), 'se desplaza la tabla, no la página').toBeLessThanOrEqual(0);
+});
+
 test('should_not_link_an_address_that_is_not_a_web_page', async ({ page }) => {
   await abrir(page);
 
@@ -63,6 +80,8 @@ test('should_filter_suppliers_by_case_and_text', async ({ page }) => {
 test('should_add_a_supplier_as_a_note_of_the_library', async ({ page }) => {
   // Arrange
   await abrir(page);
+  await page.getByLabel('Buscar proveedores').fill('telefonicas');
+  await page.getByLabel('Caso', { exact: true }).selectOption('Encuestas');
   await page.getByRole('button', { name: 'Añadir proveedor' }).click();
   const guardar = dialogo(page).getByTestId('proveedor-guardar');
   await dialogo(page).getByLabel('Nombre').fill('Mapas / Ejemplo');
@@ -80,6 +99,8 @@ test('should_add_a_supplier_as_a_note_of_the_library', async ({ page }) => {
   // Assert
   await expect(dialogo(page)).toHaveCount(0);
   await expect(panel(page)).toContainText('Guardado «Mapas / Ejemplo»');
+  await expect(page.getByLabel('Buscar proveedores'), 'con el filtro puesto no se vería el nuevo').toHaveValue('');
+  await expect(page.getByLabel('Caso', { exact: true })).toHaveValue('');
   expect(page.__escrituras).toContainEqual({
     metodo: 'POST',
     ruta: `${VAULT}/notes`,

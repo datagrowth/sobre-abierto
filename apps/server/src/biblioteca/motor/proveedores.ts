@@ -13,9 +13,16 @@ export type Proveedor = {
 
 const MAX_NOTAS = 300;
 
-// Sin comillas, YAML lee un precio o un teléfono como número.
 const texto = (v: unknown): string | null =>
   typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : null;
+
+// Sin comillas, YAML lee «1.500» como 1,5 y un teléfono que empieza por 00 en octal: se enseña lo que está escrito.
+function campo(clave: string, v: unknown, cabecera: string): string | null {
+  if (Array.isArray(v)) return (v as unknown[]).map(texto).filter(Boolean).join(', ') || null;
+  if (typeof v !== 'number' && !(v instanceof Date)) return texto(v);
+  const linea = cabecera.split(/\r?\n/).find((l) => l.startsWith(`${clave}:`));
+  return texto(linea?.slice(clave.length + 1).split(/\s#/)[0]) ?? texto(v);
+}
 
 // Sin `caso`, la carpeta que cuelga de la de proveedores («Proveedores/Encuestas/x.md»).
 function casosDe(caso: unknown, rutaRelativa: string): string[] {
@@ -37,13 +44,20 @@ function resumenDe(cuerpo: string): string | null {
   return `${sinTitulos.slice(0, MAX_NOTAS).replace(/\s\S*$/, '')}…`;
 }
 
-export function proveedorDe(fm: Record<string, unknown>, cuerpo: string, rutaRelativa: string): Proveedor {
+/** `crudo`: la nota entera, tal como está en el archivo. */
+export function proveedorDe(
+  nota: { data: Record<string, unknown>; content: string },
+  crudo: string,
+  rutaRelativa: string,
+): Proveedor {
+  const cabecera = crudo.slice(0, crudo.length - nota.content.length);
+  const dato = (clave: string) => campo(clave, nota.data[clave], cabecera);
   return {
-    casos: casosDe(fm['caso'], rutaRelativa),
-    ofrece: texto(fm['ofrece']),
-    precio: texto(fm['precio']),
-    enlace: texto(fm['enlace']),
-    contacto: texto(fm['contacto']),
-    notas: resumenDe(cuerpo),
+    casos: casosDe(nota.data['caso'], rutaRelativa),
+    ofrece: dato('ofrece'),
+    precio: dato('precio'),
+    enlace: dato('enlace'),
+    contacto: dato('contacto'),
+    notas: resumenDe(nota.content),
   };
 }

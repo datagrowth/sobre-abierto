@@ -52,8 +52,9 @@ test('should_not_take_a_case_of_suppliers_for_a_success_story', () => {
   const tipoEn = (ruta: string) => catalogoDe({}, ruta, '2026-09-01T00:00:00.000Z', AHORA).tipo;
   assert.equal(tipoEn('Proveedores/Casos de datos/Datos Ejemplo.md'), 'proveedor');
   assert.equal(tipoEn('Proveedores/Datos Ejemplo.md'), 'proveedor');
-  assert.equal(tipoEn('Compras/Proveedores de datos/Datos Ejemplo.md'), 'proveedor');
   assert.equal(tipoEn('Casos de éxito/Gestión de proveedores/Cabildo.md'), 'caso_exito', 'el tema no es la carpeta');
+  assert.equal(tipoEn('Casos de éxito/Proveedores de energía/Cabildo.md'), 'caso_exito', 'manda la carpeta de fuera');
+  assert.equal(tipoEn('Normativa/Proveedores/Condiciones.md'), 'normativa_cliente');
 });
 
 test('should_ask_to_review_a_note_untouched_for_more_than_twelve_months', () => {
@@ -109,6 +110,26 @@ test('should_list_a_supplier_with_what_it_offers_and_how_to_reach_it', async () 
     notas: 'Dan una muestra gratis. Tardan una semana.',
   });
   assert.equal((await listarNotas()).find((x) => x.path === 'Plantillas/Cronograma.md')!.proveedor, undefined);
+});
+
+test('should_show_a_price_or_a_phone_without_quotes_as_it_was_written', async () => {
+  // Arrange: sin comillas, YAML lee 1.500 como 1,5, un 00 delante como octal y se come el «+»
+  const con = (precio: string, contacto: string) =>
+    `---\ntipo: proveedor\nprecio: ${precio}\ncontacto: ${contacto}\n---\nprecio: 9\n`;
+  escribir('Proveedores/Miles.md', con('1.500', '0034000000000'));
+  escribir('Proveedores/Comentado.md', con('1.500   # sin IVA', '+34000000000'));
+  escribir('Proveedores/Lista.md', con('2026-10-01', '["ventas@example.com", " ", "Persona A"]'));
+
+  // Act
+  const datos = async (nombre: string) => {
+    const p = (await proveedor(`Proveedores/${nombre}.md`))!;
+    return [p.precio, p.contacto];
+  };
+
+  // Assert
+  assert.deepEqual(await datos('Miles'), ['1.500', '0034000000000']);
+  assert.deepEqual(await datos('Comentado'), ['1.500', '+34000000000']);
+  assert.deepEqual(await datos('Lista'), ['2026-10-01', 'ventas@example.com, Persona A']);
 });
 
 test('should_take_the_case_from_the_folder_when_the_note_does_not_say_it', async () => {

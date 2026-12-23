@@ -137,7 +137,8 @@ async function resumir(rutaAbsoluta: string, raiz: string): Promise<ResumenNota 
   const leido = await leerArchivoRegular(rutaAbsoluta);
   if (leido.error) return null;
   const rutaRelativa = aRelativaPosix(rutaAbsoluta, raiz);
-  const analizado = frontmatterOVacio(leido.data.contenido.toString('utf8'));
+  const crudo = leido.data.contenido.toString('utf8');
+  const analizado = frontmatterOVacio(crudo);
   const modificadoEn = leido.data.stat.mtime.toISOString();
   const catalogo = catalogoDe(analizado.data, rutaRelativa, modificadoEn);
   return {
@@ -146,9 +147,7 @@ async function resumir(rutaAbsoluta: string, raiz: string): Promise<ResumenNota 
     mtime: modificadoEn,
     size: leido.data.stat.size,
     ...catalogo,
-    ...(catalogo.tipo === 'proveedor' && {
-      proveedor: proveedorDe(analizado.data, analizado.content, rutaRelativa),
-    }),
+    ...(catalogo.tipo === 'proveedor' && { proveedor: proveedorDe(analizado, crudo, rutaRelativa) }),
   };
 }
 
