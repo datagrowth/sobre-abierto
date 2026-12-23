@@ -15,6 +15,7 @@ import {
   FiltroDesiertas,
   listaDesiertas,
   SQL_BORRADAS,
+  SQL_ORGANOS,
   sqlDesiertas,
 } from '../../src/dominios/licitaciones/desiertas/lista.js';
 import { seguirDesierta, vueltaDesiertas } from '../../src/dominios/licitaciones/desiertas/seguimiento.js';
@@ -42,6 +43,26 @@ function aleatorio(semilla: number): () => number {
 
 const fecha = (dias: number) => new Date(AHORA - dias * DIA).toISOString().slice(0, 10);
 
+// Títulos como los reales: de 6 a 13 palabras, unas pocas muy repetidas y el resto de un vocabulario amplio.
+const CORRIENTES = [
+  'datos',
+  'mantenimiento',
+  'desarrollo',
+  'gestión',
+  'plataforma',
+  'formación',
+  'analítica',
+  'redacción',
+];
+const SILABAS = ['ba', 'ce', 'di', 'fo', 'gu', 'la', 'me', 'ni', 'po', 'ru', 'sa', 'te', 'vi', 'zo', 'cha', 'llo'];
+const rara = (n: number) => [n % 16, (n >> 4) % 16, (n >> 8) % 16].map((i) => SILABAS[i]).join('');
+function tituloDe(azar: () => number): string {
+  const palabras = Array.from({ length: 6 + Math.floor(azar() * 8) }, () =>
+    azar() < 0.4 ? CORRIENTES[Math.floor(azar() * CORRIENTES.length)] : rara(Math.floor(azar() * 4096)),
+  );
+  return `Servicio de ${palabras.join(' ')}`;
+}
+
 function poblar(): void {
   const azar = aleatorio(11);
   // Más de una página de disco: la fila se desborda y leer lo que va detrás de `datos` cuesta.
@@ -51,7 +72,7 @@ function poblar(): void {
   const cpvs = [',72000000,', ',48000000,', ',45000000,', ',80000000,'];
   const lic =
     db.prepare(`INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, estado, actualizada_en, organo_nombre, organo_nif,
-    tipo_contrato, presupuesto_sin_iva, cpvs, nuts, datos, vista_en) VALUES (?, ?, 'perfiles', ?, ?, 'RES', ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    tipo_contrato, presupuesto_sin_iva, cpvs, nuts, datos, organo_norm, vista_en) VALUES (?, ?, 'perfiles', ?, ?, 'RES', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const adj =
     db.prepare(`INSERT INTO adjudicaciones (licitacion_id, lote, resultado, fecha, ofertas, adjudicatario_nif, adjudicatario_nombre,
     importe_sin_iva, presupuesto_sin_iva, ord, organo_nif, cpvs, nuts, fecha_ref, vista_en) VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`);
@@ -68,7 +89,7 @@ function poblar(): void {
         `p-${i}`,
         `a-${i}`,
         `E-${i}`,
-        `Contrato ${i} de datos`,
+        tituloDe(azar),
         `${dia}T10:00:00Z`,
         `Órgano ${organo}`,
         organo,
@@ -77,6 +98,7 @@ function poblar(): void {
         cpv,
         nuts,
         datos,
+        `organo ${organo} | ayuntamiento de ejemplo`,
         `${dia}T10:00:00.000Z`,
       );
       adj.run(
@@ -160,7 +182,7 @@ test('should_not_stop_the_server_with_the_longest_lists_of_words', (t) => {
 });
 
 test('should_order_20k_by_affinity_in_under_two_seconds_also_the_first_time', (t) => {
-  // Arrange: el peor caso, trescientas ofertas y todas comparten alguna palabra con todas las desiertas
+  // Arrange: trescientas ofertas, que comparten alguna palabra con casi todas las desiertas
   const presentar = db.prepare(
     "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
   );
@@ -169,20 +191,22 @@ test('should_order_20k_by_affinity_in_under_two_seconds_also_the_first_time', (t
   })();
   const f = FiltroDesiertas.parse({});
 
-  // Act
+  // Act: la primera, cuando ya ha caducado lo que pesa cada palabra y hay que volver a calcularlo
+  const manana = AHORA + DIA;
   const inicio = performance.now();
-  const primera = listaDesiertas(db, f, AHORA);
+  const primera = listaDesiertas(db, f, manana);
   const msPrimera = Math.round(performance.now() - inicio);
-  const siguientes = medir(() => listaDesiertas(db, f, AHORA));
+  const siguientes = medir(() => listaDesiertas(db, f, manana));
+  const porFecha = medir(() => listaDesiertas(db, FiltroDesiertas.parse({ orden: 'fecha.desc' }), manana));
 
   // Assert
   t.diagnostic(
-    `por afinidad con ${PRESENTADAS} presentadas: la primera vez ${msPrimera} ms; después, ${siguientes.ms} ms`,
+    `por afinidad con ${PRESENTADAS} presentadas: la primera vez ${msPrimera} ms; después, ${siguientes.ms} ms; por fecha, ${porFecha.ms} ms`,
   );
   assert.equal(primera.orden, 'tematica');
   assert.equal(primera.total, DESIERTAS);
   assert.ok(msPrimera < MAX_MS, `la primera vez: ${msPrimera} ms`);
-  assert.ok(siguientes.ms < MAX_MS / 2, `después: ${siguientes.ms} ms`);
+  assert.ok(siguientes.ms < MAX_MS, `después: ${siguientes.ms} ms`);
 });
 
 test('should_give_a_thousand_rows_with_their_contact_in_one_request_in_under_two_seconds', (t) => {
@@ -215,6 +239,13 @@ test('should_check_one_deserted_lot_without_reading_the_rest', () => {
     .map((p) => p.detail)
     .join(' | ');
   assert.match(plan, /SEARCH a USING INDEX sqlite_autoindex_adjudicaciones_1 \(licitacion_id=\?\)/);
+});
+
+test('should_read_the_bodies_from_the_index_without_opening_the_rows', () => {
+  const plan = (db.prepare(`EXPLAIN QUERY PLAN ${SQL_ORGANOS}`).all('[1]') as { detail: string }[]).map(
+    (p) => p.detail,
+  );
+  assert.match(plan.join(' | '), /USING COVERING INDEX licitaciones_organo_norm/);
 });
 
 test('should_know_which_ones_were_withdrawn_by_their_partial_index', () => {

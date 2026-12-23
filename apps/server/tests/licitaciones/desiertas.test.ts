@@ -132,8 +132,8 @@ test('should_give_each_row_the_contact_of_the_body_or_the_link_to_the_platform_w
   ]);
 });
 
-// Cuenta las lecturas de licitaciones que piden `datos` (el JSON), que es lo caro de leer.
-function contandoLecturasDeDatos(db: Db): { db: Db; lecturas: unknown[][] } {
+// Cuenta las lecturas de licitaciones que nombran esa columna: de serie `datos` (el JSON), que es lo caro de leer.
+function contandoLecturas(db: Db, columna = /\bdatos\b/): { db: Db; lecturas: unknown[][] } {
   const lecturas: unknown[][] = [];
   const enlazada = (o: object, v: unknown) => (typeof v === 'function' ? v.bind(o) : v);
   const delegado = new Proxy(db, {
@@ -142,10 +142,12 @@ function contandoLecturasDeDatos(db: Db): { db: Db; lecturas: unknown[][] } {
       return (sql: string) => {
         const sentencia = destino.prepare(sql);
         // El perfil de empresa también se guarda en una columna `datos`, y es una sola fila.
-        if (!/\bdatos\b/.test(sql) || /\bperfil_empresa\b/.test(sql)) return sentencia;
-        return new Proxy(sentencia, {
+        if (!columna.test(sql) || /\bperfil_empresa\b/.test(sql)) return sentencia;
+        const contada: typeof sentencia = new Proxy(sentencia, {
           get(s, metodo) {
             const v = Reflect.get(s, metodo);
+            // raw() devuelve la propia sentencia: sin esto, lo que se lea después no se contaría.
+            if (metodo === 'raw') return () => (s.raw(), contada);
             if (metodo !== 'get' && metodo !== 'all') return enlazada(s, v);
             return (...args: unknown[]) => {
               lecturas.push(args);
@@ -153,6 +155,7 @@ function contandoLecturasDeDatos(db: Db): { db: Db; lecturas: unknown[][] } {
             };
           },
         });
+        return contada;
       };
     },
   });
@@ -163,7 +166,7 @@ test('should_read_the_contact_only_of_the_rows_of_the_page_it_returns', () => {
   const { db } = base();
   for (let i = 1; i <= 6; i += 1)
     contrato(db, `p-${i}`, [r('3', i * 5, 0)], { organo: { ...ORGANO, contacto: CONTACTO } });
-  const { db: observada, lecturas } = contandoLecturasDeDatos(db);
+  const { db: observada, lecturas } = contandoLecturas(db);
 
   const pagina = listaDesiertas(observada, FiltroDesiertas.parse({ limite: '2', pagina: '2' }), AHORA);
 
@@ -381,6 +384,39 @@ test('should_leave_out_the_ones_under_the_minimum_affinity_and_count_the_rest', 
     assert.equal(FiltroDesiertas.safeParse({ afinidad_min: mal }).success, false, mal);
 });
 
+test('should_put_last_the_ones_without_data_whatever_the_order_and_never_over_a_minimum', () => {
+  // Arrange: la más reciente está en catalán y sin CPV, y todo lo presentado, en español
+  const db = cuatroDesiertas();
+  contrato(db, 'p-0', [r('3', 5, 0)], { titulo: 'Servei de manteniment dels ascensors de les escoles', cpvs: [] });
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+
+  // Act y Assert
+  const deTodas = resumen(db);
+  assert.equal(deTodas.items.at(-1)!.afinidad.valor, null);
+  assert.deepEqual(ids(deTodas), ['p-3', 'p-4', 'p-2', 'p-1', 'p-0']);
+  assert.deepEqual(ids(resumen(db, 'orden=tematica.asc')), ['p-1', 'p-2', 'p-3', 'p-4', 'p-0']);
+  assert.deepEqual(ids(resumen(db, 'orden=fecha.desc')), ['p-0', 'p-1', 'p-2', 'p-3', 'p-4']);
+  const conMinima = resumen(db, 'afinidad_min=1');
+  assert.deepEqual([conMinima.total, ids(conMinima)], [3, ['p-3', 'p-4', 'p-2']]);
+});
+
+test('should_measure_only_the_page_when_it_goes_by_date', () => {
+  // Arrange: el órgano de las que se miden se lee aparte, así que esa lectura dice cuántas son
+  const db = cuatroDesiertas();
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+  const { db: observada, lecturas } = contandoLecturas(db, /^SELECT rowid, organo_norm\b/);
+  const pide = (consulta: Record<string, string>) => {
+    lecturas.length = 0;
+    listaDesiertas(observada, FiltroDesiertas.parse({ limite: '1', ...consulta }), AHORA);
+    return lecturas.map(([filas]) => (JSON.parse(String(filas)) as number[]).length);
+  };
+
+  // Act y Assert
+  assert.deepEqual(pide({ orden: 'fecha.desc' }), [1], 'por fecha, solo la que se ve');
+  assert.deepEqual(pide({ orden: 'fecha.desc', afinidad_min: '1' }), [4], 'con una mínima hay que medirlas todas');
+  assert.deepEqual(pide({ orden: 'tematica.desc' }), [4], 'por temática, también');
+});
+
 test('should_go_by_date_when_there_is_nothing_to_compare_with', () => {
   // Arrange: ni perfil de empresa ni nada presentado
   const db = cuatroDesiertas();
@@ -426,6 +462,23 @@ test('should_not_take_the_town_as_the_subject_when_the_organ_is_a_post', () => {
   const { db } = base();
   const alcaldia = { nombre: 'Alcaldía', nif: null, dir3: null, ciudad: null, superior: 'Ayuntamiento de Villaverde' };
   contrato(db, 'p-1', [r('3', 10, 0)], { titulo: 'Limpieza de Villaverde', organo: alcaldia, cpvs: ['45000000'] });
+  presentada(db, 'p-90', 'Página web de Villaverde', { ...ORGANO, nombre: 'Ayuntamiento de Villaverde' });
+
+  // Act y Assert
+  assert.equal(resumen(db).items[0]!.afinidad.valor, 0);
+});
+
+test('should_not_take_the_town_as_the_subject_when_the_organ_depends_on_the_council', () => {
+  // Arrange: el área no es un cargo, pero de qué ayuntamiento es solo lo dice su superior
+  const { db } = base();
+  const area = {
+    nombre: 'Área de Cultura',
+    nif: null,
+    dir3: null,
+    ciudad: null,
+    superior: 'Ayuntamiento de Villaverde',
+  };
+  contrato(db, 'p-1', [r('3', 10, 0)], { titulo: 'Teatro de Villaverde', organo: area, cpvs: ['45000000'] });
   presentada(db, 'p-90', 'Página web de Villaverde', { ...ORGANO, nombre: 'Ayuntamiento de Villaverde' });
 
   // Act y Assert

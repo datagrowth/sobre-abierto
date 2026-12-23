@@ -114,9 +114,6 @@ export function normalizarOrgano(nombre: string, superior: string | null = null)
   return `${propio} | ${deSuperior}`;
 }
 
-/** ¿El nombre es solo un cargo («Alcaldía») y no dice de qué entidad es? */
-export const esCargo = (nombre: string): boolean => normalizarOrgano(nombre, 'superior') === 'superior';
-
 // Palabras vacías (castellano, catalán, gallego) y las que salen en casi todos los
 // títulos de contratos: no dicen de qué es el contrato.
 const VACIAS = new Set(

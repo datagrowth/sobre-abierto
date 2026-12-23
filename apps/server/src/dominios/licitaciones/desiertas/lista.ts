@@ -2,7 +2,6 @@
 import { z } from 'zod';
 import { leerPerfilEmpresa } from '../../../nucleo/empresa.js';
 import { afinidadDe, contextoAfinidad, type Afinidad } from '../afinidad.js';
-import { esCargo } from '../antecedentes/texto.js';
 import { RESULTADOS_ADJUDICADOS } from '../placsp/codigos.js';
 import { normalizar, pasaResuelto, type FiltrosData } from '../prefiltro.js';
 import { filtrosDe, FiltroRevision, ordenadas } from '../revision.js';
@@ -75,7 +74,7 @@ const ADJUDICADOS = [...RESULTADOS_ADJUDICADOS].map((c) => `'${c}'`).join(',');
  */
 export function sqlDesiertas(conocida: boolean, una = false): string {
   return `SELECT a.licitacion_id, a.lote, a.fecha_ref, a.ofertas, a.presupuesto_sin_iva AS importe, a.cpvs, a.nuts,
-    l.titulo, l.expediente, l.organo_nombre, l.tipo_contrato, l.url,
+    l.rowid AS fila, l.titulo, l.expediente, l.organo_nombre, l.tipo_contrato, l.url,
     (SELECT t.titulo FROM lotes t WHERE t.licitacion_id = a.licitacion_id AND t.numero = a.lote) AS nombre_lote
   FROM adjudicaciones a JOIN licitaciones l ON l.id = a.licitacion_id
   WHERE ${condicionDesierta('a.')} AND a.fecha_ref >= @minimo AND a.fecha_ref <= @maximo
@@ -94,6 +93,7 @@ type Fila = {
   importe: number | null;
   cpvs: string | null;
   nuts: string | null;
+  fila: number;
   titulo: string;
   expediente: string;
   organo_nombre: string;
@@ -237,48 +237,51 @@ export function desiertasQuePasan(
 
 export type ListaDesiertas = { total: number; items: ItemDesiertaDeLaLista[]; orden: 'tematica' | 'fecha' };
 
-function afinidadesDe(db: Db, ahoraMs: number): (x: Fila) => Afinidad {
+// El órgano con su superior («área de cultura | ayuntamiento de…») va detrás de `datos`: se lee de una vez por el índice
+// `licitaciones_organo_norm`, que lo tiene entero. Con el «+», SQLite no va fila a fila, que con miles tarda cinco veces más.
+export const SQL_ORGANOS =
+  'SELECT rowid, organo_norm FROM licitaciones WHERE +rowid IN (SELECT value FROM json_each(?)) AND organo_norm IS NOT NULL';
+
+/** Cuánto se parece cada fila a lo que hemos presentado. */
+function afinidadesDe(db: Db, filas: Fila[], ahoraMs: number): Map<Fila, Afinidad> {
   const ctx = contextoAfinidad(db, leerPerfilEmpresa(db)?.perfil ?? null, ahoraMs);
-  // El órgano con su superior va detrás de `datos`: solo se lee si el nombre es un cargo («Alcaldía»).
-  const conSuperior = db.prepare('SELECT organo_norm FROM licitaciones WHERE id = ?').pluck();
-  const cargos = new Map<string, boolean>();
-  const organoDe = (x: Fila): string => {
-    const cargo = cargos.get(x.organo_nombre) ?? esCargo(x.organo_nombre);
-    cargos.set(x.organo_nombre, cargo);
-    return (cargo && (conSuperior.get(x.licitacion_id) as string | null)) || x.organo_nombre;
-  };
-  return (x) =>
-    afinidadDe(ctx, {
-      titulo: x.titulo,
-      lotes: [x.nombre_lote],
-      cpvs: (x.cpvs ?? '').split(',').filter(Boolean),
-      organo: organoDe(x),
-    });
+  const deLasFilas = JSON.stringify([...new Set(filas.map((x) => x.fila))]);
+  const organos = new Map(db.prepare(SQL_ORGANOS).raw().all(deLasFilas) as [number, string][]);
+  return new Map(
+    filas.map((x) => [
+      x,
+      afinidadDe(ctx, {
+        titulo: x.titulo,
+        lotes: [x.nombre_lote],
+        cpvs: (x.cpvs ?? '').split(',').filter(Boolean),
+        organo: organos.get(x.fila) ?? x.organo_nombre,
+      }),
+    ]),
+  );
 }
 
 /** La pestaña: ordena y filtra por afinidad en todas las que pasan los filtros, no solo en la página. */
 export function listaDesiertas(db: Db, f: z.infer<typeof FiltroDesiertas>, ahoraMs = Date.now()): ListaDesiertas {
   // `comunidad` es un prefijo de NUTS, como el de Ajustes › Filtros. Solo la página pasa a ItemDesierta.
   const filas = filasQuePasan(db, { ...filtrosDe(f), nuts_prefijos: f.comunidad ?? [] }, { ahoraMs, texto: f.texto });
-  const afinidad = afinidadesDe(db, ahoraMs);
-  const medidas = filas.map((x) => ({ x, afinidad: afinidad(x) }));
   const { afinidad_min: minima } = f;
-  const pasan = minima === undefined ? medidas : medidas.filter((m) => (m.afinidad.valor ?? 0) >= minima);
-  const orden = f.orden ?? (medidas.some((m) => m.afinidad.valor !== null) ? 'tematica.desc' : 'fecha.desc');
+  // Por fecha y sin una mínima basta con medir las de la página.
+  const deTodas = f.orden?.startsWith('fecha') && minima === undefined ? null : afinidadesDe(db, filas, ahoraMs);
+  const valor = (x: Fila) => deTodas?.get(x)?.valor ?? null;
+  const pasan = minima === undefined ? filas : filas.filter((x) => (valor(x) ?? 0) >= minima);
+  const orden = f.orden ?? (filas.some((x) => valor(x) !== null) ? 'tematica.desc' : 'fecha.desc');
   const [campo, sentido] = orden.split('.') as ['tematica' | 'fecha', 'asc' | 'desc'];
   // A igual afinidad se quedan como venían: la más reciente primero.
-  const todas = ordenadas(pasan, (m) => (campo === 'fecha' ? m.x.fecha_ref : m.afinidad.valor), sentido);
+  const todas = ordenadas(pasan, (x) => (campo === 'fecha' ? x.fecha_ref : valor(x)), sentido);
   const desde = (f.pagina - 1) * f.limite;
   const pagina = todas.slice(desde, desde + f.limite);
   const contacto = contactoDe(db);
-  const items = aItems(
-    db,
-    pagina.map((m) => m.x),
-  ).map((item, i) => ({
+  const afinidad = deTodas ?? afinidadesDe(db, pagina, ahoraMs);
+  const items = aItems(db, pagina).map((item, i) => ({
     ...item,
-    afinidad: pagina[i]!.afinidad,
+    afinidad: afinidad.get(pagina[i]!)!,
     contacto: contacto(item.licitacion_id),
-    url: pagina[i]!.x.url,
+    url: pagina[i]!.url,
   }));
   return { total: todas.length, items, orden: campo };
 }
