@@ -13,7 +13,10 @@ export function confirmado(req: Request): boolean {
   return req.query['confirmar'] === '1';
 }
 
-/** Valida el :id de licitación de la ruta antes de llamar al manejador. Si se unió a otra, le da el de la que quedó. */
+/**
+ * Valida el :id de licitación de la ruta antes de llamar al manejador. Si se unió a otra, leer da la que quedó, pero escribir no:
+ * quien tiene abierta la antigua cree que cambia esa, y podría descartar la que otra persona está preparando.
+ */
 export function conId(fn: (id: string, req: Request, res: Response) => void) {
   return (req: Request, res: Response): void => {
     const id = Id.safeParse(req.params['id']);
@@ -21,7 +24,15 @@ export function conId(fn: (id: string, req: Request, res: Response) => void) {
       res.status(400).json({ error: 'invalid_input', message: 'Id de licitación no válido.' });
       return;
     }
-    fn(idVigente(dbLicitaciones(), id.data), req, res);
+    const vigente = idVigente(dbLicitaciones(), id.data);
+    if (vigente !== id.data && req.method !== 'GET' && req.method !== 'HEAD') {
+      res.status(409).json({
+        error: 'conflicto',
+        message: 'Esta licitación se unió a otra. Vuelve a abrirla para seguir con la que quedó.',
+      });
+      return;
+    }
+    fn(vigente, req, res);
   };
 }
 

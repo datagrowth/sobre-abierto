@@ -120,10 +120,12 @@ test('should_keep_an_old_link_up_to_date_with_the_one_that_stayed', async ({ pag
   // Arrange: el enlace es de la que se quitó y el servidor responde con la que queda
   await servirDuplicada(page);
   let lecturas = 0;
+  let caida = false;
   const { body } = Object.entries(leerDatos('casoE')).find(([k]) => /licitaciones\/licitaciones\/[\w-]+$/.test(k))[1];
   await page.route(
     (url) => url.pathname === '/api/licitaciones/licitaciones/x-1a2b3c4d5e6f',
     (route) => {
+      if (caida) return route.fulfill(json({ message: 'Sin conexión' }, 503));
       lecturas += 1;
       return route.fulfill(json({ ...body, ...OFICIAL, titulo: `Lectura ${lecturas}`, posibles_duplicadas: [] }));
     },
@@ -131,15 +133,25 @@ test('should_keep_an_old_link_up_to_date_with_the_one_that_stayed', async ({ pag
   await page.goto('/#/licitacion/x-1a2b3c4d5e6f');
   await expect(page.getByTestId('ficha-licitacion')).toContainText(/Lectura \d/);
   const antes = lecturas;
+  const cambia = () =>
+    page.evaluate(
+      (recurso) =>
+        window.dispatchEvent(new CustomEvent('plataforma', { detail: { tipo: 'licitacion-cambiada', recurso } })),
+      OFICIAL.id,
+    );
 
   // Act: Hermes acaba algo de la que queda
-  await page.evaluate(
-    (recurso) =>
-      window.dispatchEvent(new CustomEvent('plataforma', { detail: { tipo: 'licitacion-cambiada', recurso } })),
-    OFICIAL.id,
-  );
+  await cambia();
 
   // Assert
+  await expect(page.getByTestId('ficha-licitacion')).toContainText(`Lectura ${antes + 1}`);
+
+  // Act: vuelve a cambiar, pero esta vez no se puede leer
+  caida = true;
+  await cambia();
+
+  // Assert: la ficha sigue a la vista, con el aviso
+  await expect(page.getByText('No se pudo actualizar (Sin conexión)')).toBeVisible();
   await expect(page.getByTestId('ficha-licitacion')).toContainText(`Lectura ${antes + 1}`);
 });
 

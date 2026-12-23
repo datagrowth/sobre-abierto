@@ -469,7 +469,7 @@ export function rutasLicitaciones(): Router {
       conId((id, req, res) => {
         const e = OtraLicitacion.safeParse(req.body);
         if (!e.success) return invalido(res, e.error);
-        responder(res, hacer(dbLicitaciones(), id, e.data.otra));
+        responder(res, hacer(dbLicitaciones(), id, e.data.otra, quienDe(req)));
       }),
     );
   // Búsquedas guardadas de quien entra: cada persona, las suyas.

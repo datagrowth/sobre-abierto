@@ -17,24 +17,26 @@ export type PosibleDuplicada = {
 };
 type Fila = PosibleDuplicada & { organo_norm: string | null };
 
-const DESCARTADA = "l.id IN (SELECT licitacion_id FROM oportunidades WHERE estado = 'descartada')";
-const PENDIENTE = `(${SOLO_A_MANO} AND NOT ${DESCARTADA})`;
+// Con una descartada ya está decidido con cuál se sigue. A la oficial la descartan también los filtros y Hermes, y eso no cuenta.
+const descartada = (condicion: string) =>
+  `EXISTS (SELECT 1 FROM oportunidades o WHERE o.licitacion_id = l.id AND o.estado = 'descartada' ${condicion})`;
+const MANUAL_PENDIENTE = `(${SOLO_A_MANO} AND NOT ${descartada('')})`;
+const OFICIAL_PENDIENTE = `(NOT ${SOLO_A_MANO} AND NOT ${descartada('AND o.cambiada_a_mano = 1')})`;
 
 /** Las que pueden ser la misma que esta: si se añadió a mano, las de las fuentes; si no, las añadidas a mano. */
 export function posiblesDuplicadas(db: Db, id: string): PosibleDuplicada[] {
   const l = db
     .prepare(
-      `SELECT l.expediente, l.organo_norm, l.fuente, ${PENDIENTE} AS pendiente, ${SOLO_A_MANO} AS a_mano
+      `SELECT l.expediente, l.organo_norm, l.fuente, (${MANUAL_PENDIENTE} OR ${OFICIAL_PENDIENTE}) AS pendiente, ${SOLO_A_MANO} AS a_mano
       FROM licitaciones l WHERE l.id = ? AND l.borrada_en IS NULL`,
     )
     .get(id) as (Pick<Fila, 'expediente' | 'organo_norm'> & { pendiente: number; a_mano: number }) | undefined;
-  // La que se añadió a mano y se descartó ya está decidida.
-  if (!l || (l.a_mano && !l.pendiente)) return [];
+  if (!l?.pendiente) return [];
   const filas = db
     .prepare(
       `SELECT l.id, l.expediente, l.titulo, l.organo_nombre AS organo, l.organo_norm, l.fuente, l.fecha_limite
       FROM licitaciones l WHERE ${expedienteComparable('l.expediente')} = ${expedienteComparable('@expediente')}
-      AND l.id <> @id AND l.borrada_en IS NULL AND ${l.a_mano ? `NOT ${SOLO_A_MANO}` : PENDIENTE}
+      AND l.id <> @id AND l.borrada_en IS NULL AND ${l.a_mano ? OFICIAL_PENDIENTE : MANUAL_PENDIENTE}
       AND NOT EXISTS (SELECT 1 FROM licitaciones_distintas d WHERE d.una = min(l.id, @id) AND d.otra = max(l.id, @id))
       ORDER BY julianday(l.actualizada_en) DESC, l.id`,
     )

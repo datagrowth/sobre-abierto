@@ -30,6 +30,9 @@ const { dbLicitaciones, cerrarDbLicitaciones } = await import('../../src/dominio
 const { obtenerLicitacion } = await import('../../src/dominios/licitaciones/store.js');
 const { guardarDeFuente, procedencia } = await import('../../src/dominios/licitaciones/observaciones.js');
 const { rutasLicitaciones } = await import('../../src/dominios/licitaciones/rutas.js');
+const { aplicarCriba } = await import('../../src/dominios/licitaciones/criba.js');
+const { detalle: detalleDe, detalleParaAgente } = await import('../../src/dominios/licitaciones/oportunidades.js');
+const { escuchar } = await import('../../src/nucleo/eventos.js');
 const { subirPliego } = await import('../../src/dominios/licitaciones/pliegosSubida.js');
 
 iniciarNucleo();
@@ -54,7 +57,7 @@ beforeEach(() =>
   db.exec(
     `DELETE FROM pliegos; DELETE FROM oportunidades; DELETE FROM licitacion_fuentes; DELETE FROM licitacion_claves; DELETE FROM licitaciones;
     DELETE FROM licitaciones_unidas; DELETE FROM licitaciones_distintas; DELETE FROM comentarios; DELETE FROM adjudicaciones; DELETE FROM desiertas_seguidas;
-    DELETE FROM trabajos_ia`,
+    DELETE FROM trabajos_ia; DELETE FROM fichas; DELETE FROM lotes_criba; DELETE FROM descartes_historial`,
   ),
 );
 
@@ -124,6 +127,8 @@ test('should_warn_on_both_when_the_file_number_and_the_buyer_match', async () =>
     [[mia, 'manual']],
   );
   assert.deepEqual((await detalle(ajena.id)).posibles_duplicadas, []);
+  const deHermes = detalleParaAgente(detalleDe(db, mia).data!, null, 'Europe/Madrid');
+  assert.equal('posibles_duplicadas' in deHermes, false, 'lo decide una persona: a Hermes no le sirve');
   assert.deepEqual(Object.fromEntries(lista.items.map((x) => [x.id, x.posible_duplicada])), {
     [mia]: true,
     [suya.id]: true,
@@ -199,6 +204,11 @@ test('should_keep_the_official_one_in_por_revisar_when_nobody_has_worked_on_eith
   assert.deepEqual([r.status, r.body.id], [200, suya.id]);
   assert.deepEqual(ids(), [suya.id]);
   assert.equal(opEstado(suya.id), 'nueva');
+  assert.deepEqual(
+    db.prepare('SELECT licitacion_id, accion, automatico FROM descartes_historial').raw().all(),
+    [[suya.id, 'recuperada', 0]],
+    'queda en su historial',
+  );
   assert.equal(obtenerLicitacion(db, suya.id)!.presupuesto_sin_iva, 45_000, 'lo escrito a mano completa lo que falta');
   assert.equal((await detalle(mia)).id, suya.id);
   assert.deepEqual((await detalle(suya.id)).posibles_duplicadas, []);
@@ -209,7 +219,7 @@ test('should_stop_what_hermes_was_doing_with_the_one_that_goes_away', async () =
   const mia = await aMano();
   const suya = oficial();
   const trabajo = (id: string) =>
-    encolar(db, { tipo: 'licitaciones.criba', dominio: 'licitaciones', clave: `prueba:${id}`, payload: { id } });
+    encolar(db, { tipo: 'licitaciones.ficha', dominio: 'licitaciones', clave: `prueba:${id}`, payload: { id } });
   const [deLaMia, deLaSuya] = [trabajo(mia), trabajo(suya.id)];
 
   // Act
@@ -235,6 +245,9 @@ test('should_lead_to_the_one_that_stays_from_the_contract_that_was_being_followe
     VALUES ('p-2', '2026-11-01', '2026-11-02', ?)`,
   ).run(suya.id);
 
+  const siguiente = oficial({ expediente: 'OTRO/2' });
+  db.prepare('UPDATE oportunidades SET renovacion_de = ? WHERE licitacion_id = ?').run(suya.id, siguiente.id);
+
   // Act
   const r = await unir(mia, suya.id);
 
@@ -248,18 +261,112 @@ test('should_lead_to_the_one_that_stays_from_the_contract_that_was_being_followe
     },
   );
   assert.equal(db.prepare('SELECT encontrada_id FROM desiertas_seguidas').pluck().get(), mia);
+  assert.equal(
+    db.prepare('SELECT renovacion_de FROM oportunidades WHERE licitacion_id = ?').pluck().get(siguiente.id),
+    mia,
+    'la que renueva a la que se quita',
+  );
 });
 
-test('should_not_undo_what_a_person_decided_on_the_official_one', async () => {
+test('should_not_warn_once_a_person_has_discarded_one_of_them', async () => {
+  // Es la salida cuando hay trabajo en las dos: seguir en una y descartar la otra, sea cual sea.
+  const descartar = (id: string) =>
+    db.prepare("UPDATE oportunidades SET estado = 'descartada', cambiada_a_mano = 1 WHERE licitacion_id = ?").run(id);
+  for (const cual of ['manual', 'oficial']) {
+    const expediente = `EJ 13/${cual}`;
+    const mia = await aMano({ expediente });
+    const suya = oficial({ expediente });
+    assert.equal((await detalle(mia)).posibles_duplicadas.length, 1, cual);
+
+    descartar(cual === 'manual' ? mia : suya.id);
+
+    assert.deepEqual((await detalle(mia)).posibles_duplicadas, [], cual);
+    assert.deepEqual((await detalle(suya.id)).posibles_duplicadas, [], cual);
+    assert.equal((await unir(mia, suya.id)).status, 409, cual);
+  }
+});
+
+test('should_keep_the_ficha_that_hermes_made_of_the_one_that_goes_away', async () => {
+  // Arrange: se trabaja en la añadida a mano, y la ficha la tiene la oficial
+  const ficha = (id: string, quien: string) =>
+    db
+      .prepare(
+        `INSERT INTO fichas (licitacion_id, estado, datos, agente, creada_en, actualizada_en)
+        VALUES (?, 'aprobada', '{}', ?, '2026-12-02', '2026-12-02')`,
+      )
+      .run(id, quien);
+  const fichas = () => db.prepare('SELECT licitacion_id, agente FROM fichas ORDER BY id').raw().all();
   const mia = await aMano();
+  preparar(mia);
   const suya = oficial();
-  db.prepare(
-    "UPDATE oportunidades SET estado = 'descartada', cambiada_a_mano = 1, motivo_descarte = 'No llegamos' WHERE licitacion_id = ?",
-  ).run(suya.id);
+  ficha(suya.id, 'de la oficial');
 
-  const r = await unir(mia, suya.id);
+  // Act y Assert
+  await unir(mia, suya.id);
+  assert.deepEqual(fichas(), [[mia, 'de la oficial']]);
 
-  assert.deepEqual([r.body.id, opEstado(suya.id)], [suya.id, 'descartada']);
+  // Si la que queda ya tiene la suya, sigue con ella
+  const otra = oficial({ expediente: 'EJ 14/2027' });
+  const mia2 = await aMano({ expediente: 'EJ 14/2027', vistas: [otra.id] });
+  db.exec('DELETE FROM licitaciones_distintas; DELETE FROM fichas');
+  preparar(mia2);
+  ficha(mia2, 'suya');
+  ficha(otra.id, 'de la oficial');
+  await unir(mia2, otra.id);
+  assert.deepEqual(fichas(), [[mia2, 'suya']]);
+});
+
+test('should_not_block_the_batch_that_hermes_is_screening', async () => {
+  // Hermes puede haber leído el lote antes de unirlas, y opina también de la que ya no está, o después, y no la ve.
+  for (const antes of [true, false]) {
+    // Arrange: la oficial espera la criba en un lote con otra
+    const expediente = `EJ 15/${antes}`;
+    const mia = await aMano({ expediente });
+    preparar(mia);
+    const suya = oficial({ expediente }, 'candidata');
+    const otra = oficial({ expediente: `OTRO/${antes}` }, 'candidata');
+    const lote = Number(
+      db
+        .prepare("INSERT INTO lotes_criba (ids, estado, creado_en) VALUES (?, 'abierto', '2026-12-02')")
+        .run(JSON.stringify([suya.id, otra.id])).lastInsertRowid,
+    );
+    await unir(mia, suya.id);
+
+    // Act
+    const veredicto = { veredicto: 'interesa' as const, motivo: 'Encaja', confianza: 0.9 };
+    const deLaQuitada = { ...veredicto, id: suya.id, lotes: [{ id: '1', motivo: 'Encaja' }] };
+    const r = aplicarCriba(db, {
+      lote,
+      veredictos: [...(antes ? [deLaQuitada] : []), { ...veredicto, id: otra.id }],
+    });
+
+    // Assert
+    assert.deepEqual([r.error, r.data?.interesa], [null, 1], `leído antes: ${antes}`);
+    assert.equal(opEstado(otra.id), 'nueva');
+  }
+});
+
+test('should_not_let_an_old_tab_change_the_one_that_stayed', async () => {
+  // Arrange
+  const mia = await aMano();
+  preparar(mia);
+  const suya = oficial();
+  const eventos: (string | null)[] = [];
+  escuchar('licitacion.unida', (e) => eventos.push(e.recurso));
+  await unir(mia, suya.id);
+
+  // Act: quien aún tiene abierta la oficial la descarta
+  const r = await fetch(`${base}/oportunidades/${suya.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ estado: 'descartada', motivo_descarte: 'No es para nosotros', categoria_descarte: 'otro' }),
+  });
+
+  // Assert
+  assert.equal(r.status, 409);
+  assert.match(((await r.json()) as Cuerpo).message!, /se unió a otra/);
+  assert.equal(opEstado(mia), 'en_preparacion');
+  assert.deepEqual(eventos.sort(), [mia, suya.id].sort(), 'las pantallas abiertas se enteran');
 });
 
 test('should_not_join_them_when_there_is_work_in_both', async () => {

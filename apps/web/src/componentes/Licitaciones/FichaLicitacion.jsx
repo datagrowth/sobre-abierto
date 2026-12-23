@@ -404,10 +404,11 @@ function useFicha(id) {
   const cargar = useCallback(() => {
     const vigente = nuevaPeticion();
     // Una recarga fallida conserva la ficha a la vista (con aviso): no la cierra en mitad del
-    // trabajo. Solo la de esta licitación: la de otra, con el aviso, parecería esta.
+    // trabajo. Solo la de esta licitación: la de otra, con el aviso, parecería esta. Se compara el id pedido
+    // y no el de la ficha, que es otro si se unió.
     return licitacionesApi.licitacion(id).then(
-      (ficha) => vigente() && setEstado(trasCarga(ficha)),
-      (e) => vigente() && setEstado((previo) => trasFallo(previo?.data?.id === id ? previo : null, e.message)),
+      (ficha) => vigente() && setEstado(trasCarga(ficha, undefined, id)),
+      (e) => vigente() && setEstado((previo) => trasFallo(previo, e.message, undefined, id)),
     );
   }, [id, nuevaPeticion]);
   useEffect(() => {

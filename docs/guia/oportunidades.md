@@ -76,8 +76,8 @@ por lo que puntúa, porque eso no se sabe hasta que llegue de una fuente. La pue
 - **Si llega sin que se la reconozca por el enlace**, salen las dos. Cuando el expediente coincide y el órgano se parece, llevan
   la etiqueta «posible duplicada» y el aviso está en las dos fichas. **Es la misma: unirlas** deja una sola, la que tenga
   trabajo hecho, con los datos oficiales; si no lo hay en ninguna, la oficial, en Por revisar. El enlace de la otra lleva a la
-  que queda, y no se puede deshacer. Con trabajo en las dos no se unen: hay que seguir en una y descartar la otra. **Son
-  distintas** quita el aviso.
+  que queda, y no se puede deshacer. Con trabajo en las dos no se unen: hay que seguir en una y descartar la otra, y al
+  descartarla se quita el aviso. **Son distintas** también lo quita.
 - **Corregir los datos**, en su ficha, cambia lo que se escribió, también el enlace, mientras no la traiga ninguna fuente.
 
 ## Qué puntúa

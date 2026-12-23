@@ -727,7 +727,9 @@ function datosParaAgente(datos: Record<string, unknown>): Record<string, unknown
  */
 export function detalleParaAgente(d: Detalle, antecedentes: unknown, zona: ZonaHoraria): Record<string, unknown> {
   // El encaje no va: su temática sale de la opinión de Hermes y se la daría de vuelta.
-  const { go_no_go, lotes, pliegos, datos, adjudicaciones: adj, encaje: _e, ...resto } = resumenParaAgente(d, zona);
+  // Las posibles duplicadas, tampoco: decide una persona.
+  const { posibles_duplicadas: _p, ...visto } = resumenParaAgente(d, zona);
+  const { go_no_go, lotes, pliegos, datos, adjudicaciones: adj, encaje: _e, ...resto } = visto;
   const { id, titulo, organo, expediente, estado, fecha_limite, plazo_texto, importe, idioma, ...demas } = resto;
   return {
     id,
