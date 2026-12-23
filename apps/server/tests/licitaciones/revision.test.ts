@@ -421,3 +421,8 @@ test('should_only_accept_the_orders_of_the_list', () => {
     assert.equal(FiltroRevision.safeParse({ orden }).success, false, orden);
   assert.equal(filtro().orden, undefined, 'sin pedirlo, lo que diga la calibración');
 });
+
+test('should_give_up_to_a_thousand_rows_in_one_request', () => {
+  assert.equal(filtro({ limite: '1000' }).limite, 1000);
+  assert.equal(FiltroRevision.safeParse({ limite: '1001' }).success, false);
+});

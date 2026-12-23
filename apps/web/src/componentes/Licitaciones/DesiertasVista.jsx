@@ -1,68 +1,20 @@
 // Oportunidades › Desiertas: lo que quedó desierto en los últimos 12 meses, con los filtros de Oportunidades, y
 // «Avisarme» si el órgano lo vuelve a publicar: la nueva entra en Por revisar como «quedó desierta antes».
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import { euros, fechaCorta, urlEnlazable } from '../../lib/formato';
 import {
-  conFilasVistas,
   contratoDesierta,
   enlaceCorreo,
   enlaceTelefono,
-  MAX_DESIERTAS,
+  MAX_FILAS,
   textoPieDesiertas,
 } from '../../lib/oportunidadesFormato';
-import usePeticionVigente from '../../hooks/usePeticionVigente';
+import useFilasVistas from '../../hooks/useFilasVistas';
 import { Aviso, Boton, Esqueleto, Tabla, Vacio } from '../ui';
 
 const AVISO_SEGUIDA = 'Si el órgano la vuelve a publicar, entrará en Por revisar como «quedó desierta antes».';
 const AVISO_DEJADA = 'Ya no te avisamos de esta desierta.';
-
-// Las páginas vistas se recargan juntas (un evento o «Avisarme» no devuelven a las 50 primeras) y en una sola petición,
-// porque el servidor calcula la lista entera en cada una; otra consulta (un filtro, la búsqueda) vuelve a la primera.
-// `cargar` y `verMas` van siempre con la consulta y las páginas vigentes, aunque quien los llame sea un cierre de un
-// render anterior (el POST de avisar tarda), y una petición de una consulta que ya no es la vigente no quita el turno a
-// la buena. Un fallo conserva las filas de esa consulta.
-function useDesiertas(consulta, version) {
-  const [carga, setCarga] = useState({ kind: 'loading', consulta });
-  const quiero = useRef(1); // páginas pedidas
-  const vistas = useRef({ consulta: null, n: 1 }); // páginas que se ven
-  const actual = useRef(null); // la consulta vigente y su `pedir`
-  const nuevaPeticion = usePeticionVigente();
-  const pedir = useCallback(
-    (n) => {
-      if (actual.current?.consulta !== consulta) return Promise.resolve();
-      const vigente = nuevaPeticion();
-      quiero.current = n;
-      return licitacionesApi.desiertas(conFilasVistas(consulta, n)).then(
-        (data) => {
-          if (!vigente()) return;
-          vistas.current = { consulta, n };
-          setCarga({ kind: 'ready', data, consulta });
-        },
-        (e) => {
-          if (!vigente()) return;
-          quiero.current = vistas.current.consulta === consulta ? vistas.current.n : 1;
-          setCarga((previa) =>
-            previa.kind === 'ready' && previa.consulta === consulta
-              ? { ...previa, fallo: e.message }
-              : { kind: 'error', message: e.message, consulta },
-          );
-        },
-      );
-    },
-    [consulta, nuevaPeticion],
-  );
-  useEffect(() => {
-    // Con otra consulta empieza de la primera página.
-    const otra = actual.current?.consulta !== consulta;
-    actual.current = { consulta, pedir };
-    pedir(otra ? 1 : quiero.current);
-  }, [pedir, consulta, version]);
-  const cargar = useCallback(() => actual.current?.pedir(quiero.current), []);
-  const verMas = useCallback(() => actual.current?.pedir(quiero.current + 1), []);
-  // Con otra consulta no se enseña lo de la anterior mientras llega la nueva.
-  return { carga: carga.consulta === consulta ? carga : { kind: 'loading' }, cargar, verMas };
-}
 
 // Las acciones de la fila no abren la ficha.
 const parar = (e) => e.stopPropagation();
@@ -181,7 +133,10 @@ function columnas(onAvisar, ocupado, onVerLicitacion) {
  * al volver a ella empieza de la primera página.
  */
 export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
-  const { carga, cargar, verMas } = useDesiertas(consulta, version);
+  const lista = useFilasVistas(licitacionesApi.desiertas, consulta, version);
+  const { cargar, verMas } = lista;
+  // Con otra consulta no se enseña lo de la anterior mientras llega la nueva.
+  const carga = lista.alDia ? lista.carga : { kind: 'loading' };
   // Cada fila con su aviso en marcha; y el resultado de un aviso se enseña junto a la lista de su consulta. Si falló, con
   // cualquiera: nadie más le dice a la persona que el aviso no se ha guardado.
   const [ocupado, setOcupado] = useState(() => new Set());
@@ -233,7 +188,7 @@ export default function DesiertasVista({ consulta, version, onVerLicitacion }) {
             <p role="status" data-testid="lista-pie" className="m-0 text-leyenda text-tinta-2">
               {textoPieDesiertas(datos.items.length, datos.total)}
             </p>
-            {datos.items.length < Math.min(datos.total, MAX_DESIERTAS) && (
+            {datos.items.length < Math.min(datos.total, MAX_FILAS) && (
               <Boton tamano="pequeno" onClick={verMas} testid="lista-ver-mas">
                 Ver {Math.min(50, datos.total - datos.items.length)} más
               </Boton>

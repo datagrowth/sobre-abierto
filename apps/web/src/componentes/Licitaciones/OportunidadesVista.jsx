@@ -3,7 +3,7 @@
 // cercana primero, o por encaje si se pulsa su cabecera; lo que descartó Hermes va a Descartadas, apagado y con su motivo, y se puede
 // aplicar igual. A la izquierda, los filtros del prefiltro a la vista: empiezan como en Ajustes ›
 // Fuentes y filtros y se afinan aquí sin tocar la ingesta. Una fila abre la ficha en su página.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import { COMUNIDADES, euros } from '../../lib/formato';
@@ -13,6 +13,7 @@ import { resumenEncaje } from '../../lib/encajeFormato';
 import {
   AJUSTA_TUS_CPV,
   IDIOMAS,
+  MAX_FILAS,
   OPINIONES,
   PESTANAS_OPORTUNIDADES,
   PESTANA_INICIAL,
@@ -20,7 +21,6 @@ import {
   TIPOS_CONTRATO,
   VALORACIONES,
   anadirEtiqueta,
-  conPagina,
   consultaDesiertas,
   consultaRevision,
   filtrosIniciales,
@@ -33,12 +33,11 @@ import {
   textoOpinion,
   textoPieOportunidades,
   tituloValoracion,
-  unirPaginas,
 } from '../../lib/oportunidadesFormato';
 import usePersistente from '../../hooks/usePersistente';
 import { ir } from '../../hooks/useRuta';
 import useAnchoPantalla from '../../hooks/useAnchoPantalla';
-import usePeticionVigente from '../../hooks/usePeticionVigente';
+import useFilasVistas from '../../hooks/useFilasVistas';
 import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Tabla, Vacio } from '../ui';
 import DescarteTipificado from './DescarteTipificado';
 import GuardarBusqueda from './GuardarBusqueda';
@@ -73,39 +72,6 @@ function useFiltros() {
     listos: filtros !== null || prefiltro.leido,
     deEjemplo: prefiltro.datos?.de_ejemplo === true,
   };
-}
-
-// Las páginas vistas se recargan juntas (un evento o Aplicar no devuelven a las 50 primeras);
-// otra pestaña, búsqueda, filtro u orden vuelven a la primera. Solo vale la respuesta a lo último que se pidió.
-function useRevision(consulta, version, activa) {
-  const [carga, setCarga] = useState({ kind: 'loading' });
-  const nuevaPeticion = usePeticionVigente();
-  const paginas = useRef(1);
-  const anterior = useRef(null);
-  const pedir = useCallback(
-    (n) => {
-      if (!activa) return Promise.resolve();
-      const vigente = nuevaPeticion();
-      const pedidas = Array.from({ length: n }, (_, i) => licitacionesApi.revision(conPagina(consulta, i + 1)));
-      return Promise.all(pedidas).then(
-        (ps) => {
-          if (!vigente()) return;
-          paginas.current = n;
-          setCarga({ kind: 'ready', data: unirPaginas(ps) });
-        },
-        (e) => vigente() && setCarga({ kind: 'error', message: e.message }),
-      );
-    },
-    [consulta, activa, nuevaPeticion],
-  );
-  useEffect(() => {
-    const n = anterior.current === pedir ? paginas.current : 1;
-    anterior.current = pedir;
-    pedir(n);
-  }, [pedir, version]);
-  const cargar = useCallback(() => pedir(paginas.current), [pedir]);
-  const verMas = useCallback(() => pedir(paginas.current + 1), [pedir]);
-  return { carga, cargar, verMas };
 }
 
 const OPCIONES_COMUNIDAD = COMUNIDADES.map(([key, label]) => ({ key, label }));
@@ -606,7 +572,8 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
   }, [texto]);
   // En Desiertas se sigue pidiendo Por revisar: da las cuentas de las demás pestañas (y no se vuelve a pedir al volver).
   const deDesiertas = pestana === 'desiertas';
-  const { carga, cargar, verMas } = useRevision(
+  const { carga, alDia, cargar, verMas } = useFilasVistas(
+    licitacionesApi.revision,
     consultaRevision({
       pestana: deDesiertas ? PESTANA_INICIAL : pestana,
       texto: busqueda,
@@ -735,8 +702,13 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               }
             />
           )}
+          {!deDesiertas && datos && carga.fallo && <Aviso tono="error">{carga.fallo}</Aviso>}
           {!deDesiertas && datos && datos.total > 0 && (
-            <>
+            // Mientras llega otra consulta se siguen viendo las filas de la anterior, apagadas para que no parezcan las nuevas.
+            <div
+              aria-busy={!alDia}
+              className={`grid gap-1.5 min-w-0 transition-opacity motion-reduce:transition-none ${alDia ? '' : 'opacity-60'}`}
+            >
               <Tabla
                 columnas={columnas(pestana, { ...aplicar, onDescartar: setDescartando })}
                 filas={datos.items}
@@ -752,13 +724,13 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
                 <p data-testid="lista-pie" className="m-0 text-leyenda text-tinta-2">
                   {textoPieOportunidades(datos.items.length, datos.total)}
                 </p>
-                {datos.items.length < datos.total && (
+                {datos.items.length < Math.min(datos.total, MAX_FILAS) && (
                   <Boton tamano="pequeno" onClick={verMas} testid="lista-ver-mas">
                     Ver {Math.min(50, datos.total - datos.items.length)} más
                   </Boton>
                 )}
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>

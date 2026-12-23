@@ -27,7 +27,7 @@ const FILAS = Array.from({ length: TOTAL }, (_, i) => ({
 const MEJOR = FILAS.reduce((a, b) => (b.encaje.valor > a.encaje.valor ? b : a));
 const PEOR = FILAS.reduce((a, b) => (b.encaje.valor < a.encaje.valor ? b : a));
 
-/** GET /revision que ordena y parte. `porCalibracion`: lo que hace cuando nadie pide orden. Devuelve los órdenes pedidos. */
+/** GET /revision que ordena y parte. `porCalibracion`: lo que hace cuando nadie pide orden. Devuelve las consultas pedidas. */
 async function servirOrdenable(page, { porCalibracion = 'cierre.asc', tarda = () => 0 } = {}) {
   await servirFixture(page, 'casoE');
   const pedidos = [];
@@ -35,18 +35,23 @@ async function servirOrdenable(page, { porCalibracion = 'cierre.asc', tarda = ()
     (url) => url.pathname === '/api/licitaciones/revision',
     async (route) => {
       const q = new URL(route.request().url()).searchParams;
-      pedidos.push(q.get('orden'));
+      pedidos.push(q);
       const [campo, sentido] = (q.get('orden') ?? porCalibracion).split('.');
       const signo = sentido === 'desc' ? -1 : 1;
       const dato = (f) => (campo === 'encaje' ? f.encaje.valor : Number(f.id.slice(2)));
       const filas = [...FILAS].sort((a, b) => (dato(a) - dato(b)) * signo);
-      const desde = (Number(q.get('pagina')) - 1) * 50;
-      await new Promise((r) => setTimeout(r, tarda(q.get('orden'))));
+      const desde = (Number(q.get('pagina')) - 1) * Number(q.get('limite'));
+      await new Promise((r) => setTimeout(r, tarda(q)));
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          ...{ total: TOTAL, items: filas.slice(desde, desde + 50), cuentas: { por_revisar: TOTAL }, opiniones: {} },
+          ...{
+            total: TOTAL,
+            items: filas.slice(desde, desde + Number(q.get('limite'))),
+            cuentas: { por_revisar: TOTAL },
+            opiniones: {},
+          },
           orden: campo === 'encaje' ? 'encaje' : 'plazo',
         }),
       });
@@ -88,7 +93,7 @@ test('should_put_the_best_fit_of_all_first_and_keep_the_order_with_see_more', as
   await expect(filasDe(page)).toHaveCount(TOTAL);
   const vistos = await encajes(page);
   expect(vistos).toEqual([...vistos].sort((a, b) => b - a));
-  expect(pedidos.at(-1)).toBe('encaje.desc');
+  expect(pedidos.at(-1).get('orden')).toBe('encaje.desc');
 });
 
 test('should_invert_with_the_second_click_and_go_back_to_the_closing_date', async ({ page }) => {
@@ -131,7 +136,7 @@ test('should_explain_the_order_of_the_calibration_only_when_nobody_has_chosen_on
   // Assert
   await expect(page.getByTestId('orden-encaje')).toBeVisible();
   await expect(cabecera(page, 'Encaje')).toHaveAttribute('aria-sort', 'descending');
-  expect(pedidos.at(-1)).toBeNull();
+  expect(pedidos.at(-1).get('orden')).toBeNull();
 
   // Act
   await pulsar(page, 'Cierre');
@@ -143,7 +148,7 @@ test('should_explain_the_order_of_the_calibration_only_when_nobody_has_chosen_on
 
 test('should_ignore_a_late_answer_to_an_older_order', async ({ page }) => {
   // Arrange: ordenar por encaje tarda más que volver a la fecha
-  await servirOrdenable(page, { tarda: (orden) => (orden === 'encaje.desc' ? 1000 : 0) });
+  await servirOrdenable(page, { tarda: (q) => (q.get('orden') === 'encaje.desc' ? 1000 : 0) });
   await page.goto('/#/oportunidades');
   await expect(filasDe(page)).toHaveCount(50);
 
@@ -157,6 +162,84 @@ test('should_ignore_a_late_answer_to_an_older_order', async ({ page }) => {
   await page.waitForTimeout(200);
   await expect(filasDe(page).first()).toContainText('Oportunidad 1');
   await expect(cabecera(page, 'Cierre')).toHaveAttribute('aria-sort', 'ascending');
+});
+
+// Un aviso en vivo del servidor, como cuando Hermes criba.
+const cambiaAlgo = (page) =>
+  page.evaluate(() =>
+    window.dispatchEvent(new CustomEvent('plataforma', { detail: { tipo: 'licitacion.criba', recurso: 'p-1' } })),
+  );
+
+test('should_reload_all_the_rows_seen_in_one_request', async ({ page }) => {
+  // Arrange: el servidor calcula el encaje de toda la pestaña en cada petición
+  const pedidos = await servirOrdenable(page);
+  await page.goto('/#/oportunidades');
+  await pulsar(page, 'Encaje');
+  await page.getByTestId('lista-ver-mas').click();
+  await expect(filasDe(page)).toHaveCount(TOTAL);
+  const antes = pedidos.length;
+
+  // Act
+  await cambiaAlgo(page);
+
+  // Assert
+  await expect.poll(() => pedidos.length).toBeGreaterThan(antes);
+  await page.waitForTimeout(300);
+  expect(pedidos.slice(antes).map((q) => `${q.get('pagina')} de ${q.get('limite')}`)).toEqual(['1 de 100']);
+});
+
+test('should_not_lose_see_more_when_something_changes_before_it_arrives', async ({ page }) => {
+  // Arrange
+  await servirOrdenable(page, { tarda: () => 400 });
+  await page.goto('/#/oportunidades');
+  await expect(filasDe(page)).toHaveCount(50);
+
+  // Act
+  await page.getByTestId('lista-ver-mas').click();
+  await cambiaAlgo(page);
+
+  // Assert
+  await expect(filasDe(page)).toHaveCount(TOTAL);
+  await page.waitForTimeout(800);
+  await expect(filasDe(page)).toHaveCount(TOTAL);
+});
+
+test('should_keep_the_chosen_order_when_a_slow_apply_finishes', async ({ page }) => {
+  // Arrange: Aplicar tarda, y mientras tanto se pulsa la cabecera
+  await servirOrdenable(page);
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/oportunidades/p-1',
+    async (route) => {
+      await new Promise((r) => setTimeout(r, 600));
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    },
+  );
+  await page.goto('/#/oportunidades');
+  await page.getByTestId('aplicar-p-1').click();
+
+  // Act
+  await pulsar(page, 'Encaje');
+  await expect(page.getByText('está en el Pipeline, en preparación')).toBeVisible();
+  await page.waitForTimeout(300);
+
+  // Assert: la cabecera y las filas dicen lo mismo
+  await expect(cabecera(page, 'Encaje')).toHaveAttribute('aria-sort', 'descending');
+  await expect(filasDe(page).first()).toContainText(MEJOR.titulo);
+});
+
+test('should_show_that_the_rows_are_still_the_previous_ones_while_the_new_order_arrives', async ({ page }) => {
+  // Arrange
+  await servirOrdenable(page, { tarda: (q) => (q.get('orden') ? 700 : 0) });
+  await page.goto('/#/oportunidades');
+  await expect(filasDe(page)).toHaveCount(50);
+
+  // Act
+  await pulsar(page, 'Encaje');
+
+  // Assert
+  await expect(page.locator('[aria-busy="true"]').getByTestId('tabla-oportunidades')).toBeVisible();
+  await expect(filasDe(page).first()).toContainText(MEJOR.titulo);
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 });
 
 test('should_sort_from_the_header_on_a_phone_without_horizontal_scroll @movil', async ({ page }) => {

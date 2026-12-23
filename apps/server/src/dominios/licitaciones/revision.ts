@@ -18,7 +18,7 @@ import { leerLotesInteres } from './lotes.js';
 import { SQL_CON_ERROR, tituloCorto } from './pipeline.js';
 import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion } from './valoracion.js';
 
-// Por fecha de cierre, la más cercana primero. Lo que descartó Hermes (criba «descartar» o ficha «No go») va a
+// Por fecha de cierre, la más cercana primero, si nadie pide otro orden. Lo que descartó Hermes (criba «descartar» o ficha «No go») va a
 // «Descartadas», apagado y con su motivo, junto a lo que descartó una persona, y se puede aplicar igual. Los
 // filtros son los del prefiltro (Ajustes › Fuentes y filtros) a la vista: la lista se afina sin tocar la
 // ingesta.
@@ -68,7 +68,7 @@ export const FiltroRevision = z.object({
   // Sin él, por fecha de cierre o por encaje según la calibración.
   orden: z.enum(ORDENES).optional(),
   pagina: z.coerce.number().int().min(1).default(1),
-  limite: z.coerce.number().int().min(1).max(100).default(50),
+  limite: z.coerce.number().int().min(1).max(1000).default(50),
   // Solo las que llegaron a la lista desde entonces (ISO): las nuevas de una búsqueda guardada. Con `valoracion`
   // cuentan desde que se supo que la cumplen, que puede ser después.
   creada_desde: z

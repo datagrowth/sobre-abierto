@@ -136,13 +136,14 @@ por el encaje en la lista salen los mismos:
 | Historial | 10 | Lo que ganamos con ese órgano, acercado a la tasa global si son pocas. Hacen falta 5 licitaciones con resultado (ganada, perdida o excluida); los lotes de una misma cuentan como una |
 
 - **Ordenar la lista.** Al pulsar **Encaje** salen primero las más altas de todas, no solo de las 50 que se ven; otra vez, las más
-  bajas; y con **Cierre** se vuelve a la fecha. Las que no tienen dato van al final y los empates, por fecha de cierre. Se
-  recuerda durante la sesión y el CSV sale igual, pero no se guarda en las búsquedas. Si nadie elige, va por fecha de cierre
-  hasta que la calibración dice que el encaje ordena como decidimos; entonces va por encaje y lo dice.
+  bajas; y con **Cierre** se vuelve a la fecha (otra vez, la más lejana primero). Las que no tienen dato van al final y los
+  empates, por fecha de cierre. Se recuerda durante la sesión y el CSV sale en el mismo orden, pero no se guarda en las
+  búsquedas. Si nadie elige, va por fecha de cierre hasta que la calibración dice que el encaje ordena como decidimos;
+  entonces va por encaje, lo dice y la primera vez que se pulsa **Encaje** ya invierte.
 - **Un criterio sin datos no cuenta** y el máximo baja. Con 59,6 puntos de 85, el encaje es 70, que es lo mismo sobre 100.
 - **Elegibilidad no da puntos.** Dice «Cumple», «Por confirmar» si hay requisitos sin cumplir o sin comprobar que no cierran el
   paso, o «Tope 20»: con un excluyente que no cumplimos, el encaje se queda en 20 como mucho («no elegible»).
 
 `GET /api/licitaciones/encaje/calibracion` da su AUC frente a lo que decidimos (cada oferta, sin contar su propia propuesta, y con 20
-preparadas y 20 descartadas como mínimo): hasta 0,75 no ordena. Hermes no ve el
+preparadas y 20 descartadas como mínimo): hasta 0,75 la lista no va por encaje si nadie lo pide. Hermes no ve el
 encaje (saldría de su propia opinión).

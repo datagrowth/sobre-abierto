@@ -159,29 +159,26 @@ export function textoOpinion(opinion) {
   return OPINIONES.find((o) => o.key === opinion)?.label ?? 'Revisar';
 }
 
+const FILAS_POR_PAGINA = 50;
+/** Las filas que dan como mucho GET /revision y GET /desiertas en una petición (revision.ts y desiertas/lista.ts). */
+export const MAX_FILAS = 1000;
+
+// «12 de 40 …»; si ya no se pueden pedir más, cómo ver el resto.
+function textoPie(vistas, total, singular, varias) {
+  if (vistas === total) return plural(total, singular, varias);
+  const cuenta = `${vistas} de ${plural(total, singular, varias)}`;
+  return vistas >= MAX_FILAS ? `${cuenta}. Afina los filtros para ver el resto.` : cuenta;
+}
 /** «12 de 40 oportunidades» al pie de la lista. */
-export function textoPieOportunidades(vistas, total) {
-  return vistas === total
-    ? plural(total, 'oportunidad', 'oportunidades')
-    : `${vistas} de ${plural(total, 'oportunidad', 'oportunidades')}`;
-}
+export const textoPieOportunidades = (vistas, total) => textoPie(vistas, total, 'oportunidad', 'oportunidades');
+/** «12 de 40 desiertas» al pie de la lista de desiertas. */
+export const textoPieDesiertas = (vistas, total) => textoPie(vistas, total, 'desierta');
 
-const DESIERTAS_POR_PAGINA = 50;
-/** Las filas que da como mucho GET /desiertas en una petición (desiertas/lista.ts). */
-export const MAX_DESIERTAS = 1000;
-
-/** «12 de 40 desiertas» al pie de la lista de desiertas; si ya no se pueden pedir más, cómo ver el resto. */
-export function textoPieDesiertas(vistas, total) {
-  if (vistas === total) return plural(total, 'desierta');
-  const cuenta = `${vistas} de ${plural(total, 'desierta')}`;
-  return vistas >= MAX_DESIERTAS ? `${cuenta}. Afina los filtros para ver el resto.` : cuenta;
-}
-
-/** La consulta de GET /desiertas con todas las filas de las `n` primeras páginas en una sola petición. */
+/** La misma consulta (de GET /revision o GET /desiertas) con todas las filas de las `n` primeras páginas en una sola petición. */
 export function conFilasVistas(consulta, n) {
   const q = new URLSearchParams(consulta);
   q.set('pagina', '1');
-  q.set('limite', String(Math.min(n * DESIERTAS_POR_PAGINA, MAX_DESIERTAS)));
+  q.set('limite', String(Math.min(n * FILAS_POR_PAGINA, MAX_FILAS)));
   return q.toString();
 }
 
@@ -189,20 +186,6 @@ export function conFilasVistas(consulta, n) {
 export function ordenALaVista(elegido, delServidor) {
   if (elegido) return elegido;
   return delServidor === 'encaje' ? { clave: 'encaje', sentido: 'desc' } : { clave: 'cierre', sentido: 'asc' };
-}
-
-/** La misma consulta pidiendo otra página. */
-export function conPagina(consulta, pagina) {
-  const q = new URLSearchParams(consulta);
-  q.set('pagina', String(pagina));
-  return q.toString();
-}
-
-/** Las páginas pedidas en una sola respuesta: cuentas y total de la última, filas en orden y sin repetir. */
-export function unirPaginas(paginas) {
-  const vistas = new Set();
-  const items = paginas.flatMap((p) => p.items).filter((x) => !vistas.has(x.id) && vistas.add(x.id));
-  return { ...paginas[paginas.length - 1], items };
 }
 
 /**
