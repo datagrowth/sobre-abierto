@@ -215,9 +215,9 @@ test('should_give_a_thousand_rows_with_their_contact_in_one_request_in_under_two
   // Lo que pide la pestaña tras pulsar «Ver más» hasta el final: todas las filas vistas de una vez.
   const mil = medir(() => listaDesiertas(db, FiltroDesiertas.parse({ limite: '1000' }), AHORA));
 
-  t.diagnostic(`1.000 filas con su contacto: ${mil.ms} ms`);
+  t.diagnostic(`1.000 filas con su contacto y su encaje: ${mil.ms} ms`);
   assert.equal(mil.valor.items.length, 1000);
-  assert.ok(mil.valor.items.every((i) => i.contacto?.email === 'contratacion@example.com'));
+  assert.ok(mil.valor.items.every((i) => i.contacto?.email === 'contratacion@example.com' && i.encaje !== null));
   assert.ok(mil.ms < MAX_MS, `1.000 filas: ${mil.ms} ms`);
 });
 
