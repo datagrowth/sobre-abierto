@@ -9,7 +9,7 @@ const RESPONDIO = {
   cuando: '2027-10-01T09:30:00.000Z',
 };
 const POR_OTRA = {
-  ...{ licitacion_id: 'p-2', titulo_corto: 'Desierta 2', organo: 'Ayuntamiento de Ejemplo' },
+  ...{ licitacion_id: 'p-2', lote: '', titulo_corto: 'Desierta 2', organo: 'Ayuntamiento de Ejemplo' },
   ...{ estado: RESPONDIO.estado, quien: RESPONDIO.quien, cuando: RESPONDIO.cuando },
 };
 const desierta = (n, cambios) => ({
@@ -41,9 +41,12 @@ async function abrir(page, { usuario } = {}) {
   );
   await page.route(
     (url) => url.pathname === '/api/licitaciones/desiertas/contacto',
-    (route) => {
+    async (route) => {
+      const leida = new URL(route.request().url()).searchParams.get('licitacion_id');
       const cambio = route.request().postDataJSON();
-      const fila = servidor.filas.find((f) => f.licitacion_id === cambio.licitacion_id);
+      const fila = servidor.filas.find((f) => f.licitacion_id === (cambio?.licitacion_id ?? leida));
+      if (!cambio) return route.fulfill({ json: fila.seguimiento });
+      await servidor.antesDeGuardar?.();
       if (fila.seguimiento.cuando !== cambio.visto)
         return route.fulfill({ status: 409, json: { error: 'conflicto', message: 'Elisa Editora lo ha cambiado.' } });
       servidor.guardados.push(cambio);
@@ -96,6 +99,16 @@ test('should_warn_that_the_body_was_already_contacted_about_another_one', async 
   await boton(page, 1, 'Sin contactar').click();
   await expect(dialogo(page)).toContainText('Ya se ha contactado con este órgano por «Desierta 2»: Respondió');
   await expect(dialogo(page)).toContainText('Elisa Editora');
+});
+
+test('should_say_which_lot_was_contacted_when_it_is_the_same_contract', async ({ page }) => {
+  const servidor = await abrir(page);
+  servidor.filas[0].ya_contactado = { ...POR_OTRA, licitacion_id: 'p-1', lote: '2', titulo_corto: 'Desierta 1' };
+  await page.reload();
+
+  await boton(page, 1, 'Sin contactar').click();
+
+  await expect(dialogo(page)).toContainText('por «Desierta 1», lote 2: Respondió');
 });
 
 test('should_name_the_other_body_when_it_is_not_written_the_same', async ({ page }) => {
@@ -160,6 +173,52 @@ test('should_keep_what_was_typed_and_show_what_another_person_saved_meanwhile', 
   // Assert
   await expect(dialogo(page)).toBeHidden();
   expect(servidor.guardados.at(-1)).toMatchObject({ nota: 'He escrito hoy', visto: RESPONDIO.cuando });
+});
+
+test('should_show_what_another_person_saved_even_if_the_filter_takes_the_row_away', async ({ page }) => {
+  // Arrange: solo se ven las que están sin contactar; otra persona contacta con una mientras la tengo abierta
+  const servidor = await abrir(page);
+  await page.getByRole('group', { name: 'Filtros' }).getByLabel('Sin contactar').check();
+  await expect(page.getByTestId('tabla-desiertas').locator('tbody tr')).toHaveCount(2);
+  await boton(page, 3, 'Sin contactar').click();
+  await notaDe(page).fill('He escrito hoy');
+  servidor.filas[2].seguimiento = RESPONDIO;
+
+  // Act
+  await guardar(page).click();
+
+  // Assert: la fila ya no sale, pero se ve lo que puso
+  await expect(page.getByTestId('tabla-desiertas').locator('tbody tr')).toHaveCount(1);
+  await expect(dialogo(page).getByRole('alert')).toContainText('La sacan otra vez en enero');
+  await expect(notaDe(page)).toHaveValue('He escrito hoy');
+
+  // Act: y se puede guardar lo mío
+  await guardar(page).click();
+
+  // Assert
+  await expect(dialogo(page)).toBeHidden();
+  expect(servidor.guardados.at(-1)).toMatchObject({ nota: 'He escrito hoy', visto: RESPONDIO.cuando });
+});
+
+test('should_not_close_while_it_is_being_saved', async ({ page }) => {
+  // Arrange: el servidor tarda
+  const servidor = await abrir(page);
+  let seguir;
+  servidor.antesDeGuardar = () => new Promise((r) => (seguir = r));
+  await boton(page, 3, 'Sin contactar').click();
+  await notaDe(page).fill('Preguntar en enero');
+  await guardar(page).click();
+  await expect.poll(() => typeof seguir).toBe('function');
+
+  // Act
+  await page.keyboard.press('Escape');
+
+  // Assert: quien escribe se entera de lo que ha pasado
+  await expect(dialogo(page).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+  await expect(notaDe(page)).toHaveValue('Preguntar en enero');
+  seguir();
+  await expect(dialogo(page)).toBeHidden();
+  expect(servidor.guardados).toHaveLength(1);
 });
 
 test('should_say_why_it_was_not_saved_and_keep_the_dialog', async ({ page }) => {

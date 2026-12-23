@@ -16,6 +16,7 @@ import { FILTROS_INICIALES } from '../../src/dominios/licitaciones/prefiltro.js'
 import type { LicitacionData } from '../../src/dominios/licitaciones/placsp/mapper.js';
 import { abrirLicitaciones, guardarLicitacion, type Db } from '../../src/dominios/licitaciones/store.js';
 import { licitacionSintetica, resultadoSintetico } from '../helpers/licitacion.js';
+import { comoPersona, de } from '../helpers/persona.js';
 import { escucharLocal } from '../helpers/servidorLocal.js';
 
 const AHORA = Date.parse('2026-12-17T10:00:00Z');
@@ -182,6 +183,7 @@ test('should_warn_when_the_organ_was_already_contacted_for_another_one', () => {
   // Act y Assert
   assert.deepEqual(fila(db, 'p-3|').ya_contactado, {
     licitacion_id: 'p-2',
+    lote: '',
     titulo_corto: 'Contrato 2',
     organo: 'Cabildo de Isla Ejemplo',
     estado: 'respondio',
@@ -190,6 +192,59 @@ test('should_warn_when_the_organ_was_already_contacted_for_another_one', () => {
   });
   assert.equal(fila(db, 'p-2|').ya_contactado?.licitacion_id, 'p-1', 'por otra, no por ella misma');
   assert.equal(fila(db, 'p-9|').ya_contactado, null, 'es otro órgano');
+});
+
+test('should_keep_warning_when_the_contacted_one_is_discarded_afterwards', () => {
+  // Arrange: la persona A escribió; la B la descarta al día siguiente
+  const db = base();
+  for (const n of [1, 2]) desierta(db, `p-${n}`);
+  apuntar(db, 'p-1|', 'contactado');
+
+  // Act
+  apuntar(db, 'p-1|', 'descartada', 'No la sacan', { quien: PERSONA_B, ms: AHORA + 24 * HORA });
+
+  // Assert: quién le escribió y cuándo, no quién la descartó
+  const aviso = fila(db, 'p-2|').ya_contactado;
+  assert.deepEqual(
+    [aviso?.estado, aviso?.quien, aviso?.cuando],
+    ['descartada', 'Persona A', '2026-12-17T10:00:00.000Z'],
+  );
+  assert.equal(fila(db, 'p-1|').seguimiento.quien, 'Persona B');
+});
+
+test('should_stop_warning_when_it_was_not_contacted_after_all', () => {
+  const db = base();
+  for (const n of [1, 2]) desierta(db, `p-${n}`);
+  apuntar(db, 'p-1|', 'contactado');
+
+  apuntar(db, 'p-1|', 'sin_contactar', 'Lo marqué por error');
+
+  assert.equal(fila(db, 'p-2|').ya_contactado, null);
+});
+
+test('should_say_which_lot_of_the_same_contract_was_contacted', () => {
+  const db = base();
+  const lotes = ['1', '2'].map((id) => ({ id, nombre: `Lote ${id}`, presupuesto_sin_iva: 10_000, cpvs: [] }));
+  desierta(db, 'p-1', { lotes });
+
+  apuntar(db, 'p-1|1', 'contactado');
+
+  assert.deepEqual(
+    [fila(db, 'p-1|2').ya_contactado?.licitacion_id, fila(db, 'p-1|2').ya_contactado?.lote],
+    ['p-1', '1'],
+  );
+  assert.equal(fila(db, 'p-1|1').ya_contactado, null, 'por otro lote, no por él mismo');
+});
+
+test('should_not_warn_between_organs_the_source_leaves_without_a_name', () => {
+  // Arrange: sin nombre, la fuente catalana sigue diciendo de qué ámbito es, y lo comparten muchos
+  const db = base();
+  const organo = { nombre: 'Órgano sin nombre', nif: null, dir3: null, ciudad: null, superior: 'Administración local' };
+  for (const n of [1, 2]) desierta(db, `p-${n}`, { organo });
+
+  apuntar(db, 'p-1|', 'contactado');
+
+  assert.equal(fila(db, 'p-2|').ya_contactado, null);
 });
 
 test('should_not_warn_when_nobody_wrote_to_the_organ', () => {
@@ -240,10 +295,11 @@ test('should_not_let_the_contact_reach_hermes_nor_the_summary_by_mail', () => {
 
 test('should_ask_for_an_editor_to_write_and_let_a_reader_see', () => {
   assert.equal(rolNecesario('PUT', '/api/licitaciones/desiertas/contacto'), 'editor');
-  assert.equal(rolNecesario('GET', '/api/licitaciones/desiertas'), 'lector');
+  for (const ruta of ['desiertas', 'desiertas/contacto'])
+    assert.equal(rolNecesario('GET', `/api/licitaciones/${ruta}`), 'lector', ruta);
 });
 
-describe('PUT /api/licitaciones/desiertas/contacto', () => {
+describe('/api/licitaciones/desiertas/contacto', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desiertas-contacto-ruta-'));
   process.env.PLATAFORMA_DATA_DIR = path.join(dir, 'datos');
   process.env.LICITACIONES_ACTIVO = '0';
@@ -259,9 +315,10 @@ describe('PUT /api/licitaciones/desiertas/contacto', () => {
     iniciarNucleo();
     const ayer = new Date(Date.now() - 24 * HORA).toISOString().slice(0, 10);
     const resultados = [resultadoSintetico({ codigo: '3', fecha: ayer, ofertas: 0, adjudicatario_nif: null })];
-    guardarLicitacion(dbLicitaciones(), licitacionSintetica({ id: 'p-1', organo: ORGANO, resultados }));
+    for (const id of ['p-1', 'p-3'])
+      guardarLicitacion(dbLicitaciones(), licitacionSintetica({ id, organo: ORGANO, resultados }));
     const app = express();
-    app.use(express.json());
+    app.use(express.json(), comoPersona);
     app.use('/api/licitaciones', rutasLicitaciones());
     const server = escucharLocal(http.createServer(app));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/licitaciones/desiertas/contacto`;
@@ -275,8 +332,11 @@ describe('PUT /api/licitaciones/desiertas/contacto', () => {
     cerrar();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  const pone = (cuerpo: object) =>
-    fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+  const pone = (cuerpo: object, quien = {}) =>
+    fetch(url, {
+      ...{ method: 'PUT', body: JSON.stringify(cuerpo) },
+      headers: { 'Content-Type': 'application/json', ...quien },
+    });
 
   test('should_save_it_and_say_what_is_wrong_otherwise', async () => {
     const bueno = { licitacion_id: 'p-1', lote: '', estado: 'contactado', nota: '', visto: null };
@@ -287,5 +347,25 @@ describe('PUT /api/licitaciones/desiertas/contacto', () => {
     assert.equal(((await guardado.json()) as { estado: string }).estado, 'contactado');
     assert.equal((await pone(bueno)).status, 409, 'ya no está como la vio');
     assert.equal((await pone({ ...bueno, licitacion_id: 'p-2' })).status, 404);
+  });
+
+  test('should_say_how_it_is_now_and_who_wrote_it', async () => {
+    // Arrange
+    const { nucleo } = await import('../../src/nucleo/contexto.js');
+    conPersonas(nucleo().db);
+    const ahora = async (q: string) => {
+      const r = await fetch(`${url}?${q}`);
+      return { status: r.status, cuerpo: (await r.json()) as Record<string, unknown> };
+    };
+    assert.equal((await ahora('licitacion_id=p-3')).cuerpo.estado, 'sin_contactar');
+
+    // Act
+    const cambio = { licitacion_id: 'p-3', lote: '', estado: 'respondio', nota: 'En enero', visto: null };
+    await pone(cambio, de('Persona A', 'editor'));
+
+    // Assert
+    const { cuerpo } = await ahora('licitacion_id=p-3&lote=');
+    assert.deepEqual([cuerpo.estado, cuerpo.nota, cuerpo.quien], ['respondio', 'En enero', 'Persona A']);
+    assert.equal((await ahora('licitacion_id=../x')).status, 400);
   });
 });

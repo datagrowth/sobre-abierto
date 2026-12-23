@@ -9,8 +9,8 @@ import { tituloCorto } from '../tituloCorto.js';
 
 export const ESTADOS_CONTACTO = ['sin_contactar', 'contactado', 'respondio', 'invitados', 'descartada'] as const;
 type EstadoContacto = (typeof ESTADOS_CONTACTO)[number];
-// Con estos, alguien de la empresa ya ha hablado con el órgano.
-const YA_CONTACTADO: readonly EstadoContacto[] = ['contactado', 'respondio', 'invitados'];
+// Con estos, alguien de la empresa acaba de hablar con el órgano. «Descartada» puede venir después de hablar o no.
+export const HABLADO: readonly EstadoContacto[] = ['contactado', 'respondio', 'invitados'];
 const MAX_NOTA = 280;
 
 // visto: cuándo se cambió lo que la persona tenía delante (null si no había nada), para no pisar lo que otra acaba de apuntar.
@@ -29,9 +29,10 @@ export type SeguimientoContacto = {
 };
 const SIN_CONTACTAR: SeguimientoContacto = { estado: 'sin_contactar', nota: '', quien: null, cuando: null };
 
-/** La última vez que se contactó con el órgano por otra desierta. */
+/** La última vez que se contactó con el órgano por otra desierta: quién y cuándo, y cómo está ahora esa otra. */
 export type YaContactado = {
   licitacion_id: string;
+  lote: string;
   titulo_corto: string;
   organo: string;
   estado: EstadoContacto;
@@ -43,22 +44,24 @@ type Lote = { licitacion_id: string; lote: string };
 type Apuntado = Lote &
   Pick<SeguimientoContacto, 'estado' | 'nota' | 'quien'> & {
     cuando: string;
+    contactado_en: string | null;
+    contactado_por: string | null;
     titulo: string;
     organo_nombre: string;
     organo: string | null;
   };
 
-/** Lo apuntado, para mirar cada fila de la lista: son pocas y se leen de una vez, la última primero. */
+/** Lo apuntado, para mirar cada fila de la lista: son pocas y se leen de una vez, con el último contacto primero. */
 export function contactosApuntados(db: Db) {
-  const [quien, personas] = hayUsuarios(db)
-    ? ['u.nombre', 'LEFT JOIN nucleo.usuarios u ON u.id = c.usuario_id']
-    : ['NULL', ''];
+  const conUsuarios = hayUsuarios(db);
+  const nombre = (id: string) => (conUsuarios ? `(SELECT u.nombre FROM nucleo.usuarios u WHERE u.id = ${id})` : 'NULL');
   const apuntados = db
     .prepare(
-      `SELECT c.licitacion_id, c.lote, c.estado, c.nota, ${quien} AS quien, c.actualizada_en AS cuando, l.titulo, l.organo_nombre,
+      `SELECT c.licitacion_id, c.lote, c.estado, c.nota, ${nombre('c.usuario_id')} AS quien, c.actualizada_en AS cuando,
+      c.contactado_en, ${nombre('c.contactado_por')} AS contactado_por, l.titulo, l.organo_nombre,
       COALESCE(l.organo_nif, l.organo_norm) AS organo
-    FROM desiertas_contactos c JOIN licitaciones l ON l.id = c.licitacion_id ${personas}
-    ORDER BY c.actualizada_en DESC`,
+    FROM desiertas_contactos c JOIN licitaciones l ON l.id = c.licitacion_id
+    ORDER BY c.contactado_en DESC`,
     )
     .all() as Apuntado[];
   const clave = (x: Lote) => `${x.licitacion_id}|${x.lote}`;
@@ -71,10 +74,17 @@ export function contactosApuntados(db: Db) {
     /** organo: su NIF o, sin él, su nombre con el superior; null si no se sabe cuál es. */
     porOtra(x: Lote, organo: string | null): YaContactado | null {
       if (organo === null) return null;
-      const a = apuntados.find((o) => o.organo === organo && YA_CONTACTADO.includes(o.estado) && clave(o) !== clave(x));
-      if (!a) return null;
-      const { licitacion_id, titulo, organo_nombre, estado, quien, cuando } = a;
-      return { licitacion_id, titulo_corto: tituloCorto(titulo), organo: organo_nombre, estado, quien, cuando };
+      const a = apuntados.find((o) => o.organo === organo && o.contactado_en && clave(o) !== clave(x));
+      if (!a?.contactado_en) return null;
+      return {
+        licitacion_id: a.licitacion_id,
+        lote: a.lote,
+        titulo_corto: tituloCorto(a.titulo),
+        organo: a.organo_nombre,
+        estado: a.estado,
+        quien: a.contactado_por,
+        cuando: a.contactado_en,
+      };
     },
   };
 }

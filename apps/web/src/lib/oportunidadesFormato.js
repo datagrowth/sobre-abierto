@@ -176,7 +176,7 @@ export const etiquetaContacto = (estado) => ESTADOS_CONTACTO.find((e) => e.key =
 /** otra: la desierta por la que ya se habló con el órgano, que allí puede venir con otro nombre. */
 export function textoYaContactado(otra, organo) {
   const nombre = otra.organo === organo ? '' : ` (${otra.organo})`;
-  return `Ya se ha contactado con este órgano por «${otra.titulo_corto}»${nombre}: ${etiquetaContacto(otra.estado)}`;
+  return `Ya se ha contactado con este órgano por ${contratoDesierta(otra)}${nombre}: ${etiquetaContacto(otra.estado)}`;
 }
 
 /** Las filas que dan como mucho GET /revision y GET /desiertas en una petición (revision.ts y desiertas/lista.ts). */

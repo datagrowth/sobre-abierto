@@ -207,8 +207,11 @@ export default function DesiertasVista({ consulta, version, orden, onOrden, onVe
     try {
       await licitacionesApi.contactoDesierta(cambio);
     } catch (e) {
-      // Otra persona lo cambió antes: al recargar, el diálogo enseña lo suyo.
-      if (e.code === 'conflicto') await cargar();
+      // Otra persona lo cambió antes: el diálogo enseña lo suyo, aunque con los filtros puestos la fila ya no salga.
+      if (e.code === 'conflicto') {
+        const [seguimiento] = await Promise.all([licitacionesApi.verContactoDesierta(cambio), cargar()]);
+        setConContacto((c) => c && { ...c, seguimiento });
+      }
       throw e;
     }
     setConContacto(null);

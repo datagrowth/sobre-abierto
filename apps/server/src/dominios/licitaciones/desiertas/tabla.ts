@@ -10,9 +10,11 @@ CREATE TABLE IF NOT EXISTS desiertas_seguidas (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL DEFAULT '', desierta_en TEXT NOT NULL, usuario_id INTEGER,
   creada_en TEXT NOT NULL, buscada_en TEXT, encontrada_id TEXT, encontrada_en TEXT, PRIMARY KEY (licitacion_id, lote));
 -- Cómo va el contacto con el órgano (contacto.ts): el último cambio, quién lo hizo y cuándo. Sin fila, sin contactar.
+-- contactado_en y contactado_por: la última vez que se habló con él, que no se pierde al descartarla.
 CREATE TABLE IF NOT EXISTS desiertas_contactos (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL, nota TEXT NOT NULL DEFAULT '',
-  usuario_id INTEGER, actualizada_en TEXT NOT NULL, PRIMARY KEY (licitacion_id, lote));
+  usuario_id INTEGER, actualizada_en TEXT NOT NULL, contactado_en TEXT, contactado_por INTEGER,
+  PRIMARY KEY (licitacion_id, lote));
 `;
 
 /**

@@ -101,7 +101,8 @@ estar atento a si lo vuelve a publicar. Salen primero los que más se parecen a 
   [copia de seguridad](../operar/drive.md#copia-de-seguridad), si la tienes activada.
 - **Ya contactado por otra desierta.** Sale cuando alguien ya habló con ese órgano por otro contrato o por otro lote, para no
   escribirle dos veces; al abrir el contacto se ve por cuál, quién y cuándo. El órgano se reconoce por su NIF o, si no lo
-  publica, por su nombre junto al del organismo del que depende. Una **Descartada** no cuenta como contacto.
+  publica, por su nombre junto al del organismo del que depende. Si se descarta una después de hablar con el órgano, el
+  aviso sigue; una **Descartada** sin haberle escrito no cuenta como contacto.
 - **Contacto con el órgano**, en los filtros, deja solo los estados que marques.
 - **Avisarme si vuelve a salir.** Es un botón por fila, para `editor` y `admin`. Desde entonces, y como mucho una vez
   por hora, la plataforma busca entre lo que el mismo órgano ha publicado después (anuncios previos y licitaciones en

@@ -257,8 +257,9 @@ function organosDe(db: Db, filas: Fila[]): Map<number, string> {
   return new Map(db.prepare(SQL_ORGANOS).raw().all(deLasFilas) as [number, string][]);
 }
 
-// Lo que ponen las fuentes autonómicas cuando no publican el órgano: no son todos el mismo.
+// Lo que ponen las fuentes autonómicas cuando no publican el órgano: no son todos el mismo, ni siquiera si dicen el ámbito.
 const SIN_NOMBRE = normalizarOrgano('Órgano sin nombre');
+const sinNombre = (organo: string) => organo.split(' | ')[0] === SIN_NOMBRE;
 
 // Con qué se reconoce al órgano de cada fila: su NIF o, sin él, su nombre con el superior («Alcaldía» o «Área de Cultura»
 // pueden ser de cualquier ayuntamiento); null si no se sabe.
@@ -269,7 +270,7 @@ function clavesDeOrgano(db: Db, filas: Fila[]): (x: Fila) => string | null {
   );
   return (x) => {
     const nombre = organos.get(x.fila) ?? null;
-    return x.organo_nif || (nombre === SIN_NOMBRE ? null : nombre);
+    return x.organo_nif || (nombre === null || sinNombre(nombre) ? null : nombre);
   };
 }
 

@@ -98,7 +98,7 @@ function Apuntado({ seguimiento: s }) {
 
 /**
  * d: la fila como está ahora en la lista, que se recarga sola; onGuardar(cambio): guarda y, si alguien lo ha cambiado antes,
- * recarga la lista y lanza el error. Lo que la persona ha escrito no se toca aunque cambie la fila: se le enseña al lado.
+ * trae lo suyo a `d` y lanza el error. Lo que la persona ha escrito no se toca aunque cambie la fila: se le enseña al lado.
  */
 export function DialogoContacto({ d, onGuardar, onCerrar }) {
   const soloVer = !puede(useUsuario(), 'editor');
@@ -109,6 +109,8 @@ export function DialogoContacto({ d, onGuardar, onCerrar }) {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState(null);
   const cambiado = seguimiento.cuando !== alAbrir.cuando;
+  // Mientras se guarda no se cierra: si falla, quien lo ha escrito tiene que saberlo.
+  const cerrar = () => !guardando && onCerrar();
   const guardar = async () => {
     setGuardando(true);
     setError(null);
@@ -126,12 +128,14 @@ export function DialogoContacto({ d, onGuardar, onCerrar }) {
     <Dialogo
       abierto
       titulo="Contacto con el órgano"
-      onCerrar={onCerrar}
+      onCerrar={cerrar}
       ancho={520}
       testid="desierta-contacto"
       acciones={
         <>
-          <Boton onClick={onCerrar}>Cancelar</Boton>
+          <Boton onClick={cerrar} disabled={guardando}>
+            Cancelar
+          </Boton>
           <Boton variante="principal" escribe cargando={guardando} onClick={guardar} testid="guardar-contacto">
             {cambiado ? 'Guardar lo mío' : 'Guardar'}
           </Boton>
