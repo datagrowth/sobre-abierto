@@ -6,6 +6,13 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Pestaña «Proveedores» en la Biblioteca**: a quién pedir cada cosa, agrupado por caso (el tema o la necesidad que cubre), con qué
+  ofrece, precio orientativo, enlace, contacto y notas. Se filtra por caso y se busca. Cada proveedor es una nota de Drive con el
+  tipo nuevo `proveedor`: se añade desde la web o a mano, con una plantilla. Las notas que ya estén en una carpeta «Proveedores»
+  y no digan su tipo pasan a ser de este.
+
 ## [0.4.0] - 2026-12-22
 
 ### Añadido

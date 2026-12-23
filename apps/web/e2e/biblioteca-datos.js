@@ -102,10 +102,35 @@ const HUECOS = {
 
 const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
-export async function abrirBiblioteca(page, vista = '') {
+// Proveedores inventados: dos del mismo caso, uno de ellos en dos, y otro que solo tiene la carpeta.
+const proveedor = (nombre, datos, cambios) => ({
+  ...{ path: `Proveedores/${nombre}.md`, title: nombre, mtime: '2026-10-01T10:00:00Z', size: 10, tipo: 'proveedor' },
+  ...{ tipo_deducido: false, sector: null, revisada_en: '2026-10-01T10:00:00Z', revisar: false, ...cambios },
+  proveedor: { casos: [], ofrece: null, precio: null, enlace: null, contacto: null, notas: null, ...datos },
+});
+export const PROVEEDORES = [
+  proveedor('Datos Ejemplo', {
+    ...{
+      casos: ['Datos turísticos', 'Encuestas'],
+      ofrece: 'Aforos diarios por municipio',
+      precio: 'Desde 500 € al mes',
+    },
+    ...{ enlace: 'https://www.datos.example.com/', contacto: 'ventas@example.com', notas: 'Dan una muestra gratis.' },
+  }),
+  proveedor('Sondeos Ejemplo', {
+    casos: ['Encuestas'],
+    ofrece: 'Encuestas telefónicas',
+    enlace: 'javascript:alert(1)',
+  }),
+  proveedor('Suelto Ejemplo', {}, { revisar: true }),
+];
+
+/** modo: si las notas se pueden escribir desde la web ('local') o no ('server'). */
+export async function abrirBiblioteca(page, vista = '', { modo = 'local', proveedores = PROVEEDORES } = {}) {
   await servirFixture(page, 'casoE');
   const rutas = {
-    [`${VAULT}/vault/notes`]: { items: NOTAS },
+    [`${VAULT}/config`]: { mode: modo },
+    [`${VAULT}/vault/notes`]: { items: [...NOTAS, ...proveedores] },
     [`${VAULT}/documents/status`]: {
       running: true,
       error: null,

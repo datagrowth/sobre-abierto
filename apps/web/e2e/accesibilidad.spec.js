@@ -100,9 +100,10 @@ test('should_have_no_serious_accessibility_violations_in_oportunidades-desiertas
   expect(graves).toEqual([]);
 });
 
-// La Biblioteca con el motor de la bóveda simulado (e2e/biblioteca-datos.js): sus cuatro vistas.
+// La Biblioteca con el motor de la bóveda simulado (e2e/biblioteca-datos.js): sus cinco vistas.
 for (const [nombre, vista] of [
   ['explorar', ''],
+  ['proveedores', '/proveedores'],
   ['propuestas', '/propuestas'],
   ['sin-nota', '/sin-nota'],
   ['huecos', '/huecos'],

@@ -21,13 +21,16 @@ y documentos (PDF, Word, Excel, PowerPoint, Google Docs…).
   OpenDocument, texto, XML o markdown, hasta 100 MB); llega a Drive en un minuto y nunca
   reemplaza un archivo con el mismo nombre.
 - **Explorar** (la pestaña principal): las notas con su **tipo** (caso de
-  éxito, metodología, ficha de servicio, normativa del cliente, oferta presentada o
-  plantilla; del frontmatter `tipo` o, sin él, deducido de la carpeta y marcado con «*»), su
+  éxito, metodología, ficha de servicio, normativa del cliente, oferta presentada,
+  plantilla o proveedor; del frontmatter `tipo` o, sin él, deducido de la carpeta y marcado con «*»), su
   carpeta, **en cuántas ofertas se ha usado** (las que Hermes leyó mientras trabajaba en cada
   oferta) y cuándo se revisó, con **Revisar** si lleva más de 12 meses sin revisar
   (`revisada_en` del frontmatter o, sin él, la última modificación). Filtros por tipo, sector y
   estado; el índice dice en una línea cuántos documentos y notas tiene leídos y cuántos PDF
   escaneados. Una fila abre la nota; la referencia sigue siendo Drive.
+- **Proveedores:** a quién pedir cada cosa (datos, encuestas, traducciones…), agrupado por **caso**, que es el tema o la
+  necesidad que cubre. De cada uno se ve qué ofrece, un precio orientativo, el enlace, el contacto y las notas; el nombre abre
+  su nota. Se filtra por caso y se busca en todo lo anterior. Más abajo, [cómo se guardan](#proveedores).
 - **Propuestas de Hermes**, con su origen (desde un documento, un párrafo que se repite o un
   acta) y su tipo, y **Editar antes** (título y cuerpo) además de Aprobar y Rechazar.
 - **Documentos sin nota:** lo de Drive que aún no tiene nota, con **Pedir nota** uno a uno o
@@ -37,6 +40,34 @@ y documentos (PDF, Word, Excel, PowerPoint, Google Docs…).
   Biblioteca no respalda: nada, solo documentos sin nota o una nota sin revisar. Cada uno con
   **Pedir borrador a Hermes** (llega a Propuestas, carpeta Borradores) o **Revisar nota**. Sin la
   búsqueda por significado lista, no se calculan.
+
+## Proveedores
+
+Cada proveedor es una nota de Conocimiento con el tipo `proveedor`; no hay otra base de datos. Con **Añadir proveedor**, un
+`editor` o un `admin` rellena los datos y la nota se guarda en la carpeta `Proveedores`. Para cambiarla o borrarla, se abre
+desde su nombre. También se puede hacer a mano en Drive, y es la única forma si las notas son de solo lectura en la web: la
+pestaña da la plantilla para descargar.
+
+```markdown
+---
+tipo: proveedor
+title: "Encuestas Ejemplo"
+caso: "Encuestas"
+ofrece: "Encuestas telefónicas"
+precio: "Desde 500 € por estudio"
+enlace: "https://www.example.com"
+contacto: "ventas@example.com"
+---
+
+Dan una muestra gratis. Tardan una semana.
+```
+
+- Tiene que ser un archivo `.md`: un documento de Google no vale.
+- Si sirve para varios casos, van en una lista, `caso: ["Encuestas", "Datos"]`, y sale en todos.
+- En una carpeta `Proveedores` no hace falta el `tipo`, y sin `caso` cuenta la subcarpeta: `Proveedores/Encuestas/…`.
+- Las notas largas salen recortadas en la lista. **Revisar** avisa de que lleva más de 12 meses sin tocarse: el precio o el
+  contacto pueden haber cambiado.
+- Lo ve todo el equipo, y Hermes puede leerlo como cualquier otra nota.
 
 ## Google Drive
 

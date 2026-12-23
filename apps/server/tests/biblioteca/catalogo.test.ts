@@ -48,6 +48,14 @@ test('should_read_the_type_from_the_frontmatter_or_deduce_it_from_the_folder', (
   );
 });
 
+test('should_not_take_a_case_of_suppliers_for_a_success_story', () => {
+  const tipoEn = (ruta: string) => catalogoDe({}, ruta, '2026-09-01T00:00:00.000Z', AHORA).tipo;
+  assert.equal(tipoEn('Proveedores/Casos de datos/Datos Ejemplo.md'), 'proveedor');
+  assert.equal(tipoEn('Proveedores/Datos Ejemplo.md'), 'proveedor');
+  assert.equal(tipoEn('Compras/Proveedores de datos/Datos Ejemplo.md'), 'proveedor');
+  assert.equal(tipoEn('Casos de éxito/Gestión de proveedores/Cabildo.md'), 'caso_exito', 'el tema no es la carpeta');
+});
+
 test('should_ask_to_review_a_note_untouched_for_more_than_twelve_months', () => {
   assert.equal(catalogoDe({}, 'x.md', '2025-03-01T00:00:00.000Z', AHORA).revisar, true);
   assert.equal(
@@ -62,6 +70,66 @@ test('should_list_notes_with_their_catalog', async () => {
   fs.writeFileSync(path.join(vault, 'Plantillas', 'Cronograma.md'), '---\nsector: formación\n---\nUna tabla semanal.');
   const n = (await listarNotas()).find((x) => x.path === 'Plantillas/Cronograma.md')!;
   assert.deepEqual([n.tipo, n.tipo_deducido, n.sector, n.revisar], ['plantilla', true, 'formación', false]);
+});
+
+const escribir = (ruta: string, texto: string) => {
+  fs.mkdirSync(path.dirname(path.join(vault, ruta)), { recursive: true });
+  fs.writeFileSync(path.join(vault, ruta), texto);
+};
+const proveedor = async (ruta: string) => (await listarNotas()).find((x) => x.path === ruta)!.proveedor;
+
+test('should_list_a_supplier_with_what_it_offers_and_how_to_reach_it', async () => {
+  // Arrange: los datos en el frontmatter y las notas en el cuerpo
+  escribir(
+    'Proveedores/Datos Ejemplo.md',
+    [
+      '---',
+      'tipo: proveedor',
+      'caso: "Datos turísticos"',
+      'ofrece: "Aforos por municipio: diarios"',
+      'precio: 500',
+      'enlace: "https://datos.example.com"',
+      'contacto: "ventas@example.com"',
+      '---',
+      '# Datos Ejemplo',
+      '',
+      'Dan una muestra gratis.',
+      '',
+      'Tardan una semana.',
+    ].join('\n'),
+  );
+
+  // Act y Assert
+  assert.deepEqual(await proveedor('Proveedores/Datos Ejemplo.md'), {
+    casos: ['Datos turísticos'],
+    ofrece: 'Aforos por municipio: diarios',
+    precio: '500',
+    enlace: 'https://datos.example.com',
+    contacto: 'ventas@example.com',
+    notas: 'Dan una muestra gratis. Tardan una semana.',
+  });
+  assert.equal((await listarNotas()).find((x) => x.path === 'Plantillas/Cronograma.md')!.proveedor, undefined);
+});
+
+test('should_take_the_case_from_the_folder_when_the_note_does_not_say_it', async () => {
+  escribir('Proveedores/Encuestas/Sondeos Ejemplo.md', 'Hacen encuestas telefónicas.');
+  escribir('Proveedores/Suelto.md', '');
+  escribir('Proveedores/Encuestas/Varios.md', '---\ncaso: [Encuestas, " Datos turísticos ", "", 7]\n---\n');
+
+  assert.deepEqual((await proveedor('Proveedores/Encuestas/Sondeos Ejemplo.md'))!.casos, ['Encuestas']);
+  assert.deepEqual((await proveedor('Proveedores/Encuestas/Varios.md'))!.casos, ['Encuestas', 'Datos turísticos', '7']);
+  assert.deepEqual(await proveedor('Proveedores/Suelto.md'), {
+    ...{ casos: [], ofrece: null, precio: null, enlace: null, contacto: null, notas: null },
+  });
+});
+
+test('should_cut_the_notes_of_a_supplier_in_the_list', async () => {
+  escribir('Proveedores/Largo.md', 'palabra '.repeat(200));
+
+  const { notas } = (await proveedor('Proveedores/Largo.md'))!;
+
+  assert.ok(notas!.length <= 301, String(notas!.length));
+  assert.match(notas!, /palabra…$/);
 });
 
 test('should_edit_a_pending_proposal_before_approving_it_keeping_its_origin', async () => {
