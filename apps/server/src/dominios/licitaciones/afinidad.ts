@@ -43,17 +43,18 @@ export type Tema = { titulo: string; lotes: (string | null)[]; cpvs: string[]; o
 type Documento = { palabras: Set<string>; organo: Set<string>; texto: string; idioma: CodigoIdioma };
 // peso: el de sus palabras que no están en el nombre de su órgano.
 type Oferta = { nombre: string; idioma: CodigoIdioma; peso: number };
-// delOrgano: en esa oferta, la palabra es del nombre de su órgano.
-type Aparicion = { oferta: number; delOrgano: boolean };
+// En qué ofertas sale una palabra (su posición): donde dice de qué es el contrato y donde es del nombre de su órgano.
+type Apariciones = { delTema: number[]; delOrgano: number[] };
 
 /** Lo que es igual para todas las licitaciones de una vez. */
 export type ContextoAfinidad = {
   /** Lo que se parece un CPV a los del perfil y a los de lo presentado (0-1); null si no hay ninguno. */
   parecidoCpv: ((cpv: string) => number) | null;
   ofertas: Oferta[];
-  /** En qué ofertas sale cada palabra. */
-  apariciones: Map<string, Aparicion[]>;
+  apariciones: Map<string, Apariciones>;
   pesos: Pesos;
+  /** Las palabras del nombre de un órgano, que se repite en muchas filas. */
+  palabrasOrgano: (nombre: string) => Set<string>;
 };
 
 const palabrasDe = (texto: string): Set<string> =>
@@ -70,8 +71,7 @@ function versionesDe(titulo: string): { texto: string; idioma: CodigoIdioma }[] 
 }
 
 /** Los textos de un contrato que se comparan: el título y cada lote, que sin señales de otra lengua está en la del título. */
-function documentosDe(titulo: string, lotes: (string | null)[], nombreOrgano: string): Documento[] {
-  const organo = palabrasDe(nombreOrgano);
+function documentosDe(titulo: string, lotes: (string | null)[], organo: Set<string>): Documento[] {
   const titulos = versionesDe(titulo).map((v) => ({ ...v, organo, palabras: palabrasDe(v.texto) }));
   const deLotes = lotes.flatMap((lote) => {
     const palabras = palabrasDe(lote ?? '');
@@ -83,12 +83,11 @@ function documentosDe(titulo: string, lotes: (string | null)[], nombreOrgano: st
   return [...titulos, ...deLotes];
 }
 
-function parecidoCpvCon(referencias: string[]): ContextoAfinidad['parecidoCpv'] {
-  if (!referencias.length) return null;
-  const memo = new Map<string, number>();
-  return (cpv) => {
-    const valor = memo.get(cpv) ?? coincidenciaCpv([cpv], referencias);
-    memo.set(cpv, valor);
+function conMemoria<T>(calcular: (clave: string) => T): (clave: string) => T {
+  const memo = new Map<string, T>();
+  return (clave) => {
+    const valor = memo.get(clave) ?? calcular(clave);
+    memo.set(clave, valor);
     return valor;
   };
 }
@@ -124,22 +123,24 @@ export function contextoAfinidad(
     .all() as Presentada[];
   const pesos = pesosCorrientes(db, ahoraMs);
   const ofertas: Oferta[] = [];
-  const apariciones = new Map<string, Aparicion[]>();
+  const apariciones = new Map<string, Apariciones>();
+  const palabrasOrgano = conMemoria(palabrasDe);
   for (const p of presentadas)
-    for (const d of documentosDe(p.titulo, [p.nombre_lote], p.organo)) {
+    for (const d of documentosDe(p.titulo, [p.nombre_lote], palabrasOrgano(p.organo))) {
       let peso = 0;
       for (const palabra of d.palabras) {
         const delOrgano = d.organo.has(palabra);
         if (!delOrgano) peso += pesos(palabra);
-        const suyas = apariciones.get(palabra) ?? [];
-        suyas.push({ oferta: ofertas.length, delOrgano });
+        const suyas = apariciones.get(palabra) ?? { delTema: [], delOrgano: [] };
+        (delOrgano ? suyas.delOrgano : suyas.delTema).push(ofertas.length);
         apariciones.set(palabra, suyas);
       }
       ofertas.push({ nombre: tituloCorto(d.texto), idioma: d.idioma, peso });
     }
   const deLoPresentado = presentadas.flatMap((p) => p.cpvs.split(',').filter(Boolean));
   const cpvs = [...new Set([...(perfil?.cpv_experiencia ?? []), ...deLoPresentado])];
-  return { parecidoCpv: parecidoCpvCon(cpvs), ofertas, apariciones, pesos };
+  const parecidoCpv = cpvs.length ? conMemoria((cpv) => coincidenciaCpv([cpv], cpvs)) : null;
+  return { parecidoCpv, ofertas, apariciones, pesos, palabrasOrgano };
 }
 
 type Titulo = { valor: number; nombre: string | null };
@@ -161,25 +162,31 @@ function masParecida(ctx: ContextoAfinidad, texto: Documento): Titulo {
     const suyo = ctx.pesos(palabra);
     const delOrgano = texto.organo.has(palabra);
     if (!delOrgano) peso += suyo;
-    for (const x of ctx.apariciones.get(palabra) ?? []) {
-      if (delOrgano && x.delOrgano) continue;
-      comunes[x.oferta]! += suyo;
-      if (!delOrgano && !x.delOrgano) repetido[x.oferta]! += suyo;
+    const donde = ctx.apariciones.get(palabra);
+    if (!donde) continue;
+    for (const i of donde.delTema) {
+      comunes[i]! += suyo;
+      if (!delOrgano) repetido[i]! += suyo;
     }
+    if (!delOrgano) for (const i of donde.delOrgano) comunes[i]! += suyo;
   }
-  let mejor: Titulo = { valor: 0, nombre: null };
-  ctx.ofertas.forEach((oferta, i) => {
-    if (!comunes[i] || oferta.idioma !== texto.idioma) return;
+  let mejor: Oferta | null = null;
+  let valor = 0;
+  for (let i = 0; i < comunes.length; i += 1) {
+    const oferta = ctx.ofertas[i]!;
+    if (!comunes[i] || oferta.idioma !== texto.idioma) continue;
     const parecido = comunes[i]! / (peso + oferta.peso - repetido[i]!);
-    if (parecido > mejor.valor) mejor = { valor: parecido, nombre: oferta.nombre };
-  });
-  return { ...mejor, valor: Math.min(1, mejor.valor / SIMILITUD_PLENA) };
+    if (parecido <= valor) continue;
+    valor = parecido;
+    mejor = oferta;
+  }
+  return { valor: Math.min(1, valor / SIMILITUD_PLENA), nombre: mejor?.nombre ?? null };
 }
 
 /** Lo que más se parece de lo presentado (0-1); o por qué no se puede comparar. */
 function parecidoDelTitulo(ctx: ContextoAfinidad, t: Tema): Titulo | string {
   if (!ctx.ofertas.length) return 'aún no hemos presentado ninguna oferta';
-  const documentos = documentosDe(t.titulo, t.lotes, t.organo);
+  const documentos = documentosDe(t.titulo, t.lotes, ctx.palabrasOrgano(t.organo));
   const textos = documentos.filter((x) => ctx.ofertas.some((oferta) => oferta.idioma === x.idioma));
   if (!textos.length)
     return `el título está en ${IDIOMAS[documentos[0]!.idioma]} y no hemos presentado ninguna oferta en esa lengua`;

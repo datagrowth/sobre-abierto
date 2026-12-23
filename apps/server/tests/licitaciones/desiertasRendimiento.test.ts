@@ -191,21 +191,19 @@ test('should_order_20k_by_affinity_in_under_two_seconds_also_the_first_time', (t
   })();
   const f = FiltroDesiertas.parse({});
 
-  // Act: la primera, cuando ya ha caducado lo que pesa cada palabra y hay que volver a calcularlo
-  const manana = AHORA + DIA;
-  const inicio = performance.now();
-  const primera = listaDesiertas(db, f, manana);
-  const msPrimera = Math.round(performance.now() - inicio);
-  const siguientes = medir(() => listaDesiertas(db, f, manana));
-  const porFecha = medir(() => listaDesiertas(db, FiltroDesiertas.parse({ orden: 'fecha.desc' }), manana));
+  // Act: la primera de cada día, cuando ya ha caducado lo que pesa cada palabra y hay que volver a calcularlo
+  let dia = AHORA;
+  const primera = medir(() => listaDesiertas(db, f, (dia += DIA)));
+  const siguientes = medir(() => listaDesiertas(db, f, dia));
+  const porFecha = medir(() => listaDesiertas(db, FiltroDesiertas.parse({ orden: 'fecha.desc' }), dia));
 
   // Assert
   t.diagnostic(
-    `por afinidad con ${PRESENTADAS} presentadas: la primera vez ${msPrimera} ms; después, ${siguientes.ms} ms; por fecha, ${porFecha.ms} ms`,
+    `por afinidad con ${PRESENTADAS} presentadas: la primera vez ${primera.ms} ms; después, ${siguientes.ms} ms; por fecha, ${porFecha.ms} ms`,
   );
-  assert.equal(primera.orden, 'tematica');
-  assert.equal(primera.total, DESIERTAS);
-  assert.ok(msPrimera < MAX_MS, `la primera vez: ${msPrimera} ms`);
+  assert.equal(primera.valor.orden, 'tematica');
+  assert.ok(primera.valor.total > DESIERTAS * 0.95, 'casi todas siguen dentro de los 12 meses');
+  assert.ok(primera.ms < MAX_MS, `la primera vez: ${primera.ms} ms`);
   assert.ok(siguientes.ms < MAX_MS, `después: ${siguientes.ms} ms`);
 });
 
