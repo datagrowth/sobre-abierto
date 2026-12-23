@@ -23,8 +23,14 @@ const FILAS = Array.from({ length: TOTAL }, (_, i) => ({
   ...{ fecha_limite: new Date(Date.UTC(2027, 9, 15 + i, 14)).toISOString().slice(0, 19), opinion: 'interesa' },
   ...{ motivo: null, apagada: false, lotes_interes: [], error_proceso: null, valoracion: null },
   encaje: encaje(((i + 8) * 7 - 1) % TOTAL),
+  // La temática va de 0 a 59 en otro orden; la más alta, la 58.
+  afinidad: {
+    valor: ((i + 3) * 11 - 1) % TOTAL,
+    detalle: `Título: ${i} de 60, lo más parecido es «Encuestas» · CPV: 0 de 40`,
+  },
 }));
 const MEJOR = FILAS.reduce((a, b) => (b.encaje.valor > a.encaje.valor ? b : a));
+const MAS_AFIN = FILAS.reduce((a, b) => (b.afinidad.valor > a.afinidad.valor ? b : a));
 const PEOR = FILAS.reduce((a, b) => (b.encaje.valor < a.encaje.valor ? b : a));
 
 /** GET /revision que ordena y parte. `porCalibracion`: lo que hace cuando nadie pide orden. Devuelve las consultas pedidas. */
@@ -38,7 +44,7 @@ async function servirOrdenable(page, { porCalibracion = 'cierre.asc', tarda = ()
       pedidos.push(q);
       const [campo, sentido] = (q.get('orden') ?? porCalibracion).split('.');
       const signo = sentido === 'desc' ? -1 : 1;
-      const dato = (f) => (campo === 'encaje' ? f.encaje.valor : Number(f.id.slice(2)));
+      const dato = (f) => ({ encaje: f.encaje.valor, tematica: f.afinidad.valor })[campo] ?? Number(f.id.slice(2));
       const filas = [...FILAS].sort((a, b) => (dato(a) - dato(b)) * signo);
       const desde = (Number(q.get('pagina')) - 1) * Number(q.get('limite'));
       await new Promise((r) => setTimeout(r, tarda(q)));
@@ -52,7 +58,7 @@ async function servirOrdenable(page, { porCalibracion = 'cierre.asc', tarda = ()
             cuentas: { por_revisar: TOTAL },
             opiniones: {},
           },
-          orden: campo === 'encaje' ? 'encaje' : 'plazo',
+          orden: campo === 'cierre' ? 'plazo' : campo,
         }),
       });
     },
@@ -240,6 +246,51 @@ test('should_show_that_the_rows_are_still_the_previous_ones_while_the_new_order_
   await expect(page.locator('[aria-busy="true"]').getByTestId('tabla-oportunidades')).toBeVisible();
   await expect(filasDe(page).first()).toContainText(MEJOR.titulo);
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+});
+
+test('should_put_the_closest_subject_of_all_first_and_say_why', async ({ page }) => {
+  // Arrange
+  const pedidos = await servirOrdenable(page);
+  await page.goto('/#/oportunidades');
+  await expect(filasDe(page)).toHaveCount(50);
+  expect(Number(MAS_AFIN.id.slice(2)), 'la más alta no está entre las 50 primeras').toBeGreaterThan(50);
+
+  // Act
+  await pulsar(page, 'Temática');
+
+  // Assert
+  await expect(filasDe(page).first()).toContainText(MAS_AFIN.titulo);
+  await expect(cabecera(page, 'Temática')).toHaveAttribute('aria-sort', 'descending');
+  expect(pedidos.at(-1).get('orden')).toBe('tematica.desc');
+  const celda = page.getByTestId(`tematica-${MAS_AFIN.id}`);
+  await expect(celda).toHaveText('59');
+  await expect(celda).toHaveAttribute('title', /lo más parecido es «Encuestas»/);
+
+  // Act: las demás siguen el mismo orden
+  await page.getByTestId('lista-ver-mas').click();
+
+  // Assert
+  await expect(filasDe(page)).toHaveCount(TOTAL);
+  const valores = await page.locator('[data-testid^="tematica-p-"]').allTextContents();
+  expect(valores.map(Number)).toEqual(Array.from({ length: TOTAL }, (_, i) => TOTAL - 1 - i));
+});
+
+test('should_say_why_a_row_has_no_subject_data', async ({ page }) => {
+  // Arrange
+  await servirFixture(page, 'casoE');
+  const detalle = 'Sin datos: aún no hemos presentado ninguna oferta y no hay CPV con los que comparar.';
+  const fila = { ...FILAS[0], afinidad: { valor: null, detalle } };
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/revision',
+    (route) => route.fulfill({ json: { total: 1, items: [fila], cuentas: {}, opiniones: {}, orden: 'plazo' } }),
+  );
+
+  // Act
+  await page.goto('/#/oportunidades');
+
+  // Assert
+  await expect(page.getByTestId('tematica-p-1')).toHaveText('—');
+  await expect(page.getByTestId('tematica-p-1')).toHaveAttribute('title', detalle);
 });
 
 test('should_sort_from_the_header_on_a_phone_without_horizontal_scroll @movil', async ({ page }) => {

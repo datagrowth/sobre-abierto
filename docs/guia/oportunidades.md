@@ -7,7 +7,7 @@ prepara y qué se descarta, con los filtros, el encaje y la opinión de Hermes a
 
 **Oportunidades**: lo que puede encajar y aún no está en el Pipeline, para decidir
 **Aplicar** (pasa al Pipeline, en preparación) o **Descartar** con su motivo tipificado, desde
-la propia fila. Por fecha de cierre, la más cercana primero, o por encaje si se pulsa su cabecera (más abajo, «Encaje»). Pestañas **Por revisar**, **Sin
+la propia fila. Por fecha de cierre, la más cercana primero, o por encaje o temática si se pulsa su cabecera (más abajo, «Encaje» y «Temática»). Pestañas **Por revisar**, **Sin
 cribar**, **Errores**, **Descartadas** y **Desiertas** (más abajo). Lo que descartó Hermes (la criba o una ficha «No go»)
 va a Descartadas **apagado**, con su motivo, junto a lo que descartó una persona, y se puede
 aplicar igual. Pasadas las 50 primeras, **Ver más**. En un procedimiento en dos fases, el cierre
@@ -23,8 +23,8 @@ prefijos CPV llevan su descripción oficial y se añaden con un buscador del voc
 ofrece la división 72 y sus grupos, y una palabra («estadístic») los códigos que la dicen. El buscador encuentra por título, órgano, expediente o
 título de un lote, sin acentos y por el principio de cada palabra («form ia» encuentra «Formación
 en IA»); con **Buscar también en los pliegos descargados**, también lo que solo dice el pliego, y
-la fila enseña dónde («En el PPT, pág. 12: «…»»). Cada fila lleva su **encaje** (0-100, con el
-desglose al pasar el ratón). **Guardar búsqueda** guarda lo buscado y los filtros con un
+la fila enseña dónde («En el PPT, pág. 12: «…»»). Cada fila lleva su **encaje** y su **temática** (0-100, con de
+dónde salen al pasar el ratón). **Guardar búsqueda** guarda lo buscado y los filtros con un
 nombre y cada cuánto avisar (cada día o cada semana) de las nuevas que entren en Por revisar y la
 cumplan; cada persona ve las suyas en **Ajustes › Avisos** (con cuántas nuevas trajo esta semana,
 pausar, borrar y «Ver en Oportunidades», que abre la lista con esa búsqueda). Una fila abre la ficha
@@ -128,7 +128,7 @@ por el encaje en la lista salen los mismos:
 
 | Criterio | Máximo | De dónde sale |
 |---|---|---|
-| Temática | 30 | La opinión de Hermes mezclada con lo que se parece el CPV al del perfil y al de nuestras presentadas (barra lavanda) |
+| Tema y opinión de Hermes | 30 | La opinión de Hermes mezclada con lo que se parece el CPV al del perfil y al de nuestras presentadas (barra lavanda) |
 | Solvencia y medios | 20 | Requisitos cumplidos, todo; por confirmar, la mitad; no cumplidos, nada |
 | Competencia | 15 | Ofertas esperadas por las adjudicaciones de CPV parecido; menos si el órgano lo gana casi siempre otra empresa |
 | Economía | 15 | El importe frente al de las que ganamos |
@@ -136,7 +136,7 @@ por el encaje en la lista salen los mismos:
 | Historial | 10 | Lo que ganamos con ese órgano, acercado a la tasa global si son pocas. Hacen falta 5 licitaciones con resultado (ganada, perdida o excluida); los lotes de una misma cuentan como una |
 
 - **Ordenar la lista.** Al pulsar **Encaje** salen primero las más altas de todas, no solo de las 50 que se ven; otra vez, las más
-  bajas; y con **Cierre** se vuelve a la fecha (otra vez, la más lejana primero). Las que no tienen dato van al final y los
+  bajas; y con **Cierre** se vuelve a la fecha (otra vez, la más lejana primero). **Temática** ordena igual que Encaje. Las que no tienen dato van al final y los
   empates, por fecha de cierre. Se recuerda durante la sesión y el CSV sale en el mismo orden, pero no se guarda en las
   búsquedas. Si nadie elige, va por fecha de cierre hasta que la calibración dice que el encaje ordena como decidimos;
   entonces va por encaje, lo dice y la primera vez que se pulsa **Encaje** ya invierte.
@@ -147,3 +147,19 @@ por el encaje en la lista salen los mismos:
 `GET /api/licitaciones/encaje/calibracion` da su AUC frente a lo que decidimos (cada oferta, sin contar su propia propuesta, y con 20
 preparadas y 20 descartadas como mínimo): hasta 0,75 la lista no va por encaje si nadie lo pide. Hermes no ve el
 encaje (saldría de su propia opinión).
+
+## Temática
+
+**Temática**: de 0 a 100, cuánto se parece el tema a lo que hemos presentado, ganado o no. Es una medida aparte del encaje y no
+lleva la opinión de Hermes: una licitación muy de lo nuestro que Hermes descarte por solvencia sale baja en Encaje y alta aquí.
+
+- **El título pone hasta 60 puntos**: lo que se parece a la oferta presentada que más se le parece. Cuentan más las palabras poco
+  corrientes. No cuentan las del nombre del órgano, las islas ni las provincias, que dicen dónde es y no de qué.
+- **El CPV pone hasta 40**: 40 si es el mismo que uno del perfil de empresa o de lo presentado, 24 si coinciden las cuatro
+  primeras cifras y 8 si coinciden las dos primeras.
+- **Con lotes** cuentan los de interés o, sin ellos, los del prefiltro; si no hay ninguno, todos. Vale el que más se parezca.
+- **Si falta una de las dos partes, cuenta solo la otra**, y sin ninguna sale «—». El título no se compara con ofertas en otra
+  lengua: en una licitación en catalán, si no hemos presentado ninguna en catalán, cuenta solo el CPV.
+
+Al pasar el ratón por el número se ve a qué oferta nuestra se parece más y cuántos puntos pone cada parte. El CSV lleva la columna
+**Temática (0-100)**.

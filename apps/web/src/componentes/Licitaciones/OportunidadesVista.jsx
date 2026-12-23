@@ -423,6 +423,20 @@ function Encaje({ fila }) {
   );
 }
 
+// Lo que se parece el tema a lo que hemos presentado; el título dice a qué contrato y qué pone el CPV.
+function Tematica({ fila }) {
+  const valor = fila.afinidad?.valor ?? null;
+  return (
+    <span
+      className={valor === null ? 'text-tinta-2' : 'tabular-nums'}
+      title={fila.afinidad?.detalle}
+      data-testid={`tematica-${fila.id}`}
+    >
+      {valor ?? '—'}
+    </span>
+  );
+}
+
 function Hermes({ fila }) {
   const error = errorDeProceso(fila.error_proceso ? { codigo: fila.error_proceso } : null);
   if (error)
@@ -437,7 +451,7 @@ function Hermes({ fila }) {
         {textoOpinion(fila.opinion)}
       </Chip>
       {fila.motivo && (
-        <small className="text-leyenda text-tinta-2 max-w-[220px] truncate" title={fila.motivo}>
+        <small className="text-leyenda text-tinta-2 max-w-[min(100%,220px)] truncate" title={fila.motivo}>
           {fila.motivo}
         </small>
       )}
@@ -448,7 +462,7 @@ function Hermes({ fila }) {
 function Acciones({ fila, pestana, onAplicar, onDescartar, ocupada }) {
   const parar = (e) => e.stopPropagation();
   return (
-    <span className="flex gap-1 justify-end" onClick={parar} onKeyDown={parar} role="presentation">
+    <span className="flex flex-wrap gap-1 justify-end" onClick={parar} onKeyDown={parar} role="presentation">
       <Boton tamano="pequeno" escribe cargando={ocupada} testid={`aplicar-${fila.id}`} onClick={() => onAplicar(fila)}>
         Aplicar
       </Boton>
@@ -525,6 +539,15 @@ function columnas(pestana, accion) {
       primero: 'desc',
       celda: (f) => <Encaje fila={f} />,
       ancho: 80,
+    },
+    {
+      clave: 'tematica',
+      titulo: 'Temática',
+      alinear: 'derecha',
+      ordenable: true,
+      primero: 'desc',
+      celda: (f) => <Tematica fila={f} />,
+      ancho: 90,
     },
     { clave: 'opinion', titulo: 'Hermes', celda: (f) => <Hermes fila={f} />, ancho: 200 },
     {

@@ -12,7 +12,7 @@ const NO_ELEGIBLE = {
   semaforo: { color: 'rojo', motivo: 'No cumplimos un requisito excluyente.' },
   tope: 20,
   componentes: [
-    criterio('tematica', 'Temática', 0.3, 70),
+    criterio('tematica', 'Tema y opinión de Hermes', 0.3, 70),
     criterio('solvencia', 'Solvencia y medios', 0.2, 83),
     criterio('competencia', 'Competencia', 0.15, 80),
     criterio('economia', 'Economía', 0.15, null),

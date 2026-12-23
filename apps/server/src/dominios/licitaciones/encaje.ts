@@ -9,11 +9,12 @@ import { idsDelAmbito } from './lotes.js';
 import type { Db } from './store.js';
 
 // La elegibilidad no pesa, cierra: con un excluyente que la empresa no cumple, el encaje se queda en 20 como
-// mucho y lleva «no elegible». La temática es lo único que viene de Hermes (su opinión, mezclada con la
-// coincidencia de CPV); lo demás sale de los datos. Un componente sin datos no cuenta y su peso se reparte entre
-// los demás: inventarle un valor sería falsa precisión. La web enseña siempre el desglose, nunca el número solo.
+// mucho y lleva «no elegible». `tematica` es lo único que viene de Hermes: su opinión, mezclada con la coincidencia de
+// CPV (el parecido del tema sin su opinión es afinidad.ts). Lo demás sale de los datos. Un componente sin datos no
+// cuenta y su peso se reparte entre los demás: inventarle un valor sería falsa precisión. La web enseña siempre el
+// desglose, nunca el número solo.
 export const COMPONENTES = [
-  { clave: 'tematica', etiqueta: 'Temática', peso: 0.3 },
+  { clave: 'tematica', etiqueta: 'Tema y opinión de Hermes', peso: 0.3 },
   { clave: 'solvencia', etiqueta: 'Solvencia y medios', peso: 0.2 },
   { clave: 'competencia', etiqueta: 'Competencia', peso: 0.15 },
   { clave: 'economia', etiqueta: 'Economía', peso: 0.15 },

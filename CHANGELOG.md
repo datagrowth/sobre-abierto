@@ -10,12 +10,16 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 - **Ordenar Oportunidades por encaje o por cierre** pulsando la cabecera. Ordena toda la lista, no solo las 50 primeras, y el
   CSV sale en el mismo orden. Las cabeceras que ordenan llevan una flecha antes de pulsarlas, también en las demás listas.
+- **Columna «Temática» en Oportunidades**, de 0 a 100: cuánto se parece el tema a lo que hemos presentado, por el título y el CPV y
+  sin la opinión de Hermes. Se puede ordenar por ella, dice a qué oferta nuestra se parece más y sale en el CSV.
 
 ### Cambiado
 
 - **El desglose del encaje, en puntos**: cada criterio dice los que consigue sobre su máximo («21 de 30») y el total explica el
   encaje, también cuando falta algún dato o hay un excluyente que no cumplimos. Antes salían el peso y una nota de 0 a 100, que
   no eran los puntos. La elegibilidad dice «Cumple», «Por confirmar» o «Tope 20». El encaje no cambia.
+- En el desglose del encaje, el criterio «Temática» pasa a llamarse «Tema y opinión de Hermes», para no confundirlo con la columna
+  nueva. Se calcula igual.
 
 ### Corregido
 

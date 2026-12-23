@@ -1,6 +1,6 @@
 // «Encaje · cómo sale»: el número con su desglose, nunca solo. La elegibilidad no puntúa, solo pone un tope; cada criterio,
-// con sus puntos sobre el máximo, su barra y de dónde sale. La temática la da Hermes (barra lavanda); el resto lo calcula
-// el código. Abajo, el total y por qué da ese encaje.
+// con sus puntos sobre el máximo, su barra (en lavanda si lleva la opinión de Hermes) y de dónde sale. Abajo, el total y por
+// qué da ese encaje.
 import { filasEncaje, pieEncaje, textoEncaje, totalEncaje } from '../../lib/encajeFormato';
 import { clases } from '../../lib/uiFormato';
 import { Chip, Tarjeta } from '../ui';
@@ -49,7 +49,7 @@ export default function EncajeDesglose({ encaje }) {
         )}
       </div>
       <p className="m-0 mt-3 text-leyenda text-tinta-2">
-        {pieEncaje(encaje).join(' ')} La temática la da Hermes (barra lavanda); el resto lo calcula el código.
+        {pieEncaje(encaje).join(' ')} En lavanda, lo que lleva la opinión de Hermes; el resto lo calcula el código.
       </p>
     </Tarjeta>
   );
