@@ -2092,6 +2092,11 @@
         "valor": 47,
         "elegible": true,
         "etiqueta": null,
+        "semaforo": {
+          "color": "ambar",
+          "motivo": "4 por confirmar y 1 sin cumplir pero no excluyentes o en algún lote."
+        },
+        "tope": null,
         "componentes": [
           {
             "clave": "tematica",

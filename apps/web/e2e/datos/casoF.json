@@ -2042,6 +2042,11 @@
         "valor": 45,
         "elegible": true,
         "etiqueta": null,
+        "semaforo": {
+          "color": "ambar",
+          "motivo": "5 por confirmar y 1 sin cumplir pero no excluyentes o en algún lote."
+        },
+        "tope": null,
         "componentes": [
           {
             "clave": "tematica",
