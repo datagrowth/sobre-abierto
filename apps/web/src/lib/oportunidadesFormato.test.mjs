@@ -11,6 +11,7 @@ import {
   MAX_FILAS,
   enlaceCorreo,
   enlaceTelefono,
+  etiquetaContacto,
   plazoQueManda,
   PESTANAS_OPORTUNIDADES,
   filtrosIniciales,
@@ -19,6 +20,7 @@ import {
   textoOpinion,
   textoPieDesiertas,
   textoPieOportunidades,
+  textoYaContactado,
   tituloValoracion,
 } from './oportunidadesFormato.js';
 
@@ -105,6 +107,31 @@ test('should_send_the_order_and_the_minimum_affinity_of_the_deserted_ones_only_w
     ),
     false,
     'en las demás pestañas no filtra',
+  );
+});
+
+test('should_ask_for_how_the_contact_goes_only_in_the_deserted_ones', () => {
+  const filtros = { ...filtrosIniciales(null), contacto: ['sin_contactar', 'respondio'] };
+  const valor = (consulta) => new URLSearchParams(consulta).get('contacto');
+
+  assert.equal(valor(consultaDesiertas({ filtros })), 'sin_contactar,respondio');
+  assert.equal(valor(consultaDesiertas({ filtros: { ...filtros, contacto: [] } })), null);
+  assert.equal(valor(consultaRevision({ filtros })), null);
+});
+
+test('should_say_for_which_other_deserted_one_the_body_was_contacted', () => {
+  // Arrange
+  const otra = { titulo_corto: 'Curso de datos', organo: 'Ayuntamiento de Ejemplo', estado: 'invitados' };
+
+  // Act y Assert: el órgano solo se nombra si no está escrito igual
+  assert.equal(etiquetaContacto('sin_contactar'), 'Sin contactar');
+  assert.equal(
+    textoYaContactado(otra, 'Ayuntamiento de Ejemplo'),
+    'Ya se ha contactado con este órgano por «Curso de datos»: Invitados',
+  );
+  assert.equal(
+    textoYaContactado(otra, 'Alcaldía de Ejemplo'),
+    'Ya se ha contactado con este órgano por «Curso de datos» (Ayuntamiento de Ejemplo): Invitados',
   );
 });
 

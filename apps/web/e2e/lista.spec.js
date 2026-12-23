@@ -83,6 +83,7 @@ const DESIERTA = {
   avisar: false,
   encontrada_id: null,
   afinidad: { valor: 64, detalle: 'Título: 40 de 60, lo más parecido es «Curso de datos» · CPV: 24 de 40' },
+  seguimiento: { estado: 'sin_contactar', nota: '', quien: null, cuando: null },
 };
 
 async function servirDesiertas(page, items = [DESIERTA], total = items.length) {

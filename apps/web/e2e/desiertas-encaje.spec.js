@@ -27,6 +27,7 @@ const desierta = (n, encaje) => ({
   ...{ titulo: `Desierta ${n}`, titulo_corto: `Desierta ${n}`, organo: 'Ayuntamiento de Ejemplo' },
   ...{ fecha: '2027-09-14', importe: 52000, ofertas: 0, que_paso: 'No se presentó nadie' },
   ...{ avisar: false, encontrada_id: null, contacto: null, url: null, afinidad: { valor: 64, detalle: 'x' }, encaje },
+  seguimiento: { estado: 'sin_contactar', nota: '', quien: null, cuando: null },
 });
 
 async function abrir(page) {

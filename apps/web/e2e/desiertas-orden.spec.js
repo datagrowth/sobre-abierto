@@ -13,6 +13,7 @@ const FILAS = Array.from({ length: TOTAL }, (_, i) => ({
   ...{ fecha: new Date(Date.UTC(2027, 8, 30 - i)).toISOString().slice(0, 10), importe: 52000, ofertas: 0 },
   ...{ que_paso: 'No se presentó nadie', avisar: false, encontrada_id: null, contacto: null, url: null },
   afinidad: { valor: ((i + 3) * 11 - 1) % TOTAL, detalle: DETALLE },
+  seguimiento: { estado: 'sin_contactar', nota: '', quien: null, cuando: null },
 }));
 const MAS_AFIN = FILAS.find((f) => f.afinidad.valor === TOTAL - 1);
 

@@ -98,7 +98,7 @@ export function consultaRevision({
 
 /**
  * La consulta de GET /desiertas: los filtros de Oportunidades que valen para algo ya resuelto. No llevan ni la
- * pestaña, ni la opinión de Hermes, ni qué puntúa, ni la búsqueda en los pliegos; sí la temática mínima.
+ * pestaña, ni la opinión de Hermes, ni qué puntúa, ni la búsqueda en los pliegos; sí la temática mínima y cómo va el contacto.
  */
 export function consultaDesiertas({ texto = '', filtros, orden = null, pagina = 1, limite = 50 }) {
   const q = new URLSearchParams({ pagina: String(pagina), limite: String(limite) });
@@ -109,6 +109,7 @@ export function consultaDesiertas({ texto = '', filtros, orden = null, pagina = 
   if (f.importe_max !== null) q.set('importe_max', String(f.importe_max));
   for (const k of ['cpv', 'palabras', 'excluir', 'tipos', 'idiomas']) if (f[k].length) q.set(k, f[k].join(','));
   if (f.afinidad_min) q.set('afinidad_min', String(f.afinidad_min));
+  if (f.contacto?.length) q.set('contacto', f.contacto.join(','));
   if (orden) q.set('orden', `${orden.clave}.${orden.sentido}`);
   return q.toString();
 }
@@ -162,6 +163,22 @@ export function textoOpinion(opinion) {
 }
 
 const FILAS_POR_PAGINA = 50;
+/** Cómo va el contacto con el órgano de una desierta (ESTADOS_CONTACTO de desiertas/contacto.ts). */
+export const ESTADOS_CONTACTO = [
+  { key: 'sin_contactar', label: 'Sin contactar' },
+  { key: 'contactado', label: 'Contactado' },
+  { key: 'respondio', label: 'Respondió' },
+  { key: 'invitados', label: 'Invitados' },
+  { key: 'descartada', label: 'Descartada' },
+];
+export const etiquetaContacto = (estado) => ESTADOS_CONTACTO.find((e) => e.key === estado)?.label ?? estado;
+
+/** otra: la desierta por la que ya se habló con el órgano, que allí puede venir con otro nombre. */
+export function textoYaContactado(otra, organo) {
+  const nombre = otra.organo === organo ? '' : ` (${otra.organo})`;
+  return `Ya se ha contactado con este órgano por «${otra.titulo_corto}»${nombre}: ${etiquetaContacto(otra.estado)}`;
+}
+
 /** Las filas que dan como mucho GET /revision y GET /desiertas en una petición (revision.ts y desiertas/lista.ts). */
 export const MAX_FILAS = 1000;
 

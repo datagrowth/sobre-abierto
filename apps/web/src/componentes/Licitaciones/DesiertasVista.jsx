@@ -2,62 +2,23 @@
 // «Avisarme» si el órgano lo vuelve a publicar: la nueva entra en Por revisar como «quedó desierta antes».
 import { useState } from 'react';
 import { licitacionesApi } from '../../lib/licitacionesApi';
-import { euros, fechaCorta, urlEnlazable } from '../../lib/formato';
-import {
-  contratoDesierta,
-  enlaceCorreo,
-  enlaceTelefono,
-  MAX_FILAS,
-  ordenALaVista,
-  textoPieDesiertas,
-} from '../../lib/oportunidadesFormato';
+import { euros, fechaCorta } from '../../lib/formato';
+import { contratoDesierta, MAX_FILAS, ordenALaVista, textoPieDesiertas } from '../../lib/oportunidadesFormato';
 import { textoEncaje } from '../../lib/encajeFormato';
 import useFilasVistas from '../../hooks/useFilasVistas';
 import { Aviso, Boton, Dialogo, Esqueleto, Tabla, Vacio } from '../ui';
 import CeldaTematica from './CeldaTematica';
+import { ContactoOrgano, DialogoContacto, EstadoContacto, YaContactado } from './ContactoDesierta';
 import { ComoSaleElEncaje } from './EncajeDesglose';
 
 const AVISO_SEGUIDA = 'Si el órgano la vuelve a publicar, entrará en Por revisar como «quedó desierta antes».';
 const AVISO_DEJADA = 'Ya no te avisamos de esta desierta.';
+const AVISO_CONTACTO = 'Apuntado cómo va el contacto con el órgano.';
 
 // Las acciones de la fila no abren la ficha.
 const parar = (e) => e.stopPropagation();
 
-const ENLACE = 'text-tinta underline';
-
-// Cómo preguntar al órgano si volverá a publicarla: su teléfono y su correo (mailto sin asunto) o, si el feed no los
-// trae, la ficha en la plataforma que publica, donde puede estar. Los enlaces no abren la ficha de la fila.
-function ContactoOrgano({ d }) {
-  const tel = enlaceTelefono(d.contacto?.telefono);
-  const correo = enlaceCorreo(d.contacto?.email);
-  if (!tel && !correo) {
-    const url = urlEnlazable(d.url);
-    return (
-      url && (
-        <a href={url} target="_blank" rel="noopener noreferrer" onClick={parar} className={`text-leyenda ${ENLACE}`}>
-          Ver contacto en la plataforma
-        </a>
-      )
-    );
-  }
-  return (
-    <span data-testid="contacto-desierta" className="text-leyenda text-tinta-2 [overflow-wrap:anywhere]">
-      {tel && (
-        <a href={tel} onClick={parar} aria-label={`Llamar a ${d.organo}: ${d.contacto.telefono}`} className={ENLACE}>
-          {d.contacto.telefono}
-        </a>
-      )}
-      {tel && correo && ' · '}
-      {correo && (
-        <a href={correo} onClick={parar} aria-label={`Escribir a ${d.organo}: ${d.contacto.email}`} className={ENLACE}>
-          {d.contacto.email}
-        </a>
-      )}
-    </span>
-  );
-}
-
-function CeldaAviso({ d, onAvisar, ocupada, onVerLicitacion }) {
+function CeldaAviso({ d, onAvisar, ocupada, onVerLicitacion, onVerContacto }) {
   const contrato = contratoDesierta(d);
   return (
     <span className="grid gap-1 justify-items-start" onClick={parar} onKeyDown={parar} role="presentation">
@@ -84,6 +45,7 @@ function CeldaAviso({ d, onAvisar, ocupada, onVerLicitacion }) {
           Ver la nueva
         </Boton>
       )}
+      <EstadoContacto d={d} clave={claveTestid(d)} onVer={onVerContacto} />
     </span>
   );
 }
@@ -132,7 +94,7 @@ function DialogoEncaje({ d, onCerrar }) {
   );
 }
 
-function columnas({ onAvisar, ocupado, onVerLicitacion, onVerEncaje }) {
+function columnas({ onAvisar, ocupado, onVerLicitacion, onVerEncaje, onVerContacto }) {
   return [
     {
       clave: 'titulo',
@@ -158,6 +120,7 @@ function columnas({ onAvisar, ocupado, onVerLicitacion, onVerEncaje }) {
           )}
           <span className="text-leyenda text-tinta-2">{d.organo}</span>
           <ContactoOrgano d={d} />
+          <YaContactado d={d} clave={claveTestid(d)} />
         </span>
       ),
     },
@@ -189,11 +152,17 @@ function columnas({ onAvisar, ocupado, onVerLicitacion, onVerEncaje }) {
     { clave: 'que_paso', titulo: 'Qué pasó', celda: (d) => d.que_paso },
     {
       clave: 'avisar',
-      titulo: <span className="sr-only">Aviso</span>,
+      titulo: <span className="sr-only">Aviso y contacto</span>,
       nitida: true,
-      ancho: 100,
+      ancho: 120,
       celda: (d) => (
-        <CeldaAviso d={d} onAvisar={onAvisar} ocupada={ocupado.has(d.id)} onVerLicitacion={onVerLicitacion} />
+        <CeldaAviso
+          d={d}
+          onAvisar={onAvisar}
+          ocupada={ocupado.has(d.id)}
+          onVerLicitacion={onVerLicitacion}
+          onVerContacto={onVerContacto}
+        />
       ),
     },
   ];
@@ -214,6 +183,7 @@ export default function DesiertasVista({ consulta, version, orden, onOrden, onVe
   const [ocupado, setOcupado] = useState(() => new Set());
   const [resultado, setResultado] = useState(null);
   const [conEncaje, setConEncaje] = useState(null);
+  const [conContacto, setConContacto] = useState(null);
   const marcar = (id, en) =>
     setOcupado((antes) => {
       const ahora = new Set(antes);
@@ -232,6 +202,18 @@ export default function DesiertasVista({ consulta, version, orden, onOrden, onVe
     } finally {
       marcar(d.id, false);
     }
+  };
+  const guardarContacto = async (cambio) => {
+    try {
+      await licitacionesApi.contactoDesierta(cambio);
+    } catch (e) {
+      // Otra persona lo cambió antes: al recargar, el diálogo enseña lo suyo.
+      if (e.code === 'conflicto') await cargar();
+      throw e;
+    }
+    setConContacto(null);
+    setResultado({ tono: 'ok', texto: AVISO_CONTACTO, consulta });
+    await cargar();
   };
   const aviso = resultado?.tono === 'error' || resultado?.consulta === consulta ? resultado : null;
   const datos = carga.kind === 'ready' ? carga.data : null;
@@ -253,7 +235,10 @@ export default function DesiertasVista({ consulta, version, orden, onOrden, onVe
           className={`grid gap-1.5 min-w-0 transition-opacity motion-reduce:transition-none ${alDia ? '' : 'opacity-60'}`}
         >
           <Tabla
-            columnas={columnas({ onAvisar: avisar, ocupado, onVerLicitacion, onVerEncaje: setConEncaje })}
+            columnas={columnas({
+              ...{ onAvisar: avisar, ocupado, onVerLicitacion },
+              ...{ onVerEncaje: setConEncaje, onVerContacto: setConContacto },
+            })}
             filas={datos.items}
             orden={ordenALaVista(orden, datos.orden)}
             onOrden={onOrden}
@@ -276,6 +261,13 @@ export default function DesiertasVista({ consulta, version, orden, onOrden, onVe
         </div>
       )}
       {conEncaje && <DialogoEncaje d={conEncaje} onCerrar={() => setConEncaje(null)} />}
+      {conContacto && (
+        <DialogoContacto
+          d={datos?.items.find((d) => d.id === conContacto.id) ?? conContacto}
+          onGuardar={guardarContacto}
+          onCerrar={() => setConContacto(null)}
+        />
+      )}
     </div>
   );
 }

@@ -66,6 +66,14 @@ test('should_have_no_serious_accessibility_violations_in_oportunidades-desiertas
     ofertas: 2,
     que_paso: 'Se presentaron 2 y ninguna valió',
     encontrada_id: null,
+    seguimiento: {
+      ...{ estado: 'contactado', nota: 'Llamar el lunes', quien: 'Ana Admin' },
+      cuando: '2027-10-01T09:30:00.000Z',
+    },
+    ya_contactado: {
+      ...{ licitacion_id: 'p-7', titulo_corto: 'Formación municipal', organo: 'Ayuntamiento de Ejemplo' },
+      ...{ estado: 'respondio', quien: 'Ana Admin', cuando: '2027-10-02T09:30:00.000Z' },
+    },
     afinidad: { valor: 64, detalle: 'Título: 40 de 60, lo más parecido es «Curso de datos» · CPV: 24 de 40' },
     encaje: {
       ...{ valor: 20, elegible: false, etiqueta: 'no elegible', tope: 20 },
@@ -103,13 +111,20 @@ test('should_have_no_serious_accessibility_violations_in_oportunidades-desiertas
   await page.goto('/#/oportunidades/desiertas');
   await expect(page.getByTestId('tabla-desiertas')).toBeVisible();
 
-  // Act: la tabla y, encima, cómo sale un encaje
+  // Act: la tabla y, encima, cómo sale un encaje y el contacto con el órgano
   const graves = await violacionesGraves(page);
   await page
     .getByRole('button', { name: /^Encaje 20 de/ })
     .first()
     .click();
   await expect(page.getByTestId('desierta-encaje')).toBeVisible();
+  graves.push(...(await violacionesGraves(page)));
+  await page.keyboard.press('Escape');
+  await page
+    .getByRole('button', { name: /^Contactado: contacto con el órgano/ })
+    .first()
+    .click();
+  await expect(page.getByTestId('desierta-contacto')).toBeVisible();
   graves.push(...(await violacionesGraves(page)));
 
   // Assert

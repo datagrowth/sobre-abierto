@@ -22,6 +22,7 @@ import {
   VALORACIONES,
   anadirEtiqueta,
   consultaDesiertas,
+  ESTADOS_CONTACTO,
   consultaRevision,
   filtrosIniciales,
   etiquetaCpv,
@@ -338,6 +339,15 @@ function Filtros({ f, pestana, opiniones }) {
             onChange={(e) => cambiar('afinidad_min', Number(e.target.value) || null)}
             aria-label="Temática mínima"
             data-testid="filtro-afinidad"
+          />
+        </Grupo>
+      )}
+      {pestana === 'desiertas' && (
+        <Grupo titulo="Contacto con el órgano">
+          <Casillas
+            opciones={ESTADOS_CONTACTO}
+            valores={filtros.contacto ?? []}
+            onChange={(v) => cambiar('contacto', v)}
           />
         </Grupo>
       )}

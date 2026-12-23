@@ -18,6 +18,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - **Encaje de una desierta**: una columna dice qué encaje tendríamos en ese contrato con nuestros datos de hoy, y al pulsarla se ve
   cómo sale en puntos. Cuenta el tema, la solvencia, la economía, el historial y el hueco que dejó: más si no se presentó nadie o si
   al órgano se le quedan desiertos varios. El encaje de Oportunidades no cambia.
+- **Seguimiento del contacto con el órgano de una desierta**: sin contactar, contactado, respondió, invitados o descartada, con
+  quién y cuándo, una nota corta y un filtro. Si ya se contactó con ese órgano por otra desierta, la fila lo avisa. La aplicación
+  no envía nada, y lo apuntado no llega a Hermes ni al resumen por correo.
 
 ### Cambiado
 

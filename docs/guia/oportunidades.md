@@ -93,6 +93,16 @@ estar atento a si lo vuelve a publicar. Salen primero los que más se parecen a 
   publica siempre: las plataformas autonómicas no los traen, y entonces la fila enseña **Ver contacto en la plataforma**,
   que abre la ficha en la plataforma que publica, donde puede constar. Lo que ya estaba guardado los tendrá cuando
   llegue otra versión de la licitación o al recargar el histórico. No van en el resumen por correo ni llegan a Hermes.
+- **Cómo va el contacto.** Cada fila dice si está **Sin contactar**, **Contactado**, **Respondió**, **Invitados** (nos han
+  invitado a presentar oferta) o **Descartada**, con quién lo apuntó y cuándo. Al pulsarlo se cambia y se deja una nota de hasta
+  280 caracteres. Lo apuntan `editor` y `admin`; un `lector` solo lo ve. La aplicación no envía nada: escribe o llama la
+  persona. Si dos lo cambian a la vez, el segundo ve lo que puso el primero antes de guardar lo suyo. Lo apuntado no llega a
+  Hermes ni al resumen por correo, y no se escribe en las carpetas de Drive: solo va, con el resto de la base, en la
+  [copia de seguridad](../operar/drive.md#copia-de-seguridad), si la tienes activada.
+- **Ya contactado por otra desierta.** Sale cuando alguien ya habló con ese órgano por otro contrato o por otro lote, para no
+  escribirle dos veces; al abrir el contacto se ve por cuál, quién y cuándo. El órgano se reconoce por su NIF o, si no lo
+  publica, por su nombre junto al del organismo del que depende. Una **Descartada** no cuenta como contacto.
+- **Contacto con el órgano**, en los filtros, deja solo los estados que marques.
 - **Avisarme si vuelve a salir.** Es un botón por fila, para `editor` y `admin`. Desde entonces, y como mucho una vez
   por hora, la plataforma busca entre lo que el mismo órgano ha publicado después (anuncios previos y licitaciones en
   plazo) algo que se parezca por objeto, con la misma regla que los antecedentes de la ficha. Lo que encuentra entra en
