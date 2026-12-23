@@ -105,7 +105,7 @@ function CeldaEncaje({ d, onVerEncaje }) {
         type="button"
         aria-haspopup="dialog"
         aria-label={`Encaje ${e.valor} de ${contratoDesierta(d)}: ver cómo sale`}
-        className="font-bold text-tinta underline decoration-dotted underline-offset-2 bg-transparent border-0 p-0 cursor-pointer"
+        className="-mx-2 -my-1 px-2 py-1 font-bold text-tinta underline decoration-dotted underline-offset-2 bg-transparent border-0 cursor-pointer"
         onClick={(ev) => {
           parar(ev);
           onVerEncaje(d);
@@ -124,7 +124,7 @@ function DialogoEncaje({ d, onCerrar }) {
       <div className="max-h-[70vh] overflow-auto">
         <p className="m-0 mb-3 text-tabla text-tinta-2">
           <b className="text-tinta">{contratoDesierta(d)}</b>. Es el que tendríamos con nuestros datos de hoy y lo que
-          pedía este contrato. Si lo vuelven a publicar, puede pedir otra cosa.
+          pedía este contrato; el de su ficha se calcula de otra forma. Si lo vuelven a publicar, puede pedir otra cosa.
         </p>
         <ComoSaleElEncaje encaje={d.encaje} />
       </div>

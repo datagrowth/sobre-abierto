@@ -2,8 +2,8 @@
 import { z } from 'zod';
 import { leerPerfilEmpresa, type PerfilEmpresaData } from '../../../nucleo/empresa.js';
 import { logger } from '../../../nucleo/log.js';
-import { errorMessage } from '../../../nucleo/result.js';
 import { afinidadDe, contextoAfinidad, type Afinidad, type ContextoAfinidad } from '../afinidad.js';
+import { normalizarOrgano } from '../antecedentes/texto.js';
 import { contextoEncaje } from '../encaje.js';
 import type { Evaluacion } from '../evaluador.js';
 import { evaluarFila, semaforo, type FilaEvaluable, type Semaforo } from '../gonogo.js';
@@ -251,6 +251,9 @@ function organosDe(db: Db, filas: Fila[]): Map<number, string> {
   return new Map(db.prepare(SQL_ORGANOS).raw().all(deLasFilas) as [number, string][]);
 }
 
+// Lo que ponen las fuentes autonómicas cuando no publican el órgano: no son todos el mismo.
+const SIN_NOMBRE = normalizarOrgano('Órgano sin nombre');
+
 /** Cuántos contratos más se le han quedado desiertos al órgano de cada fila; null si no se sabe qué órgano es. */
 function otrasDesiertasEn(db: Db, delPeriodo: Fila[]): (x: Fila) => number | null {
   // Sin NIF, el nombre con su superior: «Alcaldía» o «Área de Cultura» pueden ser de cualquier ayuntamiento.
@@ -258,7 +261,10 @@ function otrasDesiertasEn(db: Db, delPeriodo: Fila[]): (x: Fila) => number | nul
     db,
     delPeriodo.filter((x) => !x.organo_nif),
   );
-  const claveDe = (x: Fila) => x.organo_nif || (organos.get(x.fila) ?? null);
+  const claveDe = (x: Fila) => {
+    const nombre = organos.get(x.fila) ?? null;
+    return x.organo_nif || (nombre === SIN_NOMBRE ? null : nombre);
+  };
   const porOrgano = new Map<string, Set<string>>();
   for (const x of delPeriodo) {
     const clave = claveDe(x);
@@ -285,17 +291,24 @@ function encajesDe(db: Db, perfil: PerfilEmpresaData | null, delPeriodo: Fila[],
     try {
       const lotes_interes = x.lote ? JSON.stringify([{ id: x.lote, motivo: 'Quedó desierto' }]) : null;
       const { evals, lotes, todos } = evaluarFila({ ...guardada, lotes_interes }, perfil, new Date(ahoraMs));
+      // El resultado puede nombrar un lote que la licitación no trae: lo que exigen los demás no le toca.
+      const soloEse = x.lote !== '' && !todos;
+      const requisitos = soloEse ? evals.filter((e) => e.lote === null || e.lote === x.lote) : evals;
       return encajeDesierta(ctx, {
         afinidad,
         ofertas: x.ofertas,
         otrasDesiertas: otrasDesiertas(x),
         importe: x.importe,
         organo_nif: x.organo_nif,
-        requisitos: evals,
-        semaforo: semaforoDe(evals, lotes, todos),
+        requisitos,
+        semaforo: semaforoDe(requisitos, soloEse ? [x.lote] : lotes, todos),
       });
     } catch (err) {
-      log.error('encaje de una desierta sin calcular', { id: x.licitacion_id, error: errorMessage(err) });
+      // Solo el tipo: el mensaje de JSON.parse cita lo que leía, y en `datos` está el correo del órgano.
+      log.error('encaje de una desierta sin calcular', {
+        id: x.licitacion_id,
+        error: err instanceof Error ? err.name : 'desconocido',
+      });
       return null;
     }
   };

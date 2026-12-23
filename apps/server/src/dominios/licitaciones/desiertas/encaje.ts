@@ -53,14 +53,25 @@ function hueco({ ofertas, otrasDesiertas }: EntradaDesierta): Medida {
   };
 }
 
+// «Todavía» sobra en un contrato ya resuelto: no va a llegar otra lectura de los pliegos.
+function solvenciaPublicada(e: EntradaDesierta): Medida {
+  const medida = solvencia(e);
+  return medida.valor === null ? { valor: null, detalle: 'No constan requisitos en lo publicado.' } : medida;
+}
+
+/**
+ * Sin saber si el tema es lo nuestro (ni perfil ni ofertas con qué comparar) no hay número: los demás criterios, solos, darían
+ * un encaje alto a cualquier contrato al que no se presentó nadie.
+ */
 export function encajeDesierta(ctx: ContextoEncaje, e: EntradaDesierta): EncajeDesierta {
   const { valor, detalle } = e.afinidad;
   const medidas = {
     tematica: { valor: valor === null ? null : valor / 100, detalle },
-    solvencia: solvencia(e),
+    solvencia: solvenciaPublicada(e),
     hueco: hueco(e),
     economia: economia(ctx, e),
     historial: historial(ctx, e),
   };
-  return sumarEncaje(COMPONENTES, medidas, e.semaforo, null);
+  const encaje = sumarEncaje(COMPONENTES, medidas, e.semaforo, null);
+  return valor === null ? { ...encaje, valor: null } : encaje;
 }

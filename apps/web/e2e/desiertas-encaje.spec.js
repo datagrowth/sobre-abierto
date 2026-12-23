@@ -6,7 +6,7 @@ const criterio = (clave, etiqueta, peso, valor, detalle = 'De dónde sale') => (
   ...{ clave, etiqueta, peso, valor, detalle, de_hermes: false },
 });
 const ENCAJE = {
-  ...{ valor: 73, elegible: true, etiqueta: null, tope: null },
+  ...{ valor: 72, elegible: true, etiqueta: null, tope: null },
   semaforo: { color: 'ambar', motivo: '1 por confirmar.' },
   componentes: [
     criterio('tematica', 'Temática', 0.35, 64, 'Título: 40 de 60, lo más parecido es «Curso de datos» · CPV: 24 de 40'),
@@ -47,7 +47,7 @@ async function abrir(page) {
 test('should_say_the_fit_we_would_have_and_how_it_adds_up @movil', async ({ page }) => {
   // Arrange
   await abrir(page);
-  const boton = page.getByRole('button', { name: 'Encaje 73 de «Desierta 1», lote 2: ver cómo sale' });
+  const boton = page.getByRole('button', { name: 'Encaje 72 de «Desierta 1», lote 2: ver cómo sale' });
 
   // Act: también con el teclado
   await boton.press('Enter');
@@ -58,7 +58,7 @@ test('should_say_the_fit_we_would_have_and_how_it_adds_up @movil', async ({ page
   for (const texto of ['Por confirmar', '22,4 de 35', '15 de 20', '15 de 15', 'Sin datos', '9 de 15'])
     await expect(dialogo.getByText(texto, { exact: true })).toBeVisible();
   await expect(dialogo).toContainText('el órgano tiene otros 3 contratos desiertos en 12 meses');
-  await expect(dialogo.getByTestId('encaje-total')).toHaveText('Total61,4 de 85 → 73');
+  await expect(dialogo.getByTestId('encaje-total')).toHaveText('Total61,4 de 85 → 72');
   await expect(dialogo).not.toContainText('Hermes');
   expect(await desbordeHorizontal(page)).toBeLessThanOrEqual(0);
 

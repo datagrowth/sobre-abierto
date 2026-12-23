@@ -160,6 +160,23 @@ test('should_not_go_over_20_when_we_could_not_bid', () => {
   assert.equal(e.etiqueta, 'no elegible');
 });
 
+test('should_not_give_a_fit_when_nothing_says_if_the_subject_is_ours', () => {
+  // Arrange: sin perfil ni nada presentado, el hueco y los requisitos por confirmar hablan del contrato y no de nosotros
+  const sinTema = entrada({
+    afinidad: { valor: null, detalle: 'Sin datos' },
+    requisitos: [requisito('desconocido')],
+    ofertas: 0,
+    otrasDesiertas: 2,
+  });
+
+  // Act
+  const e = encajeDesierta(ctx(), sinTema);
+
+  // Assert
+  assert.equal(e.valor, null);
+  assert.equal(criterio(e, 'hueco').valor, 100, 'los criterios se siguen viendo');
+});
+
 // ─── En la lista ─────────────────────────────────────────────────────────────
 
 function base() {
@@ -250,6 +267,64 @@ test('should_measure_the_published_requirements_of_the_deserted_lot', () => {
   assert.deepEqual([solvencia(dos), dos!.elegible, dos!.tope], [0, false, 20]);
 });
 
+test('should_not_ask_what_other_lots_require_when_the_deserted_one_is_not_among_them', () => {
+  // Arrange: el resultado nombra un lote que la licitación no trae, y los que trae exigen lo que no tenemos
+  const { db, nucleo } = base();
+  guardarPerfilEmpresa(nucleo, EMPRESA_EJEMPLO);
+  const volumen = (lote: string) => ({
+    clase: 'financiera' as const,
+    codigo: '5',
+    descripcion: 'Volumen anual',
+    umbral: 9e8,
+    lote,
+  });
+  const lote = (id: string) => ({ id, nombre: `Lote ${id}`, presupuesto_sin_iva: 10_000, cpvs: [] });
+  desierta(db, 'p-1', '2026-09-01', {
+    lotes: [lote('01'), lote('02')],
+    resultados: [
+      resultadoSintetico({ codigo: '3', fecha: '2026-09-01', ofertas: 0, lote: '3', adjudicatario_nif: null }),
+    ],
+    requisitos: [volumen('01'), volumen('02')],
+  });
+
+  // Act
+  const encaje = lista(db).items.find((x) => x.id === 'p-1|3')!.encaje!;
+
+  // Assert
+  assert.equal(encaje.elegible, true);
+  assert.equal(encaje.componentes.find((c) => c.clave === 'solvencia')!.valor, null);
+});
+
+test('should_not_take_as_one_the_organs_the_source_leaves_without_a_name', () => {
+  const { db } = base();
+  const sinNombre = { nombre: 'Órgano sin nombre', nif: null, dir3: null, ciudad: null };
+  for (const n of [1, 2, 3]) desierta(db, `p-${n}`, '2026-09-01', { organo: sinNombre });
+
+  assert.equal(hueco(db, 'p-1|').valor, 80);
+});
+
+test('should_not_log_the_stored_data_it_could_not_read', (t) => {
+  // Arrange: el error de JSON.parse cita el principio de lo que leía, y ahí puede haber un correo
+  const { db } = base();
+  desierta(db, 'p-1', '2026-09-01');
+  db.prepare("UPDATE licitaciones SET datos = 'alguien@example.com' WHERE id = 'p-1'").run();
+  const salida: string[] = [];
+  const anotar = (trozo: unknown) => (salida.push(String(trozo)), true);
+  t.mock.method(process.stdout, 'write', anotar);
+  t.mock.method(process.stderr, 'write', anotar);
+
+  // Act: con los tests en marcha el log no escribe
+  process.env.NODE_ENV = 'production';
+  lista(db);
+  process.env.NODE_ENV = 'test';
+  t.mock.restoreAll();
+
+  // Assert
+  const log = salida.join('');
+  assert.match(log, /encaje de una desierta sin calcular/);
+  assert.doesNotMatch(log, /alguien/);
+});
+
 test('should_send_to_the_specifications_when_no_requirement_was_published', () => {
   // Arrange: de un contrato ya resuelto no se genera una ficha
   const { db, nucleo } = base();
@@ -257,11 +332,12 @@ test('should_send_to_the_specifications_when_no_requirement_was_published', () =
   desierta(db, 'p-1', '2026-09-01', { requisitos: [] });
 
   // Act
-  const { semaforo } = lista(db).items[0]!.encaje!;
+  const { semaforo, componentes } = lista(db).items[0]!.encaje!;
 
   // Assert
   assert.equal(semaforo!.color, 'ambar');
   assert.equal(semaforo!.motivo, 'No constan los requisitos en lo publicado: habría que mirarlos en el pliego.');
+  assert.equal(componentes.find((c) => c.clave === 'solvencia')!.detalle, 'No constan requisitos en lo publicado.');
 });
 
 test('should_leave_a_row_without_fit_when_its_stored_data_cannot_be_read', () => {
