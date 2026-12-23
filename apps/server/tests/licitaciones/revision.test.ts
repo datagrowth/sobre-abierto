@@ -426,3 +426,125 @@ test('should_give_up_to_a_thousand_rows_in_one_request', () => {
   assert.equal(filtro({ limite: '1000' }).limite, 1000);
   assert.equal(FiltroRevision.safeParse({ limite: '1001' }).success, false);
 });
+
+// Seis temas, del más parecido a lo presentado al que menos; en cada uno, diez que cierran un día detrás de otro. Hermes
+// opina al revés, para que la temática y el encaje no puedan dar el mismo orden.
+const TEMAS = [
+  'Encuestas de satisfacción a turistas',
+  'Encuestas de satisfacción a visitantes',
+  'Encuestas a visitantes y estudio de precios',
+  'Estudio de mercado',
+  'Poda del arbolado',
+  'Suministro de vehículos',
+];
+function sesentaPorTema() {
+  const r = conOportunidades([
+    { titulo: 'Encuestas de satisfacción a turistas', publicada: '2026-03-01', estado: 'presentada', cpv: '79310000' },
+    ...Array.from({ length: 60 }, (_, i) => ({
+      titulo: TEMAS[Math.floor(i / 10)]!,
+      publicada: '2026-10-01',
+      limite: `2026-${i < 30 ? '12' : '11'}-${String((i % 30) + 1).padStart(2, '0')}T14:00:00`,
+      cpv: '45000000',
+      estado: 'nueva',
+      veredicto: i < 30 ? 'descartar' : 'interesa',
+      aMano: true,
+    })),
+  ]);
+  r.db
+    .prepare(
+      "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+    )
+    .run(r.ids[0]);
+  return { db: r.db, ids: r.ids.slice(1) };
+}
+
+test('should_put_the_closest_subject_of_the_whole_list_first_and_keep_the_order_in_the_next_page', () => {
+  // Arrange
+  const { db, ids } = sesentaPorTema();
+
+  // Act
+  const mejores = todas(db, { orden: 'tematica.desc' });
+  const peores = todas(db, { orden: 'tematica.asc' });
+
+  // Assert: a igual temática, la que cierra antes
+  assert.deepEqual(
+    mejores.slice(0, 40).map((x) => x.id),
+    ids.slice(0, 40),
+  );
+  assert.equal(mejores[0]!.afinidad.valor, 60, 'el mismo título y otro CPV');
+  assert.equal(mejores[59]!.afinidad.valor, 0);
+  const valores = mejores.map((x) => x.afinidad.valor!);
+  assert.deepEqual(
+    peores.map((x) => x.afinidad.valor),
+    [...valores].reverse(),
+  );
+  assert.equal(new Set(mejores.map((x) => x.id)).size, 60, 'ninguna repetida entre páginas');
+  assert.equal(listaRevision(db, filtro({ orden: 'tematica.desc' }), AHORA).orden, 'tematica');
+});
+
+test('should_keep_the_fit_of_every_row_whatever_the_order', () => {
+  // Arrange
+  const { db } = sesentaPorTema();
+  const encajes = (orden: string) => Object.fromEntries(todas(db, { orden }).map((x) => [x.id, x.encaje]));
+
+  // Act y Assert
+  assert.deepEqual(encajes('tematica.desc'), encajes('encaje.desc'));
+  assert.deepEqual(encajes('tematica.desc'), encajes('cierre.asc'));
+});
+
+test('should_leave_the_rows_without_subject_data_last_in_both_directions', () => {
+  // Arrange: sin nada presentado ni perfil, nada tiene temática
+  const { db, ids } = conOportunidades([
+    { titulo: 'Analítica', publicada: '2026-10-01', limite: '2026-11-20T14:00:00', estado: 'nueva' },
+    { titulo: 'Analítica', publicada: '2026-10-01', limite: '2026-11-10T14:00:00', estado: 'nueva' },
+  ]);
+
+  // Act y Assert: por fecha de cierre, y se dice por qué no hay dato
+  for (const orden of ['tematica.desc', 'tematica.asc']) {
+    const { items } = listaRevision(db, filtro({ orden }), AHORA);
+    assert.deepEqual(
+      items.map((x) => x.id),
+      [...ids].reverse(),
+    );
+    assert.equal(items[0]!.afinidad.valor, null);
+    assert.match(items[0]!.afinidad.detalle, /aún no hemos presentado ninguna oferta/);
+  }
+});
+
+test('should_measure_the_subject_of_the_lots_we_would_go_to', () => {
+  // Arrange: el contrato es de todo un poco y solo un lote es de lo nuestro
+  const lotes = [
+    { id: '1', nombre: 'Suministro de carpas y escenarios', importe: 10_000 },
+    { id: '2', nombre: 'Encuestas de satisfacción a turistas', importe: 10_000 },
+  ];
+  const { db, ids } = conOportunidades([
+    { titulo: 'Encuestas de satisfacción a turistas', publicada: '2026-03-01', estado: 'presentada' },
+    { titulo: 'Asistencia para la feria', publicada: '2026-10-01', estado: 'nueva', lotes },
+  ]);
+  db.prepare(
+    "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+  ).run(ids[0]);
+  const titulo = () => listaRevision(db, filtro(), AHORA).items[0]!.afinidad.detalle.split(',')[0];
+  const irAlLote = (id: string) =>
+    db
+      .prepare('UPDATE oportunidades SET lotes_interes = ? WHERE licitacion_id = ?')
+      .run(JSON.stringify([{ id, motivo: 'x' }]), ids[1]);
+
+  // Act y Assert: sin elegir lote cuentan todos; elegido uno, solo ese
+  assert.equal(titulo(), 'Título: 60 de 60');
+  irAlLote('1');
+  assert.equal(titulo(), 'Título: 0 de 60');
+  irAlLote('2');
+  assert.equal(titulo(), 'Título: 60 de 60');
+});
+
+test('should_export_the_subject_next_to_the_fit', () => {
+  const { db } = sesentaPorTema();
+  const [cabecera, primera] = csvOportunidades(db, filtro({ orden: 'tematica.desc' }), AHORA)
+    .trim()
+    .split('\r\n')
+    .map((l) => l.replace(/^\uFEFF/, '').split(';'));
+  const columna = cabecera!.indexOf('Temática (0-100)');
+  assert.equal(columna, cabecera!.indexOf('Encaje (0-100)') + 1);
+  assert.equal(primera![columna], '60');
+});
