@@ -105,7 +105,7 @@ function nucleoCargo(s: string): string {
  * nada que lo identifique.
  */
 export function normalizarOrgano(nombre: string, superior: string | null = null): string | null {
-  const partes = nombre.split(/\s*[-–]\s*/).filter((p) => p.trim());
+  const partes = nombre.split(/[-–]/).filter((p) => p.trim());
   while (partes.length && CARGO.test(nucleoCargo(partes[partes.length - 1] ?? ''))) partes.pop();
   const propio = textoBase(partes.join(' '));
   const deSuperior = superior ? textoBase(superior) : '';
