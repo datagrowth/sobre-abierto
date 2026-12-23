@@ -20,6 +20,8 @@ import { marcarSemanaCoberturaPendiente } from './cobertura.js';
 import type { Db } from './store.js';
 
 const DIA_MS = 86_400_000;
+// Un hueco puede ser un parón de verdad: releer cada día un ZIP de cientos de MB hasta que cierre el mes sería demasiado.
+const ESPERA_HUECO_MS = 7 * DIA_MS;
 const TIMEOUT_MS = 4 * 60 * 60_000;
 // El avance se apunta cada 8 MB o, con la línea lenta, cada 15 s: su hora dice si la descarga sigue viva.
 const AVISO_BYTES = 8 * 1024 * 1024;
@@ -357,20 +359,25 @@ function finalizarPieza(db: Db, p: PiezaPendiente, hoy: Date, ruta: string): voi
   ).run(
     esperando ? 'esperando' : 'parcial',
     hoy.toISOString(),
-    new Date(Math.min(MAX_FECHA_MS, hoy.getTime() + DIA_MS)).toISOString(),
+    new Date(Math.min(MAX_FECHA_MS, hoy.getTime() + (p.motivo === 'hueco' ? ESPERA_HUECO_MS : DIA_MS))).toISOString(),
     ...clave(p),
   );
   fs.rmSync(ruta, { force: true });
 }
 
-export async function cargarIntervaloPendiente(db: Db, o: Opciones): Promise<Result<{ procesadas: number }>> {
+/** `terminada`: con esta tanda se ha acabado de leer el archivo de un mes. */
+export async function cargarIntervaloPendiente(
+  db: Db,
+  o: Opciones,
+): Promise<Result<{ procesadas: number; terminada: boolean }>> {
   const hoy = o.hoy ?? new Date();
   let p: PiezaPendiente | undefined;
   let ruta: string | undefined;
   try {
     limpiarTemporalesRecuperacion(db, o.dataDir);
     p = siguientePiezaRecuperacion(db, hoy);
-    if (!p) return ok({ procesadas: 0 });
+    if (!p) return ok({ procesadas: 0, terminada: false });
+    let terminada = false;
     ruta = rutaZip(o.dataDir, p);
     const bajada = await obtenerArchivo(db, p, ruta, o, hoy);
     if (bajada.error) completarFallo(db, p, o.hoy ?? new Date(), bajada.error, ruta, false);
@@ -382,9 +389,12 @@ export async function cargarIntervaloPendiente(db: Db, o: Opciones): Promise<Res
         confirmarAtom(db, p!, o.hoy ?? new Date(), xml, indice),
       );
       if (r.error) completarFallo(db, p, o.hoy ?? new Date(), r.error, ruta, r.error.code === 'recuperacion_procesado');
-      else if (r.data.siguiente === r.data.atoms) finalizarPieza(db, p, o.hoy ?? new Date(), ruta);
+      else if (r.data.siguiente === r.data.atoms) {
+        finalizarPieza(db, p, o.hoy ?? new Date(), ruta);
+        terminada = true;
+      }
     }
-    return ok({ procesadas: 1 });
+    return ok({ procesadas: 1, terminada });
   } catch {
     try {
       if (p && ruta)

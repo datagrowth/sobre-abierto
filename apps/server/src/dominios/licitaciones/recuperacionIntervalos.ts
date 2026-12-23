@@ -7,6 +7,8 @@ import { syncEstado, type Db } from './store.js';
 const DIA_MS = 86_400_000;
 const MAX_DIAS = 366;
 const MAX_TRABAJOS_ACTIVOS = 64;
+// Lo que la aplicación pide por si acaso (un día flojo, la relectura del mes) deja sitio para un bloqueo o para una persona.
+const MAX_ACTIVOS_POR_SI_ACASO = 48;
 type Estado = 'pendiente' | 'descargando' | 'procesando' | 'esperando' | 'error' | 'parcial';
 const fecha = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const sumarDias = (dia: string, dias: number) => fecha(Date.parse(dia) + dias * DIA_MS);
@@ -20,7 +22,9 @@ export const PedidoRecuperacion = z
     fuente: z.enum(['perfiles', 'agregadas']),
     desde: z.iso.date(),
     hasta: z.iso.date(),
-    motivo: z.enum(['manual', 'incidencia', 'bloqueo_feed']).default('manual'),
+    // bloqueo_feed, hueco y relectura los pone la aplicación: un recorrido cortado, días con pocas licitaciones
+    // (huecosIngesta.ts) y la relectura de cada mes cerrado.
+    motivo: z.enum(['manual', 'incidencia', 'bloqueo_feed', 'hueco', 'relectura']).default('manual'),
     repetir: z.boolean().default(false),
   })
   .refine(
@@ -29,6 +33,8 @@ export const PedidoRecuperacion = z
   );
 
 export type PedidoRecuperacionData = z.infer<typeof PedidoRecuperacion>;
+/** Los que puede pedir una persona. */
+export const MOTIVOS_A_MANO: readonly PedidoRecuperacionData['motivo'][] = ['manual', 'incidencia'];
 
 type Intervalo = Omit<PedidoRecuperacionData, 'repetir'> & { id: number; pedido_en: string };
 export type PiezaRecuperacion = {
@@ -53,6 +59,7 @@ export type RecuperacionIntervalo = Intervalo & { estado: Estado; piezas: PiezaR
 export type PiezaPendiente = PiezaRecuperacion & {
   intervalo: number;
   fuente: FuenteId;
+  motivo: PedidoRecuperacionData['motivo'];
   huella_zip: string | null;
   descargado_en: string | null;
 };
@@ -91,6 +98,7 @@ export function pedirRecuperacion(
     return fail('invalid_input', 'Fuente o fechas no válidas; admite intervalos de hasta 366 días.');
   if (p.hasta > fecha(hoy.getTime()) || p.desde < `${FUENTES[p.fuente].primerAnio}-01-01`)
     return fail('invalid_input', 'Las fechas quedan fuera del histórico disponible o incluyen días futuros.');
+  const tope = p.motivo === 'hueco' || p.motivo === 'relectura' ? MAX_ACTIVOS_POR_SI_ACASO : MAX_TRABAJOS_ACTIVOS;
   try {
     return db
       .transaction(() => {
@@ -108,12 +116,11 @@ export function pedirRecuperacion(
           const activo = db
             .prepare("SELECT 1 FROM recuperacion_piezas WHERE intervalo=? AND estado <> 'parcial' LIMIT 1")
             .get(existente);
-          if (!activo && activos >= MAX_TRABAJOS_ACTIVOS)
+          if (!activo && activos >= tope)
             return fail('conflicto', 'Hay demasiados intervalos activos; revise los ya solicitados.');
           return ok({ id: existente, pedidos: reiniciarPiezas(db, existente, ahora) > 0 ? 1 : 0 });
         }
-        if (activos >= MAX_TRABAJOS_ACTIVOS)
-          return fail('conflicto', 'Hay demasiados intervalos activos; revise los ya solicitados.');
+        if (activos >= tope) return fail('conflicto', 'Hay demasiados intervalos activos; revise los ya solicitados.');
         const id = Number(
           db
             .prepare('INSERT INTO recuperacion_intervalos (fuente,desde,hasta,motivo,pedido_en) VALUES (?,?,?,?,?)')
@@ -159,10 +166,10 @@ export function listarRecuperaciones(db: Db, limite = 100, offset = 0): Recupera
 export function siguientePiezaRecuperacion(db: Db, hoy = new Date()): PiezaPendiente | undefined {
   return db
     .prepare(
-      `SELECT p.*, i.fuente FROM recuperacion_piezas p JOIN recuperacion_intervalos i ON i.id=p.intervalo
+      `SELECT p.*, i.fuente, i.motivo FROM recuperacion_piezas p JOIN recuperacion_intervalos i ON i.id=p.intervalo
      WHERE p.estado <> 'parcial' AND p.proximo_intento <= ?
      ORDER BY (p.huella_zip IS NOT NULL OR p.estado IN ('procesando','descargando')) DESC,
-     p.proximo_intento, p.actualizado_en, p.intervalo, p.mes LIMIT 1`,
+     i.motivo = 'relectura', p.proximo_intento, p.actualizado_en, p.intervalo, p.mes LIMIT 1`,
     )
     .get(hoy.toISOString()) as PiezaPendiente | undefined;
 }
@@ -188,11 +195,12 @@ export function registrarBloqueo(db: Db, fuente: FuenteId, hoy = new Date()): Re
   const registrados = db
     .prepare(
       `SELECT desde,hasta FROM recuperacion_intervalos
-      WHERE fuente=? AND hasta>=? AND desde<=? ORDER BY desde,hasta`,
+      WHERE fuente=? AND hasta>=? AND desde<=? AND motivo<>'hueco' ORDER BY desde,hasta`,
     )
     .all(fuente, desde, hasta) as Array<{ desde: string; hasta: string }>;
   // Restar rangos registrados, no declararlos cubiertos. Si la observación avanza,
   // se pide únicamente el tramo nuevo; las estimaciones previas siguen visibles.
+  // Los de un hueco no se restan: se releen cada semana y un bloqueo se mira cada día.
   let inicio = desde;
   const agregar = (fin: string): Result<{ pedidos: number }> => {
     while (inicio <= fin) {

@@ -8,6 +8,10 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ### Añadido
 
+- **Días sospechosos, en Ajustes › Fuentes y filtros**: los laborables de los últimos 90 días en que una fuente de la PLACSP trajo
+  muchas menos licitaciones de lo normal. La aplicación pide sola su recuperación y, además, relee cada mes una vez al cerrar.
+  Hasta ahora, un hueco que la ingesta no hubiera registrado solo se descubría buscando a mano. Al actualizar se releen los
+  meses cerrados de los últimos 90 días, unos seis archivos.
 - La recuperación de intervalos dice por dónde va cada descarga («Descargando: 120 MB de 400 MB») con la hora del último avance.
   Antes, mientras bajaba el archivo de un mes, todos los contadores estaban a 0 y parecía un fallo.
 
