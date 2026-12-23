@@ -313,7 +313,7 @@ function valoracionesDe(
 }
 
 // De menor a mayor o al revés, con lo que no tiene dato siempre al final. Los empates se quedan como venían.
-function ordenadas<T>(filas: T[], dato: (x: T) => string | number | null, sentido: 'asc' | 'desc'): T[] {
+export function ordenadas<T>(filas: T[], dato: (x: T) => string | number | null, sentido: 'asc' | 'desc'): T[] {
   const signo = sentido === 'asc' ? 1 : -1;
   return filas
     .map((x) => ({ x, d: dato(x) }))

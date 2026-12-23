@@ -22,6 +22,7 @@ import { medirMediana as medir } from '../helpers/medirTiempo.js';
 
 const DESIERTAS = 20_000;
 const OTRAS = 100_000;
+const PRESENTADAS = 300;
 const AHORA = Date.parse('2026-12-17T10:00:00Z');
 const DIA = 86_400_000;
 // Holgado para no fallar en una máquina lenta; lo medido en local va en el diagnóstico.
@@ -156,6 +157,32 @@ test('should_not_stop_the_server_with_the_longest_lists_of_words', (t) => {
   t.diagnostic(`200 palabras y 200 que descartan, sin que case ninguna: ${ninguna.ms} ms`);
   assert.equal(ninguna.valor.total, 0);
   assert.ok(ninguna.ms < MAX_MS, `200 + 200 palabras: ${ninguna.ms} ms`);
+});
+
+test('should_order_20k_by_affinity_in_under_two_seconds_also_the_first_time', (t) => {
+  // Arrange: el peor caso, trescientas ofertas y todas comparten alguna palabra con todas las desiertas
+  const presentar = db.prepare(
+    "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+  );
+  db.transaction(() => {
+    for (let i = 0; i < PRESENTADAS; i += 1) presentar.run(`p-${DESIERTAS + i}`);
+  })();
+  const f = FiltroDesiertas.parse({});
+
+  // Act
+  const inicio = performance.now();
+  const primera = listaDesiertas(db, f, AHORA);
+  const msPrimera = Math.round(performance.now() - inicio);
+  const siguientes = medir(() => listaDesiertas(db, f, AHORA));
+
+  // Assert
+  t.diagnostic(
+    `por afinidad con ${PRESENTADAS} presentadas: la primera vez ${msPrimera} ms; después, ${siguientes.ms} ms`,
+  );
+  assert.equal(primera.orden, 'tematica');
+  assert.equal(primera.total, DESIERTAS);
+  assert.ok(msPrimera < MAX_MS, `la primera vez: ${msPrimera} ms`);
+  assert.ok(siguientes.ms < MAX_MS / 2, `después: ${siguientes.ms} ms`);
 });
 
 test('should_give_a_thousand_rows_with_their_contact_in_one_request_in_under_two_seconds', (t) => {

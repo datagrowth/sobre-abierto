@@ -1,11 +1,17 @@
 // Desiertas: los contratos (por lote) que no se adjudicaron en los últimos 12 meses, con los filtros de Oportunidades.
 import { z } from 'zod';
+import { leerPerfilEmpresa } from '../../../nucleo/empresa.js';
+import { afinidadDe, contextoAfinidad, type Afinidad } from '../afinidad.js';
+import { esCargo } from '../antecedentes/texto.js';
 import { RESULTADOS_ADJUDICADOS } from '../placsp/codigos.js';
 import { normalizar, pasaResuelto, type FiltrosData } from '../prefiltro.js';
-import { filtrosDe, FiltroRevision } from '../revision.js';
+import { filtrosDe, FiltroRevision, ordenadas } from '../revision.js';
 import { sqlConocida, type Db } from '../store.js';
 import { tituloCorto } from '../tituloCorto.js';
 import { condicionDesierta } from './tabla.js';
+
+// El orden que pide una persona al pulsar una cabecera, con su sentido.
+const ORDENES = ['tematica.desc', 'tematica.asc', 'fecha.desc', 'fecha.asc'] as const;
 
 // Los mismos filtros que Oportunidades salvo los que no tienen sentido en algo ya resuelto (pestaña, opinión, pliegos,
 // valoración, creada_desde).
@@ -23,6 +29,10 @@ export const FiltroDesiertas = FiltroRevision.pick({
 }).extend({
   // Hasta 1.000: la pestaña recarga de una vez todas las filas que se ven, porque cada petición calcula la lista entera.
   limite: z.coerce.number().int().min(1).max(1000).default(50),
+  // Sin él, las más afines primero; si no hay con qué comparar, las más recientes.
+  orden: z.enum(ORDENES).optional(),
+  // Lo que no tiene dato de afinidad no llega a ningún mínimo.
+  afinidad_min: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export type ItemDesierta = {
@@ -45,7 +55,9 @@ export type ItemDesierta = {
 // Cómo preguntar al órgano si la volverá a publicar. Solo lo lleva la página que se enseña: el contacto está dentro de
 // `datos`, que es caro de leer, y no sale por ningún otro sitio (ni en el resumen por correo ni hacia Hermes).
 export type ContactoOrgano = { telefono: string | null; email: string | null };
-export type ItemDesiertaConContacto = ItemDesierta & {
+// La afinidad (cuánto se parece a lo que hemos presentado) tampoco va en el resumen, que sigue por fecha.
+export type ItemDesiertaDeLaLista = ItemDesierta & {
+  afinidad: Afinidad;
   contacto: ContactoOrgano | null;
   // La ficha en la plataforma que publica, para consultar el contacto allí cuando no lo trae el feed.
   url: string | null;
@@ -223,20 +235,50 @@ export function desiertasQuePasan(
   return aItems(db, filasQuePasan(db, f, o));
 }
 
-export function listaDesiertas(
-  db: Db,
-  f: z.infer<typeof FiltroDesiertas>,
-  ahoraMs = Date.now(),
-): { total: number; items: ItemDesiertaConContacto[] } {
+export type ListaDesiertas = { total: number; items: ItemDesiertaDeLaLista[]; orden: 'tematica' | 'fecha' };
+
+function afinidadesDe(db: Db, ahoraMs: number): (x: Fila) => Afinidad {
+  const ctx = contextoAfinidad(db, leerPerfilEmpresa(db)?.perfil ?? null, ahoraMs);
+  // El órgano con su superior va detrás de `datos`: solo se lee si el nombre es un cargo («Alcaldía»).
+  const conSuperior = db.prepare('SELECT organo_norm FROM licitaciones WHERE id = ?').pluck();
+  const cargos = new Map<string, boolean>();
+  const organoDe = (x: Fila): string => {
+    const cargo = cargos.get(x.organo_nombre) ?? esCargo(x.organo_nombre);
+    cargos.set(x.organo_nombre, cargo);
+    return (cargo && (conSuperior.get(x.licitacion_id) as string | null)) || x.organo_nombre;
+  };
+  return (x) =>
+    afinidadDe(ctx, {
+      titulo: x.titulo,
+      lotes: [x.nombre_lote],
+      cpvs: (x.cpvs ?? '').split(',').filter(Boolean),
+      organo: organoDe(x),
+    });
+}
+
+/** La pestaña: ordena y filtra por afinidad en todas las que pasan los filtros, no solo en la página. */
+export function listaDesiertas(db: Db, f: z.infer<typeof FiltroDesiertas>, ahoraMs = Date.now()): ListaDesiertas {
   // `comunidad` es un prefijo de NUTS, como el de Ajustes › Filtros. Solo la página pasa a ItemDesierta.
-  const todas = filasQuePasan(db, { ...filtrosDe(f), nuts_prefijos: f.comunidad ?? [] }, { ahoraMs, texto: f.texto });
+  const filas = filasQuePasan(db, { ...filtrosDe(f), nuts_prefijos: f.comunidad ?? [] }, { ahoraMs, texto: f.texto });
+  const afinidad = afinidadesDe(db, ahoraMs);
+  const medidas = filas.map((x) => ({ x, afinidad: afinidad(x) }));
+  const { afinidad_min: minima } = f;
+  const pasan = minima === undefined ? medidas : medidas.filter((m) => (m.afinidad.valor ?? 0) >= minima);
+  const orden = f.orden ?? (medidas.some((m) => m.afinidad.valor !== null) ? 'tematica.desc' : 'fecha.desc');
+  const [campo, sentido] = orden.split('.') as ['tematica' | 'fecha', 'asc' | 'desc'];
+  // A igual afinidad se quedan como venían: la más reciente primero.
+  const todas = ordenadas(pasan, (m) => (campo === 'fecha' ? m.x.fecha_ref : m.afinidad.valor), sentido);
   const desde = (f.pagina - 1) * f.limite;
   const pagina = todas.slice(desde, desde + f.limite);
   const contacto = contactoDe(db);
-  const items = aItems(db, pagina).map((item, i) => ({
+  const items = aItems(
+    db,
+    pagina.map((m) => m.x),
+  ).map((item, i) => ({
     ...item,
+    afinidad: pagina[i]!.afinidad,
     contacto: contacto(item.licitacion_id),
-    url: pagina[i]?.url ?? null,
+    url: pagina[i]!.x.url,
   }));
-  return { total: todas.length, items };
+  return { total: todas.length, items, orden: campo };
 }

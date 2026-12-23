@@ -141,7 +141,8 @@ function contandoLecturasDeDatos(db: Db): { db: Db; lecturas: unknown[][] } {
       if (clave !== 'prepare') return enlazada(destino, Reflect.get(destino, clave));
       return (sql: string) => {
         const sentencia = destino.prepare(sql);
-        if (!/\bdatos\b/.test(sql)) return sentencia;
+        // El perfil de empresa también se guarda en una columna `datos`, y es una sola fila.
+        if (!/\bdatos\b/.test(sql) || /\bperfil_empresa\b/.test(sql)) return sentencia;
         return new Proxy(sentencia, {
           get(s, metodo) {
             const v = Reflect.get(s, metodo);
@@ -301,6 +302,150 @@ test('should_filter_deserted_ones_like_the_prefilter', () => {
     pagina.items.map((i) => i.id),
     ['p-s|1'],
   );
+});
+
+/** Una oferta presentada, para que haya algo con lo que comparar el tema. */
+function presentada(db: Db, id: string, titulo: string, organo = ORGANO): void {
+  guardarLicitacion(db, licitacionSintetica({ id, titulo, organo, cpvs: ['79310000'] }));
+  db.prepare(
+    "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+  ).run(id);
+}
+/** Cuatro desiertas, de la más reciente a la más antigua: nada, a medias, lo nuestro y otra vez lo nuestro. */
+function cuatroDesiertas(): Db {
+  const { db } = base();
+  const cpvs = ['45000000'];
+  contrato(db, 'p-1', [r('3', 10, 0)], { titulo: 'Poda del arbolado', cpvs });
+  contrato(db, 'p-2', [r('3', 20, 0)], { titulo: 'Encuestas y estudio de precios de alquiler', cpvs });
+  contrato(db, 'p-3', [r('3', 30, 0)], { titulo: 'Encuestas de satisfacción a turistas', cpvs });
+  contrato(db, 'p-4', [r('3', 40, 0)], { titulo: 'Servicio de encuestas de satisfacción a turistas', cpvs });
+  return db;
+}
+const ids = (l: ReturnType<typeof resumen>) => l.items.map((i) => i.licitacion_id);
+
+test('should_put_first_the_ones_closest_to_what_we_have_presented', () => {
+  // Arrange
+  const db = cuatroDesiertas();
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+
+  // Act
+  const lista = resumen(db);
+
+  // Assert: a igual afinidad, la más reciente; y cada fila dice a qué oferta se parece
+  assert.equal(lista.orden, 'tematica');
+  assert.deepEqual(ids(lista), ['p-3', 'p-4', 'p-2', 'p-1']);
+  const valores = lista.items.map((i) => i.afinidad.valor!);
+  assert.deepEqual([valores[0], valores[1], valores[3]], [60, 60, 0]);
+  assert.ok(valores[2]! > 0 && valores[2]! < 60, String(valores[2]));
+  assert.match(lista.items[0]!.afinidad.detalle, /«Encuestas de satisfacción a turistas»/);
+});
+
+test('should_order_the_deserted_ones_as_asked', () => {
+  // Arrange
+  const db = cuatroDesiertas();
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+
+  // Act y Assert
+  assert.deepEqual(ids(resumen(db, 'orden=fecha.desc')), ['p-1', 'p-2', 'p-3', 'p-4']);
+  assert.deepEqual(ids(resumen(db, 'orden=fecha.asc')), ['p-4', 'p-3', 'p-2', 'p-1']);
+  assert.deepEqual(ids(resumen(db, 'orden=tematica.asc')), ['p-1', 'p-2', 'p-3', 'p-4']);
+  assert.equal(resumen(db, 'orden=fecha.desc').orden, 'fecha');
+  assert.equal(FiltroDesiertas.safeParse({ orden: 'importe.asc' }).success, false);
+});
+
+test('should_keep_the_order_of_the_whole_list_from_page_to_page', () => {
+  // Arrange
+  const db = cuatroDesiertas();
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+
+  // Act
+  const paginas = ['1', '2'].flatMap((pagina) => ids(resumen(db, `limite=2&pagina=${pagina}`)));
+
+  // Assert
+  assert.deepEqual(paginas, ['p-3', 'p-4', 'p-2', 'p-1']);
+});
+
+test('should_leave_out_the_ones_under_the_minimum_affinity_and_count_the_rest', () => {
+  // Arrange
+  const db = cuatroDesiertas();
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+
+  // Act
+  const lista = resumen(db, 'afinidad_min=60&limite=1');
+
+  // Assert: el total es el de las que pasan, no el de la página
+  assert.equal(lista.total, 2);
+  assert.deepEqual(ids(lista), ['p-3']);
+  assert.equal(resumen(db).total, 4, 'sin pedirlo, no filtra');
+  for (const mal of ['0', '101', '3.5', 'x'])
+    assert.equal(FiltroDesiertas.safeParse({ afinidad_min: mal }).success, false, mal);
+});
+
+test('should_go_by_date_when_there_is_nothing_to_compare_with', () => {
+  // Arrange: ni perfil de empresa ni nada presentado
+  const db = cuatroDesiertas();
+
+  // Act
+  const lista = resumen(db);
+
+  // Assert
+  assert.equal(lista.orden, 'fecha');
+  assert.deepEqual(ids(lista), ['p-1', 'p-2', 'p-3', 'p-4']);
+  assert.equal(lista.items[0]!.afinidad.valor, null);
+});
+
+test('should_measure_the_lot_that_was_deserted_and_not_the_others', () => {
+  // Arrange: el contrato es de todo un poco y quedaron desiertos dos lotes
+  const { db } = base();
+  contrato(db, 'p-1', [r('3', 10, 0, '1'), r('3', 10, 0, '2')], {
+    titulo: 'Asistencia para la feria',
+    lotes: [
+      { id: '1', nombre: 'Lote 1: Montaje de carpas y escenarios', presupuesto_sin_iva: 30_000, cpvs: ['45000000'] },
+      {
+        id: '2',
+        nombre: 'Lote 2: Encuestas de satisfacción a turistas',
+        presupuesto_sin_iva: 30_000,
+        cpvs: ['45000000'],
+      },
+    ],
+  });
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+
+  // Act y Assert
+  assert.deepEqual(
+    resumen(db).items.map((i) => [i.lote, i.afinidad.valor]),
+    [
+      ['2', 60],
+      ['1', 0],
+    ],
+  );
+});
+
+test('should_not_take_the_town_as_the_subject_when_the_organ_is_a_post', () => {
+  // Arrange: en las plataformas agregadas el órgano puede ser un cargo y el ayuntamiento, su superior
+  const { db } = base();
+  const alcaldia = { nombre: 'Alcaldía', nif: null, dir3: null, ciudad: null, superior: 'Ayuntamiento de Villaverde' };
+  contrato(db, 'p-1', [r('3', 10, 0)], { titulo: 'Limpieza de Villaverde', organo: alcaldia, cpvs: ['45000000'] });
+  presentada(db, 'p-90', 'Página web de Villaverde', { ...ORGANO, nombre: 'Ayuntamiento de Villaverde' });
+
+  // Act y Assert
+  assert.equal(resumen(db).items[0]!.afinidad.valor, 0);
+});
+
+test('should_not_change_the_summary_by_mail', () => {
+  // Arrange
+  const db = cuatroDesiertas();
+  const deCorreo = () =>
+    desiertasQuePasan(db, { ...FILTROS_INICIALES, cpv_prefijos: [], palabras: [] }, { ahoraMs: AHORA });
+  const antes = deCorreo();
+
+  // Act
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+
+  // Assert: la más reciente primero, y sin la afinidad
+  assert.deepEqual(deCorreo(), antes);
+  assert.equal(antes[0]?.licitacion_id, 'p-1');
+  assert.equal('afinidad' in antes[0]!, false);
 });
 
 test('should_apply_the_prefilter_rules_to_a_resolved_one_without_asking_for_a_deadline', () => {
