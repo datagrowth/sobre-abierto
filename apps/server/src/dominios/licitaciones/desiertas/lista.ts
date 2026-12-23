@@ -1,7 +1,7 @@
 // Desiertas: los contratos (por lote) que no se adjudicaron en los últimos 12 meses, con los filtros de Oportunidades.
 import { z } from 'zod';
 import { leerPerfilEmpresa } from '../../../nucleo/empresa.js';
-import { afinidadDe, contextoAfinidad, type Afinidad } from '../afinidad.js';
+import { afinidadDe, contextoAfinidad, type Afinidad, type ContextoAfinidad } from '../afinidad.js';
 import { RESULTADOS_ADJUDICADOS } from '../placsp/codigos.js';
 import { normalizar, pasaResuelto, type FiltrosData } from '../prefiltro.js';
 import { filtrosDe, FiltroRevision, ordenadas } from '../revision.js';
@@ -242,22 +242,37 @@ export type ListaDesiertas = { total: number; items: ItemDesiertaDeLaLista[]; or
 export const SQL_ORGANOS =
   'SELECT rowid, organo_norm FROM licitaciones WHERE +rowid IN (SELECT value FROM json_each(?)) AND organo_norm IS NOT NULL';
 
+// La pestaña se recarga con cada filtro, cada «Ver más» y cada aviso en vivo, y medir miles de filas para el servidor: lo ya
+// medido vale mientras no cambien la fila, lo presentado, los CPV del perfil ni lo que pesa cada palabra (unas horas).
+type Medidas = Pick<ContextoAfinidad, 'referencias' | 'pesos'> & { porFila: Map<string, Afinidad> };
+const medidasDe = new WeakMap<Db, Medidas>();
+const claveMedida = (x: Fila) =>
+  [x.fila, x.lote, x.titulo, x.nombre_lote ?? '', x.cpvs ?? '', x.organo_nombre].join('\n');
+
 /** Cuánto se parece cada fila a lo que hemos presentado. */
 function afinidadesDe(db: Db, filas: Fila[], ahoraMs: number): Map<Fila, Afinidad> {
   const ctx = contextoAfinidad(db, leerPerfilEmpresa(db)?.perfil ?? null, ahoraMs);
-  const deLasFilas = JSON.stringify([...new Set(filas.map((x) => x.fila))]);
-  const organos = new Map(db.prepare(SQL_ORGANOS).raw().all(deLasFilas) as [number, string][]);
-  return new Map(
-    filas.map((x) => [
-      x,
-      afinidadDe(ctx, {
-        titulo: x.titulo,
-        lotes: [x.nombre_lote],
-        cpvs: (x.cpvs ?? '').split(',').filter(Boolean),
-        organo: organos.get(x.fila) ?? x.organo_nombre,
-      }),
-    ]),
-  );
+  const antes = medidasDe.get(db);
+  const vale = antes?.pesos === ctx.pesos && antes.referencias === ctx.referencias;
+  const porFila = vale ? antes.porFila : new Map<string, Afinidad>();
+  if (!vale) medidasDe.set(db, { referencias: ctx.referencias, pesos: ctx.pesos, porFila });
+  const conClave = filas.map((x) => ({ x, clave: claveMedida(x) }));
+  const nuevas = conClave.filter((c) => !porFila.has(c.clave));
+  if (nuevas.length) {
+    const deLasFilas = JSON.stringify([...new Set(nuevas.map((c) => c.x.fila))]);
+    const organos = new Map(db.prepare(SQL_ORGANOS).raw().all(deLasFilas) as [number, string][]);
+    for (const { x, clave } of nuevas)
+      porFila.set(
+        clave,
+        afinidadDe(ctx, {
+          titulo: x.titulo,
+          lotes: [x.nombre_lote],
+          cpvs: (x.cpvs ?? '').split(',').filter(Boolean),
+          organo: organos.get(x.fila) ?? x.organo_nombre,
+        }),
+      );
+  }
+  return new Map(conClave.map((c) => [c.x, porFila.get(c.clave)!]));
 }
 
 /** La pestaña: ordena y filtra por afinidad en todas las que pasan los filtros, no solo en la página. */

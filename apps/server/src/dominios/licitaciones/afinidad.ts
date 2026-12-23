@@ -48,6 +48,8 @@ type Apariciones = { delTema: number[]; delOrgano: number[] };
 
 /** Lo que es igual para todas las licitaciones de una vez. */
 export type ContextoAfinidad = {
+  /** Con qué se compara: si es el mismo texto y los mismos pesos, la afinidad de un contrato también lo es. */
+  referencias: string;
   /** Lo que se parece un CPV a los del perfil y a los de lo presentado (0-1); null si no hay ninguno. */
   parecidoCpv: ((cpv: string) => number) | null;
   ofertas: Oferta[];
@@ -140,7 +142,10 @@ export function contextoAfinidad(
   const deLoPresentado = presentadas.flatMap((p) => p.cpvs.split(',').filter(Boolean));
   const cpvs = [...new Set([...(perfil?.cpv_experiencia ?? []), ...deLoPresentado])];
   const parecidoCpv = cpvs.length ? conMemoria((cpv) => coincidenciaCpv([cpv], cpvs)) : null;
-  return { parecidoCpv, ofertas, apariciones, pesos, palabrasOrgano };
+  return {
+    referencias: JSON.stringify([presentadas, cpvs]),
+    ...{ parecidoCpv, ofertas, apariciones, pesos, palabrasOrgano },
+  };
 }
 
 type Titulo = { valor: number; nombre: string | null };

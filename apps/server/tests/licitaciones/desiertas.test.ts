@@ -417,6 +417,51 @@ test('should_measure_only_the_page_when_it_goes_by_date', () => {
   assert.deepEqual(pide({ orden: 'tematica.desc' }), [4], 'por temática, también');
 });
 
+// Con esta cantidad de títulos, lo que pesa cada palabra se guarda unas horas; con menos se calcula cada vez.
+function conTitulosCorrientes(db: Db): void {
+  const poner = db.prepare(
+    "INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, estado, actualizada_en, organo_nombre, cpvs, datos, vista_en) VALUES (?, ?, 'perfiles', ?, ?, 'RES', '2020-01-01', 'Órgano', '', '{}', '2020-01-01')",
+  );
+  db.transaction(() => {
+    for (let i = 0; i < 5_000; i += 1) poner.run(`t-${i}`, `t-${i}`, `T-${i}`, `Mantenimiento de la sede ${i}`);
+  })();
+}
+
+test('should_not_measure_again_what_has_not_changed', () => {
+  // Arrange: la lista se recarga con cada filtro y cada aviso en vivo
+  const db = cuatroDesiertas();
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+  conTitulosCorrientes(db);
+  const { db: observada, lecturas } = contandoLecturas(db, /^SELECT rowid, organo_norm\b/);
+  const medidas = () => {
+    lecturas.length = 0;
+    listaDesiertas(observada, FiltroDesiertas.parse({}), AHORA);
+    return lecturas.map(([filas]) => (JSON.parse(String(filas)) as number[]).length);
+  };
+
+  // Act y Assert
+  assert.deepEqual(medidas(), [4]);
+  assert.deepEqual(medidas(), [], 'nada ha cambiado');
+  db.prepare("UPDATE licitaciones SET titulo = 'Encuestas a turistas' WHERE id = 'p-1'").run();
+  assert.deepEqual(medidas(), [1], 'solo la que ha cambiado');
+});
+
+test('should_measure_again_after_presenting_something_new', () => {
+  // Arrange
+  const db = cuatroDesiertas();
+  presentada(db, 'p-90', 'Encuestas de satisfacción a turistas');
+  conTitulosCorrientes(db);
+  const afinidadDe = (id: string) => resumen(db).items.find((i) => i.licitacion_id === id)!.afinidad;
+  const { titulo } = db.prepare("SELECT titulo FROM licitaciones WHERE id = 'p-1'").get() as { titulo: string };
+  const antes = afinidadDe('p-1').valor!;
+
+  // Act
+  presentada(db, 'p-91', titulo);
+
+  // Assert
+  assert.ok(afinidadDe('p-1').valor! > antes, `antes ${antes}, después ${afinidadDe('p-1').valor}`);
+});
+
 test('should_go_by_date_when_there_is_nothing_to_compare_with', () => {
   // Arrange: ni perfil de empresa ni nada presentado
   const db = cuatroDesiertas();
