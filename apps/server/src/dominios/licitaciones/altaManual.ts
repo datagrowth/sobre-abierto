@@ -2,8 +2,10 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { logger } from '../../nucleo/log.js';
+import { fail, ok, type Result } from '../../nucleo/result.js';
 import { normalizarOrgano } from './antecedentes/texto.js';
 import { claveOrigen, expedienteComparable } from './claves.js';
+import { SOLO_A_MANO } from './fuentes.js';
 import { guardarDeFuente } from './observaciones.js';
 import { seguirLicitacion } from './oportunidades.js';
 import type { LicitacionData } from './placsp/mapper.js';
@@ -124,8 +126,7 @@ export function buscarParaAlta(db: Db, b: z.infer<typeof BusquedaAlta>): Encontr
   return { por: 'expediente', coincidencias: porExpediente(db, b.expediente!).map(sinNorma), enlace_reconocido };
 }
 
-function licitacionDe(e: AltaManualData, ahoraIso: string): LicitacionData {
-  const id = `x-${crypto.randomBytes(6).toString('hex')}`;
+function licitacionDe(id: string, e: AltaManualData): LicitacionData {
   return {
     id,
     atom_id: `manual:${id}`,
@@ -134,7 +135,7 @@ function licitacionDe(e: AltaManualData, ahoraIso: string): LicitacionData {
     titulo: e.titulo,
     url: e.enlace ?? null,
     estado: 'PUB',
-    actualizada_en: ahoraIso,
+    actualizada_en: new Date().toISOString(),
     organo: { nombre: e.organo, nif: null, dir3: null, ciudad: null },
     tipo_contrato: null,
     procedimiento: null,
@@ -174,10 +175,29 @@ export function anadirAMano(db: Db, e: AltaManualData): ResultadoAlta {
     .transaction((): ResultadoAlta => {
       const ya = repetidas(db, e);
       if (ya) return { nueva: false, ...ya };
-      const { id } = guardarDeFuente(db, licitacionDe(e, new Date().toISOString()));
+      const id = `x-${crypto.randomBytes(6).toString('hex')}`;
+      guardarDeFuente(db, licitacionDe(id, e));
       seguirLicitacion(db, id);
       log.info('licitación añadida a mano', { licitacion: id });
       return { nueva: true, id };
+    })
+    .immediate();
+}
+
+/** Cambia lo que se escribió al añadirla, mientras no la haya traído ninguna fuente. */
+export function corregirAMano(db: Db, id: string, e: AltaManualData): Result<{ id: string }> {
+  return db
+    .transaction((): Result<{ id: string }> => {
+      const l = db.prepare(`SELECT ${SOLO_A_MANO} AS a_mano FROM licitaciones l WHERE l.id = ?`).get(id) as
+        { a_mano: number } | undefined;
+      if (!l) return fail('not_found', `No hay ninguna licitación con id «${id}».`);
+      if (!l.a_mano) return fail('conflicto', 'Sus datos son los de la fuente que la publica: no se corrigen a mano.');
+      const otra = (e.enlace ? porEnlace(db, e.enlace) : []).find((x) => x.id !== id);
+      if (otra) return fail('conflicto', `Ya hay otra guardada con ese enlace: «${otra.titulo}».`);
+      // El enlace que se corrige podía ser el de otra licitación, que al llegar se fundiría con esta.
+      db.prepare('DELETE FROM licitacion_claves WHERE licitacion_id = ?').run(id);
+      guardarDeFuente(db, licitacionDe(id, e));
+      return ok({ id });
     })
     .immediate();
 }

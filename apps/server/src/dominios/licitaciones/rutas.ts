@@ -32,7 +32,7 @@ import {
   guardarFiltros,
   leerFiltros,
 } from './prefiltro.js';
-import { AltaManual, anadirAMano, buscarParaAlta, BusquedaAlta } from './altaManual.js';
+import { AltaManual, anadirAMano, buscarParaAlta, BusquedaAlta, corregirAMano } from './altaManual.js';
 import { buscarCpv, describirCpvs } from './clasificacion.js';
 import { pedirCargaHistorico, pedirPrefiltro, pedirSync, pedirRecuperacionIntervalos } from './ingesta.js';
 import { PedidoHistorico, pedirHistorico, resumenHistorico } from './historico.js';
@@ -448,6 +448,14 @@ export function rutasLicitaciones(): Router {
     const alta = anadirAMano(dbLicitaciones(), e.data);
     res.status(alta.nueva ? 201 : 200).json(alta);
   });
+  r.put(
+    '/alta-manual/:id',
+    conId((id, req, res) => {
+      const e = AltaManual.safeParse(req.body);
+      if (!e.success) return invalido(res, e.error);
+      responder(res, corregirAMano(dbLicitaciones(), id, e.data));
+    }),
+  );
   // Búsquedas guardadas de quien entra: cada persona, las suyas.
   r.get('/busquedas', (req, res) => {
     const d = DiasNuevas.safeParse(req.query['dias'] ?? '7');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { busquedaDeAlta, cuerpoDeAlta, plazoPasado, textoInicial } from './altaManual.js';
+import { busquedaDeAlta, cuerpoDeAlta, formularioDe, plazoPasado, textoInicial } from './altaManual.js';
 
 const FORMULARIO = {
   expediente: ' EJ 12/2027 ',
@@ -60,4 +60,19 @@ test('should_know_if_the_deadline_has_passed_in_peninsular_time', () => {
   assert.equal(plazoPasado('2027-02-15T13:00', ahora), true, 'las 13:00 en Madrid ya pasaron');
   assert.equal(plazoPasado('2027-02-15T14:00', ahora), false);
   assert.equal(plazoPasado('', ahora), false);
+});
+
+test('should_fill_the_form_with_what_was_typed_to_correct_it', () => {
+  const ficha = {
+    ...{ expediente: 'EJ 12/2027', titulo: 'Panel de datos', organo: 'Ayuntamiento de Villaejemplo', url: null },
+    ...{ fecha_limite: '2027-02-15T14:00:00', importe: 45000.5, cpvs: ['72300000', '79310000'] },
+  };
+  const { errores, cuerpo } = cuerpoDeAlta(formularioDe(ficha));
+  assert.deepEqual(errores, {});
+  assert.deepEqual(cuerpo, {
+    ...{ expediente: ficha.expediente, titulo: ficha.titulo, organo: ficha.organo, enlace: null },
+    ...{ fecha_limite: '2027-02-15T14:00', importe: 45000.5, cpvs: ficha.cpvs },
+  });
+  const vacia = formularioDe({ ...ficha, fecha_limite: null, importe: null, cpvs: [] });
+  assert.deepEqual([vacia.fecha_limite, vacia.importe, vacia.cpvs, vacia.enlace], ['', '', '', '']);
 });

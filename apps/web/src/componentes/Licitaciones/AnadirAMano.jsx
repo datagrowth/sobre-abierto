@@ -2,7 +2,7 @@
 // está se piden los datos. Al acabar se abre su ficha, que es donde se suben los pliegos.
 import { useEffect, useRef, useState } from 'react';
 import { licitacionesApi } from '../../lib/licitacionesApi';
-import { busquedaDeAlta, cuerpoDeAlta, plazoPasado, textoInicial } from '../../lib/altaManual';
+import { busquedaDeAlta, cuerpoDeAlta, formularioDe, plazoPasado, textoInicial } from '../../lib/altaManual';
 import { fechaCorta, horaPlazo, plural, segundaHora } from '../../lib/formato';
 import { Aviso, Boton, Campo, Dialogo, Entrada } from '../ui';
 
@@ -111,7 +111,7 @@ function AyudaPlazo({ plazo }) {
   return canarias ? `Las ${canarias} en Canarias.` : 'Sin plazo, se queda en Por revisar hasta que la descartes.';
 }
 
-function Formulario({ datos, reconocido, onDatos, onEnviar, onCerrar, enviando, error }) {
+function Formulario({ intro, enviarTexto, datos, reconocido, onDatos, onEnviar, onCerrar, enviando, error }) {
   const [errores, setErrores] = useState({});
   const formulario = useRef(null);
   // El primer campo con error puede estar fuera de la vista.
@@ -130,9 +130,7 @@ function Formulario({ datos, reconocido, onDatos, onEnviar, onCerrar, enviando, 
   return (
     <form ref={formulario} onSubmit={enviar} data-testid="alta-formulario" noValidate>
       <div className={DESPLAZABLE}>
-        <p className="m-0 mb-3 text-tabla text-tinta-2">
-          No está guardada. Escribe lo que sepas: son obligatorios el expediente, el título y el órgano.
-        </p>
+        <p className="m-0 mb-3 text-tabla text-tinta-2">{intro}</p>
         <Campo etiqueta="Expediente" error={errores.expediente}>
           <Entrada {...campo('expediente')} maxLength={100} autoFocus />
         </Campo>
@@ -167,7 +165,7 @@ function Formulario({ datos, reconocido, onDatos, onEnviar, onCerrar, enviando, 
       <ErrorEnvio error={error} />
       <div className="flex gap-2">
         <Boton submit variante="principal" cargando={enviando} escribe testid="alta-guardar">
-          Añadir a Por revisar
+          {enviarTexto}
         </Boton>
         <Boton variante="texto" onClick={onCerrar}>
           Cancelar
@@ -212,6 +210,8 @@ function Pasos({ inicial, onAbrir, onCerrar }) {
     return <Guardadas {...guardadas} onAbrir={onAbrir} onOtra={alSerOtra} enviando={enviando} error={error} />;
   return (
     <Formulario
+      intro="No está guardada. Escribe lo que sepas: son obligatorios el expediente, el título y el órgano."
+      enviarTexto="Añadir a Por revisar"
       datos={datos}
       reconocido={reconocido}
       onDatos={(d) => {
@@ -232,5 +232,48 @@ export default function AnadirAMano({ abierto, buscado, onAbrir, onCerrar }) {
     <Dialogo abierto={abierto} titulo="Añadir una licitación a mano" onCerrar={onCerrar} testid="dialogo-alta">
       {abierto && <Pasos inicial={textoInicial(buscado)} onAbrir={onAbrir} onCerrar={onCerrar} />}
     </Dialogo>
+  );
+}
+
+function Correccion({ f, onHecho, onCerrar }) {
+  const [datos, setDatos] = useState(() => formularioDe(f));
+  const { enviando, error, enviar } = useEnvio();
+  const corregir = (cuerpo) =>
+    enviar(async () => {
+      await licitacionesApi.corregirAMano(f.id, cuerpo);
+      onHecho();
+    });
+  return (
+    <Formulario
+      intro="Se pueden corregir mientras no llegue por una fuente oficial. Desde entonces valen los suyos."
+      enviarTexto="Guardar los cambios"
+      datos={datos}
+      reconocido={null}
+      onDatos={setDatos}
+      onEnviar={corregir}
+      onCerrar={onCerrar}
+      enviando={enviando}
+      error={error}
+    />
+  );
+}
+
+/** En la ficha de una que solo se ha añadido a mano: cambiar lo que se escribió. */
+export function CorregirAMano({ f, onCambio }) {
+  const [abierto, setAbierto] = useState(false);
+  const cerrar = () => setAbierto(false);
+  const hecho = () => {
+    cerrar();
+    onCambio();
+  };
+  return (
+    <>
+      <Boton tamano="pequeno" onClick={() => setAbierto(true)} escribe testid="corregir-a-mano">
+        Corregir los datos
+      </Boton>
+      <Dialogo abierto={abierto} titulo="Corregir los datos" onCerrar={cerrar} testid="dialogo-corregir">
+        {abierto && <Correccion f={f} onHecho={hecho} onCerrar={cerrar} />}
+      </Dialogo>
+    </>
   );
 }

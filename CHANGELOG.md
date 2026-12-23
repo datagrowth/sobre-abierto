@@ -13,7 +13,7 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   había nada.
 - **Añadir a mano una licitación que no trae ninguna fuente**, desde Oportunidades. Primero busca si ya está guardada, por su
   enlace o su expediente. Entra en Por revisar con la marca «añadida a mano» y, si después llega por una fuente oficial con el
-  mismo enlace, queda una sola con los datos oficiales y el trabajo hecho.
+  mismo enlace, queda una sola con los datos oficiales y el trabajo hecho. Hasta entonces, lo escrito se corrige en su ficha.
 
 ### Corregido
 

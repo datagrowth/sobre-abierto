@@ -72,7 +72,7 @@ edición.
 - **Si después llega por una fuente oficial con ese enlace, queda una sola**: valen los datos oficiales, lo escrito a mano solo
   completa lo que no traigan, y se conservan las decisiones, los pliegos y la oferta. Desde entonces sus documentos se bajan
   como los de las demás. Sin enlace no se puede reconocer y saldrán las dos.
-- **Los datos no se editan.** Si hay un error, se descarta y se añade otra vez.
+- **Corregir los datos**, en su ficha, cambia lo que se escribió, también el enlace, mientras no la traiga ninguna fuente.
 
 ## Qué puntúa
 

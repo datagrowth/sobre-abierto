@@ -31,6 +31,7 @@ import { MarcaHermes, Aviso, Boton, Chip } from '../ui';
 import Confirmacion from '../comun/Confirmacion';
 import FichaGoNoGo from './FichaGoNoGo';
 import LotesLicitacion from './LotesLicitacion';
+import { CorregirAMano } from './AnadirAMano';
 import SubirPliego from './SubirPliego';
 import { etiquetaOrigen, subidosSinIndexar } from '../../lib/pliegosFormato';
 import { lineasProcedencia, soloAMano } from '../../lib/fuentesFormato';
@@ -333,7 +334,7 @@ function Procedencia({ f }) {
   ));
 }
 
-function Datos({ f }) {
+function Datos({ f, onCambio }) {
   return (
     <Bloque titulo="DATOS">
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
@@ -349,6 +350,11 @@ function Datos({ f }) {
       </div>
       <PorQuePrefiltro f={f} />
       <Procedencia f={f} />
+      {soloAMano(f) && (
+        <div style={{ marginTop: 8 }}>
+          <CorregirAMano f={f} onCambio={onCambio} />
+        </div>
+      )}
     </Bloque>
   );
 }
@@ -524,7 +530,7 @@ export function ResumenFicha({ f, onCambio }) {
       <DeQueVa resumen={f.go_no_go?.ficha?.aprobada?.datos?.resumen} />
       <Recomendacion f={f} />
       <EncajeDesglose encaje={f.encaje} />
-      <Datos f={f} />
+      <Datos f={f} onCambio={onCambio} />
       {/* Sin los lotes de interés en la key: al guardar, la recarga montaba otro componente y se perdía el aviso de qué rehace Hermes. */}
       <LotesLicitacion
         key={`lotes-${f.id}`}

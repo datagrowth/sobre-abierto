@@ -45,5 +45,16 @@ export function cuerpoDeAlta(f) {
   };
 }
 
+/** El formulario con lo que ya se escribió de esa licitación (el detalle de su ficha), para corregirlo. */
+export const formularioDe = (f) => ({
+  expediente: f.expediente,
+  titulo: f.titulo,
+  organo: f.organo,
+  enlace: f.url ?? '',
+  fecha_limite: f.fecha_limite?.slice(0, 16) ?? '',
+  importe: f.importe?.toLocaleString('es-ES', { maximumFractionDigits: 2 }) ?? '',
+  cpvs: f.cpvs.join(', '),
+});
+
 /** ¿Ya ha pasado ese plazo, que está en hora peninsular? */
 export const plazoPasado = (plazo, ahora = Date.now()) => (instanteLocal(plazo) ?? Infinity) <= ahora;

@@ -204,3 +204,33 @@ test('should_mark_it_in_the_list_and_keep_a_lector_from_adding', async ({ page }
   await expect(page.getByTestId('a-mano-x-1a2b3c4d5e6f')).toHaveText('añadida a mano');
   await expect(page.getByTestId('anadir-a-mano')).toBeDisabled();
 });
+
+test('should_correct_from_its_ficha_what_was_typed', async ({ page }) => {
+  // Arrange: la ficha de una que solo se ha añadido a mano
+  await servirFixture(page, 'casoE');
+  const [clave, detalle] = Object.entries(leerDatos('casoE')).find(([k]) =>
+    /^GET \/api\/licitaciones\/licitaciones\/[\w-]+$/.test(k),
+  );
+  const ruta = clave.slice('GET '.length);
+  const manual = { fuente: 'manual', url: null, actualizada_en: '2027-10-13T10:00:00Z' };
+  const f = { ...detalle.body, ...{ ...manual, procedencia: [manual], pliegos: [], estado: 'nueva' } };
+  await page.route(
+    (url) => url.pathname === ruta,
+    (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(f) }),
+  );
+  await page.goto(`/#/licitacion/${f.id}/resumen`);
+  await expect(page.getByTestId('procedencia')).toContainText('Añadida a mano: no ha llegado por ninguna fuente');
+
+  // Act
+  await page.getByRole('button', { name: 'Corregir los datos' }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Corregir los datos' });
+  await expect(dialogo.getByLabel('Expediente')).toHaveValue(f.expediente);
+  await dialogo.getByLabel('Fin del plazo (hora peninsular)').fill('2027-12-01T09:30');
+  await dialogo.getByRole('button', { name: 'Guardar los cambios' }).click();
+
+  // Assert
+  await expect(dialogo).toBeHidden();
+  const [escritura] = page.__escrituras.filter((x) => x.metodo === 'PUT');
+  expect(escritura.ruta).toBe(`/api/licitaciones/alta-manual/${f.id}`);
+  expect(escritura.cuerpo).toMatchObject({ titulo: f.titulo, organo: f.organo, fecha_limite: '2027-12-01T09:30' });
+});

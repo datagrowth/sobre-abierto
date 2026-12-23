@@ -280,3 +280,51 @@ test('should_ask_for_the_documents_instead_of_promising_to_look_for_them', async
   guardarDeFuente(db, oficial());
   assert.equal(completitudPliegos(db, id!)!.a_mano, false, 'desde que llega de una fuente, se revisa como las demás');
 });
+
+async function corregir(id: string, cambios: Record<string, unknown>): Promise<{ status: number; body: Alta }> {
+  const r = await fetch(`${base}/alta-manual/${id}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...FORMULARIO, ...cambios }),
+  });
+  return { status: r.status, body: (await r.json()) as Alta };
+}
+
+test('should_correct_what_was_typed_and_forget_the_wrong_link', async () => {
+  // Arrange: con el enlace de otra licitación
+  const { id } = (await anadir()).body;
+  const bueno = ficha('Zz+/cdEFghIJklMNopQRst==');
+
+  // Act
+  const r = await corregir(id!, { enlace: bueno, titulo: 'Título bueno', fecha_limite: '2099-03-01T10:00', cpvs: [] });
+
+  // Assert
+  assert.deepEqual([r.status, r.body.id], [200, id]);
+  const l = obtenerLicitacion(db, id!)!;
+  assert.deepEqual(
+    [l.titulo, l.fecha_limite, l.url, l.cpvs, l.fuente],
+    ['Título bueno', '2099-03-01T10:00:00', bueno, '', 'manual'],
+  );
+  assert.equal(guardarDeFuente(db, oficial()).guardado, 'nueva', 'la del enlace equivocado es otra licitación');
+  assert.equal(guardarDeFuente(db, { ...oficial(), url: bueno }).id, id);
+});
+
+test('should_not_correct_what_an_official_source_has_already_brought', async () => {
+  // Arrange
+  const { id } = (await anadir()).body;
+  const otra = oficial({ url: ficha('Zz+/cdEFghIJklMNopQRst==') });
+  guardarDeFuente(db, otra);
+
+  // Act
+  const conEnlaceDeOtra = await corregir(id!, { enlace: otra.url });
+  guardarDeFuente(db, oficial());
+  const yaOficial = await corregir(id!, { titulo: 'Tarde' });
+
+  // Assert
+  assert.equal(conEnlaceDeOtra.status, 409);
+  assert.match(conEnlaceDeOtra.body.message!, /ese enlace/);
+  assert.equal(yaOficial.status, 409);
+  assert.equal(obtenerLicitacion(db, id!)!.titulo, 'Servicio de panel de datos turísticos');
+  assert.equal((await corregir('x-000000000000', {})).status, 404);
+  assert.equal((await corregir(otra.id, {})).status, 409, 'la que nunca se añadió a mano, tampoco');
+});
