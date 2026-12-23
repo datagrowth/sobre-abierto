@@ -374,11 +374,8 @@ export function listaRevision(
   // Se calculan al pedirlos: por encaje o por temática, en todas las de la pestaña; el resto, solo en la página.
   const encaje = encajesDe(db, porPlazo, ahoraMs);
   const afinidad = afinidadesDe(db, porPlazo, ahoraMs);
-  const vistas = {
-    cierre: () => porPlazo,
-    encaje: () => ordenadas(porPlazo, (r) => encaje(r)?.valor ?? null, sentido),
-    tematica: () => ordenadas(porPlazo, (r) => afinidad(r).valor, sentido),
-  }[campo]();
+  const valor = (r: Fila) => (campo === 'encaje' ? (encaje(r)?.valor ?? null) : afinidad(r).valor);
+  const vistas = campo === 'cierre' ? porPlazo : ordenadas(porPlazo, valor, sentido);
   const pagina = vistas.slice(desde, desde + f.limite);
   return {
     total: vistas.length,
