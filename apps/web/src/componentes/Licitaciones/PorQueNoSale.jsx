@@ -1,8 +1,7 @@
 // Oportunidades, con texto escrito y sin resultados: dónde está lo que se buscaba, qué filtro lo dejó fuera o que nunca
 // llegó, con el enlace para seguir desde ahí.
 import { licitacionesApi } from '../../lib/licitacionesApi';
-import { plural } from '../../lib/formato';
-import { accionDonde, explicacion } from '../../lib/porQueNoSale';
+import { accionDonde, explicacion, titular } from '../../lib/porQueNoSale';
 import { ir } from '../../hooks/useRuta';
 import useCarga from '../../hooks/useCarga';
 import { Aviso, Boton, Esqueleto, Vacio } from '../ui';
@@ -38,7 +37,7 @@ function Explicada({ x, onAbrir, onPestana }) {
         </span>
       </span>
       {accion && (
-        <Boton tamano="pequeno" onClick={() => (accion.pestana ? onPestana(accion.pestana) : ir('pipeline'))}>
+        <Boton tamano="pequeno" onClick={() => (accion.ruta ? ir(...accion.ruta) : onPestana(accion.pestana))}>
           {accion.texto}
         </Boton>
       )}
@@ -46,32 +45,14 @@ function Explicada({ x, onAbrir, onPestana }) {
   );
 }
 
-/** consulta: la de GET /revision que no ha dado nada. Con otra consulta, móntalo de nuevo (key). */
-export default function PorQueNoSale({ consulta, texto, version, onPestana, onAbrir }) {
-  const carga = useCarga(() => licitacionesApi.porQueNoSale(consulta), [consulta], version);
-  if (carga.kind === 'loading') return <Esqueleto lineas={3} etiqueta="Mirando dónde está…" />;
-  if (carga.kind === 'error')
-    return (
-      <Aviso tono="error">
-        No sale nada con «{texto}», y no se ha podido mirar por qué: {carga.message}
-      </Aviso>
-    );
-  const { total, items } = carga.data;
-  if (!total)
-    return (
-      <Vacio
-        testid="por-que-no-sale"
-        titulo={`No hemos recibido ninguna licitación con «${texto}»`}
-        texto={`Prueba con el número de expediente o con menos palabras. ${RECUPERAR}`}
-        accion={<BotonRecuperar />}
-      />
-    );
+function Guardadas({ texto, total, items, onPestana, onAbrir }) {
+  const todas = total === items.length;
   return (
     <section data-testid="por-que-no-sale" aria-labelledby="por-que-titulo" className="grid grid-cols-1 gap-2 py-3">
       <h3 id="por-que-titulo" className="m-0 text-bloque font-bold text-tinta">
-        «{texto}» no sale aquí, pero {total === 1 ? 'la tenemos guardada' : `hay ${plural(total, 'guardada')}`}
+        {titular(texto, total)}
       </h3>
-      {total > items.length && (
+      {!todas && (
         <p className="m-0 text-tabla text-tinta-2">
           Estas son las {items.length} primeras. Afina el texto para ver otras.
         </p>
@@ -81,12 +62,47 @@ export default function PorQueNoSale({ consulta, texto, version, onPestana, onAb
           <Explicada key={x.id} x={x} onAbrir={onAbrir} onPestana={onPestana} />
         ))}
       </ul>
-      <p className="m-0 text-tabla text-tinta-2">
-        ¿{total === 1 ? 'No es esta' : 'No es ninguna de estas'}? Entonces no la hemos recibido. {RECUPERAR}
-      </p>
-      <div>
-        <BotonRecuperar />
-      </div>
+      {todas && (
+        <>
+          <p className="m-0 text-tabla text-tinta-2">
+            ¿{total === 1 ? 'No es esta' : 'No es ninguna de estas'}? Entonces puede que no la hayamos recibido.{' '}
+            {RECUPERAR}
+          </p>
+          <div>
+            <BotonRecuperar />
+          </div>
+        </>
+      )}
     </section>
+  );
+}
+
+/** consulta: la de la lista que no ha dado nada (consultaPorQueNoSale). Con otra consulta, móntalo de nuevo (key). */
+export default function PorQueNoSale({ consulta, texto, version, onPestana, onAbrir }) {
+  const carga = useCarga(() => licitacionesApi.porQueNoSale(consulta), [consulta], version);
+  if (carga.kind === 'error')
+    return (
+      <Aviso tono="error">
+        No sale nada con «{texto}», y no se ha podido mirar por qué: {carga.message}
+      </Aviso>
+    );
+  const datos = carga.kind === 'ready' ? carga.data : null;
+  return (
+    <div>
+      {/* Está desde el principio para que un lector de pantalla diga el resultado al llegar. */}
+      <p role="status" className="sr-only">
+        {datos && titular(texto, datos.total)}
+      </p>
+      {!datos && <Esqueleto lineas={3} etiqueta="Mirando dónde está…" />}
+      {datos?.total === 0 && (
+        <Vacio
+          testid="por-que-no-sale"
+          titulo={titular(texto, 0)}
+          texto={`Prueba con el número de expediente o con menos palabras. ${RECUPERAR}`}
+          accion={<BotonRecuperar />}
+        />
+      )}
+      {datos?.total > 0 && <Guardadas {...datos} texto={texto} onPestana={onPestana} onAbrir={onAbrir} />}
+    </div>
   );
 }

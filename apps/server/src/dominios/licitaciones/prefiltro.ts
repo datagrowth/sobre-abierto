@@ -130,7 +130,18 @@ export function abiertaOSinPlazo(
 
 /** Por qué una licitación no pasa: la regla y el dato suyo que la incumple (null si no lo publica). */
 export type MotivoFuera = {
-  codigo: 'cerrada' | 'retirada' | 'sin_plazo' | 'tema' | 'importe' | 'tipo' | 'comunidad' | 'palabras' | 'idioma';
+  // tema_lotes: el contrato es del tema, pero deciden sus lotes y ninguno lo es.
+  codigo:
+    | 'cerrada'
+    | 'retirada'
+    | 'sin_plazo'
+    | 'tema'
+    | 'tema_lotes'
+    | 'importe'
+    | 'tipo'
+    | 'comunidad'
+    | 'palabras'
+    | 'idioma';
   valor: string | number | null;
 };
 
@@ -266,6 +277,11 @@ function porCerrada(l: Candidata, ahoraMs: number): MotivoFuera[] {
   return [plazo ? { codigo: 'cerrada', valor: plazo } : { codigo: 'sin_plazo', valor: null }];
 }
 
+function porTema(f: FiltrosData, l: Candidata): MotivoFuera {
+  if (encaje(f, l.cpvs, [l.titulo])) return { codigo: 'tema_lotes', valor: null };
+  return { codigo: 'tema', valor: l.cpvs.split(',').filter(Boolean).join(',') || null };
+}
+
 /**
  * Todo lo que deja fuera a una licitación, con las mismas reglas que evaluarConLotes: vacío si pasa. `exigeTema`: sin CPV
  * ni palabras no pasa nada (el prefiltro) o vale cualquier tema (la lista de Oportunidades, pasaSinTema).
@@ -278,7 +294,7 @@ export function motivosFuera(f: FiltrosData, l: Candidata, ahoraMs = Date.now(),
   const total = l.presupuesto_sin_iva ?? null;
   return [
     ...porCerrada(l, ahoraMs),
-    ...(fueraDeTema ? [{ codigo: 'tema' as const, valor: l.cpvs.split(',').find(Boolean) ?? null }] : []),
+    ...(fueraDeTema ? [porTema(f, l)] : []),
     // Con el total dentro del rango, lo que no cabe son sus lotes.
     ...(cabe ? [] : [{ codigo: 'importe' as const, valor: dentroDeImporte(f, total) ? null : total }]),
     ...reglasIncumplidas(f, l),

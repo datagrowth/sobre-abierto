@@ -93,6 +93,24 @@ test('should_name_the_filter_that_left_it_out_and_open_its_ficha @movil', async 
   await expect(page).toHaveURL(/#\/licitacion\/p-3$/);
 });
 
+test('should_not_say_it_never_arrived_when_there_are_more_than_the_ones_shown', async ({ page }) => {
+  // Arrange
+  await servirSinResultados(page, [guardada('p-1', 'presentadas'), guardada('p-2', 'pipeline')], 8);
+
+  // Act
+  await buscar(page, 'faros');
+
+  // Assert: la que se busca puede ser cualquiera de las otras seis
+  const aviso = page.getByTestId('por-que-no-sale');
+  await expect(aviso).toContainText('Estas son las 2 primeras. Afina el texto para ver otras.');
+  await expect(aviso).not.toContainText('recibido');
+  await expect(aviso.getByRole('button', { name: 'Recuperar un intervalo' })).toHaveCount(0);
+
+  // Act y Assert: lo ya resuelto se ve en Presentadas, no en el tablero
+  await aviso.getByRole('button', { name: 'Ver Presentadas' }).click();
+  await expect(page).toHaveURL(/#\/pipeline\/presentadas$/);
+});
+
 test('should_say_it_never_arrived_and_where_to_recover_it', async ({ page }) => {
   // Arrange
   await servirSinResultados(page, []);
@@ -102,7 +120,7 @@ test('should_say_it_never_arrived_and_where_to_recover_it', async ({ page }) => 
 
   // Assert
   const aviso = page.getByTestId('por-que-no-sale');
-  await expect(aviso.getByRole('heading')).toHaveText('No hemos recibido ninguna licitación con «EXP 7/2026»');
+  await expect(aviso.getByRole('heading')).toHaveText('No hay ninguna licitación guardada con «EXP 7/2026»');
   await aviso.getByRole('button', { name: 'Recuperar un intervalo' }).click();
   await expect(page).toHaveURL(/#\/ajustes\/fuentes$/);
 });
@@ -132,5 +150,34 @@ test('should_say_the_explanation_failed_instead_of_saying_it_never_arrived', asy
 
   // Assert
   await expect(page.getByRole('alert')).toContainText('No sale nada con «faros», y no se ha podido mirar por qué');
-  await expect(page.getByText('No hemos recibido')).toHaveCount(0);
+  await expect(page.getByText('No hay ninguna licitación guardada')).toHaveCount(0);
+});
+
+test('should_keep_the_explanation_when_the_answer_to_an_older_search_arrives_late', async ({ page }) => {
+  // Arrange: la lista de «fa» tarda más que la de «faros»
+  await servirSinResultados(page, [guardada('p-1', 'pipeline')]);
+  let soltar;
+  const espera = new Promise((r) => (soltar = r));
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/revision' && url.searchParams.get('texto') === 'fa',
+    async (route) => {
+      await espera;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(VACIA) });
+    },
+  );
+  const deFa = (r) => r.url().includes('/revision?') && new URL(r.url()).searchParams.get('texto') === 'fa';
+  const pedida = page.waitForRequest(deFa);
+  await buscar(page, 'fa');
+  await pedida;
+  await page.getByRole('searchbox', { name: 'Buscar oportunidades' }).fill('faros');
+  await expect(page.getByTestId('por-que-p-1')).toBeVisible();
+
+  // Act
+  const tardia = page.waitForResponse(deFa);
+  soltar();
+  await (await tardia).finished();
+
+  // Assert
+  await expect(page.getByText('Buscando…')).toHaveCount(0);
+  await expect(page.getByTestId('por-que-p-1')).toBeVisible();
 });

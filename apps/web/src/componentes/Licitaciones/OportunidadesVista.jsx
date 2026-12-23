@@ -23,6 +23,7 @@ import {
   anadirEtiqueta,
   conPagina,
   consultaDesiertas,
+  consultaPorQueNoSale,
   consultaRevision,
   filtrosIniciales,
   etiquetaCpv,
@@ -38,6 +39,7 @@ import {
 import usePersistente from '../../hooks/usePersistente';
 import { ir } from '../../hooks/useRuta';
 import useAnchoPantalla from '../../hooks/useAnchoPantalla';
+import usePeticionVigente from '../../hooks/usePeticionVigente';
 import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Tabla, Vacio } from '../ui';
 import DescarteTipificado from './DescarteTipificado';
 import GuardarBusqueda from './GuardarBusqueda';
@@ -76,24 +78,27 @@ function useFiltros() {
 }
 
 // Las páginas vistas se recargan juntas (un evento o Aplicar no devuelven a las 50 primeras);
-// otra pestaña, búsqueda o filtro vuelven a la primera.
+// otra pestaña, búsqueda o filtro vuelven a la primera. Una respuesta que llega tarde no pisa la de la última consulta.
 function useRevision(consulta, version, activa) {
   const [carga, setCarga] = useState({ kind: 'loading' });
   const paginas = useRef(1);
   const anterior = useRef(null);
+  const nuevaPeticion = usePeticionVigente();
   const pedir = useCallback(
     (n) => {
       if (!activa) return Promise.resolve();
+      const vigente = nuevaPeticion();
       const pedidas = Array.from({ length: n }, (_, i) => licitacionesApi.revision(conPagina(consulta, i + 1)));
       return Promise.all(pedidas).then(
         (ps) => {
+          if (!vigente()) return;
           paginas.current = n;
           setCarga({ kind: 'ready', data: unirPaginas(ps), consulta });
         },
-        (e) => setCarga({ kind: 'error', message: e.message }),
+        (e) => vigente() && setCarga({ kind: 'error', message: e.message }),
       );
     },
-    [consulta, activa],
+    [consulta, activa, nuevaPeticion],
   );
   useEffect(() => {
     const n = anterior.current === pedir ? paginas.current : 1;
@@ -595,12 +600,13 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
   }, [texto]);
   // En Desiertas se sigue pidiendo Por revisar: da las cuentas de las demás pestañas (y no se vuelve a pedir al volver).
   const deDesiertas = pestana === 'desiertas';
-  const consulta = consultaRevision({
+  const buscado = {
     pestana: deDesiertas ? PESTANA_INICIAL : pestana,
     texto: busqueda,
     pliegos: enPliegos,
     filtros: f.filtros,
-  });
+  };
+  const consulta = consultaRevision(buscado);
   const { carga, cargar, verMas } = useRevision(consulta, version, f.listos);
   const [descartando, setDescartando] = useState(null);
   const aplicar = useAplicar(cargar);
@@ -717,7 +723,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
             (carga.consulta === consulta ? (
               <PorQueNoSale
                 key={consulta}
-                consulta={consulta}
+                consulta={consultaPorQueNoSale(buscado)}
                 texto={busqueda.trim()}
                 version={version}
                 onPestana={onPestana}

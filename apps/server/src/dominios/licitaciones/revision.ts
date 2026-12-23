@@ -395,8 +395,8 @@ export function motivosOcultas(
       ...(f.comunidad?.length && !f.comunidad.some((c) => r.nuts?.startsWith(c))
         ? [{ codigo: 'comunidad' as const, valor: r.nuts }]
         : []),
-      // La opinión solo se elige en «Por revisar»: no esconde lo de las demás pestañas.
-      ...(f.opinion && f.pestana === r.pestana && !f.opinion.includes(opinion)
+      // La opinión solo se elige en «Por revisar», aunque se busque desde otra: no esconde lo de las demás pestañas.
+      ...(f.opinion && r.pestana === 'por_revisar' && !f.opinion.includes(opinion)
         ? [{ codigo: 'opinion' as const, valor: opinion }]
         : []),
       ...(valoraciones.pasa(r) ? [] : [{ codigo: 'valoracion' as const, valor: null }]),

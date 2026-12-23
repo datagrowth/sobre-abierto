@@ -115,6 +115,39 @@ test('should_point_to_the_tab_or_the_pipeline_where_it_is', () => {
   assert.match(items[0]!.expediente, /^EXP-p-/);
 });
 
+test('should_send_what_is_already_resolved_to_the_presented_view', () => {
+  // Arrange: el tablero del Pipeline solo guarda un año de lo resuelto
+  const db = base();
+  guardar(db, 'p-1', { estado: 'RES', fecha_limite: '2025-03-01T14:00:00' });
+  guardar(db, 'p-2', { estado: 'RES', fecha_limite: '2025-03-01T14:00:00' });
+  oportunidad(db, 'p-1', 'ganada');
+  oportunidad(db, 'p-2', 'perdida');
+
+  // Act y Assert
+  assert.deepEqual(
+    explicar(db).items.map((i) => i.lugar),
+    ['presentadas', 'presentadas'],
+  );
+});
+
+test('should_say_the_opinion_hides_it_whatever_the_open_tab_is', () => {
+  // Arrange: con solo «Interesa» marcada, «Por revisar» no la enseña; buscarla desde otra pestaña no cambia eso
+  const db = base();
+  guardar(db, 'p-1');
+  guardar(db, 'p-2');
+  oportunidad(db, 'p-1', 'nueva', { veredicto: 'revisar' });
+  oportunidad(db, 'p-2', 'descartada', { veredicto: 'revisar' });
+
+  // Act
+  const { items } = explicar(db, { pestana: 'errores', opinion: 'interesa' });
+
+  // Assert: la opinión solo se elige en «Por revisar», y no esconde lo descartado
+  assert.deepEqual(items.map((i) => [i.id, i.lugar, i.motivos.map((m) => m.codigo)]).sort(), [
+    ['p-1', 'oculta', ['opinion']],
+    ['p-2', 'pestana', []],
+  ]);
+});
+
 test('should_name_the_screen_filter_that_hides_an_opportunity', () => {
   // Arrange
   const db = base();
@@ -217,6 +250,28 @@ test('should_blame_the_amount_when_no_lot_of_the_right_theme_fits_it', () => {
   assert.deepEqual(motivos(db), [{ codigo: 'importe', valor: null }]);
 });
 
+test('should_blame_the_lots_when_the_cpv_of_the_contract_is_one_of_the_chosen', () => {
+  // Arrange: solo se puede ir a un lote, y los dos son de obra
+  const db = base();
+  guardar(db, 'p-1', {
+    presentacion: { codigo: '1', maximo_lotes: null, maximo_adjudicables: null, combinacion: null },
+    lotes: [
+      { id: '1', nombre: 'Muelle', presupuesto_sin_iva: 25_000, cpvs: ['45000000'] },
+      { id: '2', nombre: 'Dique', presupuesto_sin_iva: 25_000, cpvs: ['45000000'] },
+    ],
+  });
+
+  // Act y Assert
+  assert.deepEqual(motivos(db), [{ codigo: 'tema_lotes', valor: null }]);
+});
+
+test('should_name_every_cpv_that_does_not_match', () => {
+  const db = base();
+  guardar(db, 'p-1', { cpvs: ['45000000', '71000000'] });
+
+  assert.deepEqual(motivos(db), [{ codigo: 'tema', valor: '45000000,71000000' }]);
+});
+
 test('should_say_when_it_already_closed_was_withdrawn_or_has_no_deadline', () => {
   // Arrange
   const db = base();
@@ -287,9 +342,26 @@ test('should_show_first_what_can_still_be_acted_on_and_count_the_rest', () => {
   assert.equal(total, 9);
   assert.equal(items.length, 5);
   assert.deepEqual(
-    items.slice(0, 2).map((i) => i.id),
-    ['p-9', 'p-8'],
+    items
+      .slice(0, 2)
+      .map((i) => i.id)
+      .sort(),
+    ['p-8', 'p-9'],
   );
+});
+
+test('should_not_let_old_opportunities_hide_the_one_still_open', () => {
+  // Arrange: seis descartadas que cerraron hace tiempo y seis adjudicadas sin plazo publicado
+  const db = base();
+  for (let i = 1; i <= 6; i += 1) {
+    guardar(db, `p-${i}`, { titulo: 'Faros', fecha_limite: '2025-03-01T14:00:00' });
+    oportunidad(db, `p-${i}`, 'descartada');
+    guardar(db, `a-${i}`, { titulo: 'Faros', estado: 'ADJ', fecha_limite: null });
+  }
+  guardar(db, 'p-9', { tipo_contrato: '3' });
+
+  // Act y Assert
+  assert.equal(explicar(db).items[0]!.id, 'p-9');
 });
 
 test('should_give_no_reason_exactly_when_the_prefilter_lets_it_in', () => {

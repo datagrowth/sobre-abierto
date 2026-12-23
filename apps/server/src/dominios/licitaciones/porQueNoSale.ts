@@ -3,7 +3,7 @@ import type * as indice from '../../biblioteca/motor/documentos/almacen.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 import { buscar, Busqueda, consultaFts, type ResultadoBusqueda } from './buscador.js';
 import { desiertasQuePasan } from './desiertas/lista.js';
-import { leerFiltros, motivosFuera } from './prefiltro.js';
+import { abiertaOSinPlazo, leerFiltros, motivosFuera } from './prefiltro.js';
 import {
   filtrosDe,
   FiltroRevision,
@@ -27,7 +27,8 @@ const MAX_ENCONTRADAS = 5000;
 type Donde = {
   // pestana: sale ahí con los filtros de ahora. oculta: es de esa pestaña, pero la esconde la pantalla. fuera: está
   // guardada y no entró en Oportunidades; sin motivos, cumple los filtros de Ajustes y entra en la próxima vuelta.
-  lugar: 'pestana' | 'oculta' | 'pipeline' | 'fuera';
+  // presentadas: ganada o perdida; el tablero del Pipeline solo guarda un año de lo resuelto.
+  lugar: 'pestana' | 'oculta' | 'pipeline' | 'presentadas' | 'fuera';
   pestana: PestanaRevision | 'desiertas' | null;
   motivos: MotivoOculta[];
 };
@@ -56,7 +57,7 @@ export function porQueNoSale(
       (d) => d.licitacion_id,
     ),
   );
-  const elegidas = lasPrimeras(items, enDesiertas, horaLocalEspana(ahoraMs));
+  const elegidas = lasPrimeras(db, items, enDesiertas, horaLocalEspana(ahoraMs));
   const ocultas = motivosOcultas(
     db,
     f,
@@ -65,9 +66,10 @@ export function porQueNoSale(
   );
   const deAjustes = leerFiltros(db);
   const fila = db.prepare('SELECT * FROM licitaciones WHERE id = ?');
-  const dondeEsta = (id: string, esOportunidad: boolean): Donde => {
+  const dondeEsta = (id: string, estado: string | null): Donde => {
     const enPestana = ocultas.get(id);
-    if (esOportunidad && !enPestana) return { lugar: 'pipeline', pestana: null, motivos: [] };
+    if (estado === 'ganada' || estado === 'perdida') return { lugar: 'presentadas', pestana: null, motivos: [] };
+    if (estado !== null && !enPestana) return { lugar: 'pipeline', pestana: null, motivos: [] };
     if (enPestana && !enPestana.motivos.length) return { lugar: 'pestana', ...enPestana };
     if (enDesiertas.has(id)) return { lugar: 'pestana', pestana: 'desiertas', motivos: [] };
     if (enPestana) return { lugar: 'oculta', ...enPestana };
@@ -81,21 +83,26 @@ export function porQueNoSale(
     total,
     items: elegidas.map(({ id, titulo, organo, expediente, estado }) => ({
       ...{ id, titulo, organo, expediente },
-      ...dondeEsta(id, estado !== null),
+      ...dondeEsta(id, estado),
     })),
   };
 }
 
-// Por delante lo que ya es una oportunidad; luego lo que aún está en plazo o en Desiertas, y al final lo cerrado. Dentro
-// de cada grupo, lo más parecido a lo escrito.
-function lasPrimeras(items: ResultadoBusqueda['items'], enDesiertas: Set<string>, ahora: string) {
-  const grupo = (x: (typeof items)[number]): number => {
-    if (x.estado !== null) return 0;
-    return enDesiertas.has(x.id) || !x.fecha_limite || x.fecha_limite > ahora ? 1 : 2;
-  };
-  return items
-    .map((x) => ({ x, grupo: grupo(x) }))
-    .sort((a, b) => a.grupo - b.grupo)
-    .slice(0, MAX_EXPLICADAS)
-    .map(({ x }) => x);
+const EN_CURSO = new Set(['en_preparacion', 'presentada']);
+
+// Por delante lo que aún se puede mover: sigue abierta, está en Desiertas o es una oferta en curso. Dentro de cada grupo,
+// lo más parecido a lo escrito.
+function lasPrimeras(db: Db, items: ResultadoBusqueda['items'], enDesiertas: Set<string>, ahora: string) {
+  const leer = db.prepare('SELECT estado, fecha_limite, borrada_en FROM licitaciones WHERE id = ?');
+  const seMueve = (x: (typeof items)[number]): boolean =>
+    EN_CURSO.has(x.estado ?? '') ||
+    enDesiertas.has(x.id) ||
+    abiertaOSinPlazo(leer.get(x.id) as Pick<FilaLicitacion, 'estado' | 'fecha_limite' | 'borrada_en'>, ahora);
+  const primero: typeof items = [];
+  const despues: typeof items = [];
+  for (const x of items) {
+    (seMueve(x) ? primero : despues).push(x);
+    if (primero.length === MAX_EXPLICADAS) break;
+  }
+  return [...primero, ...despues].slice(0, MAX_EXPLICADAS);
 }
