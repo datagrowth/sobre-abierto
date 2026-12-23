@@ -6,6 +6,12 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- **El buscador de Oportunidades explica por qué no sale algo**: si está en otra pestaña o en el Pipeline, qué filtro la dejó
+  fuera (los de la pantalla y los de Ajustes, por separado), si ya cerró o si nunca se ha recibido. Antes solo decía que no
+  había nada.
+
 ### Corregido
 
 - Los filtros de Oportunidades ya no se meten en la tabla: con un CPV o una palabra larga, toda la columna se ensanchaba. Ahora

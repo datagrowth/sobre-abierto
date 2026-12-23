@@ -1,7 +1,7 @@
 // Prefiltro determinista: amplio a propósito (no perder nada); la IA criba después.
 import { z } from 'zod';
 import { IDIOMAS, IDIOMAS_DETECTABLES, idiomaDelTexto } from '../../nucleo/idioma.js';
-import { ESTADOS_ABIERTOS } from './placsp/codigos.js';
+import { ESTADOS_ABIERTOS, nombreDe, TIPOS_CONTRATO } from './placsp/codigos.js';
 import { cpvsTexto, type Db, type FilaLicitacion } from './store.js';
 import {
   eurosTexto,
@@ -128,15 +128,31 @@ export function abiertaOSinPlazo(
   return ESTADOS_ABIERTOS.has(l.estado) && !l.borrada_en && (!l.fecha_limite || l.fecha_limite > ahora);
 }
 
-// Las reglas que no dependen del plazo: tipo, territorio, palabras que descartan e idioma.
-function cumpleReglas(f: FiltrosData, l: Pick<FilaLicitacion, 'titulo' | 'tipo_contrato' | 'nuts'>): boolean {
-  if (f.tipos_contrato.length && !f.tipos_contrato.includes(l.tipo_contrato ?? '')) return false;
-  if (f.nuts_prefijos.length && !f.nuts_prefijos.some((p) => (l.nuts ?? '').startsWith(p))) return false;
+/** Por qué una licitación no pasa: la regla y el dato suyo que la incumple (null si no lo publica). */
+export type MotivoFuera = {
+  codigo: 'cerrada' | 'retirada' | 'sin_plazo' | 'tema' | 'importe' | 'tipo' | 'comunidad' | 'palabras' | 'idioma';
+  valor: string | number | null;
+};
+
+// Las reglas que no dependen del plazo: tipo, territorio, palabras que descartan e idioma. De una en una, para no seguir
+// mirando (el idioma cuesta) cuando solo importa si las cumple.
+function* reglasIncumplidas(
+  f: FiltrosData,
+  l: Pick<FilaLicitacion, 'titulo' | 'tipo_contrato' | 'nuts'>,
+): Generator<MotivoFuera> {
+  if (f.tipos_contrato.length && !f.tipos_contrato.includes(l.tipo_contrato ?? ''))
+    yield { codigo: 'tipo', valor: nombreDe(TIPOS_CONTRATO, l.tipo_contrato) };
+  if (f.nuts_prefijos.length && !f.nuts_prefijos.some((p) => (l.nuts ?? '').startsWith(p)))
+    yield { codigo: 'comunidad', valor: l.nuts };
   const titulo = normalizar(l.titulo);
-  if (normalizadas(f.excluir_palabras).some((p) => titulo.includes(p))) return false;
+  const descarta = normalizadas(f.excluir_palabras).findIndex((p) => titulo.includes(p));
+  if (descarta >= 0) yield { codigo: 'palabras', valor: f.excluir_palabras[descarta]! };
   const idioma = f.excluir_idiomas.length ? idiomaDelTexto(l.titulo) : null;
-  return !(idioma && (f.excluir_idiomas as string[]).includes(idioma));
+  if (idioma && (f.excluir_idiomas as string[]).includes(idioma)) yield { codigo: 'idioma', valor: idioma };
 }
+
+const cumpleReglas = (f: FiltrosData, l: Parameters<typeof reglasIncumplidas>[1]): boolean =>
+  reglasIncumplidas(f, l).next().done === true;
 
 function admisible(f: FiltrosData, l: Candidata, ahoraMs: number): boolean {
   return sigueAbierta(l, ahoraMs) && cumpleReglas(f, l);
@@ -212,7 +228,10 @@ function cabenTodos(l: Candidata, lotes: LoteDatos[]): boolean {
  * se mira el total del contrato.
  */
 export function evaluarConLotes(f: FiltrosData, l: Candidata, ahoraMs = Date.now()): Encaje | null {
-  if (!admisible(f, l, ahoraMs)) return null;
+  return admisible(f, l, ahoraMs) ? encajePorTemaEImporte(f, l) : null;
+}
+
+function encajePorTemaEImporte(f: FiltrosData, l: Candidata): Encaje | null {
   const lotes = l.datos ? lotesDeDatos(l.datos) : [];
   if (!lotes.length) return encajeTotal(f, l, null);
   if (l.presentacion_lotes === TODOS_LOS_LOTES) return encajeTotal(f, l, 'hay que presentarse a todos los lotes');
@@ -227,11 +246,43 @@ export function evaluarConLotes(f: FiltrosData, l: Candidata, ahoraMs = Date.now
  * admisible y, por importe, algún lote suelto o el contrato entero.
  */
 export function pasaSinTema(f: FiltrosData, l: Candidata, ahoraMs = Date.now()): boolean {
-  if (!admisible(f, l, ahoraMs)) return false;
+  return admisible(f, l, ahoraMs) && cabePorImporte(f, l);
+}
+
+function cabePorImporte(f: FiltrosData, l: Candidata): boolean {
   const lotes = l.datos ? lotesDeDatos(l.datos) : [];
   const total = l.presupuesto_sin_iva ?? null;
   if (!lotes.length || l.presentacion_lotes === TODOS_LOS_LOTES) return dentroDeImporte(f, total);
   return lotes.some((lote) => loteEnRango(f, lote, total)) || (cabenTodos(l, lotes) && dentroDeImporte(f, total));
+}
+
+// Lo que hace que no siga abierta (sigueAbierta), si es el caso.
+function porCerrada(l: Candidata, ahoraMs: number): MotivoFuera[] {
+  if (l.borrada_en) return [{ codigo: 'retirada', valor: l.borrada_en }];
+  if (sigueAbierta(l, ahoraMs)) return [];
+  const plazo = plazoDeEntrada(l);
+  if (!ESTADOS_ABIERTOS.has(l.estado))
+    return [{ codigo: 'cerrada', valor: plazo && plazo <= horaLocalEspana(ahoraMs) ? plazo : null }];
+  return [plazo ? { codigo: 'cerrada', valor: plazo } : { codigo: 'sin_plazo', valor: null }];
+}
+
+/**
+ * Todo lo que deja fuera a una licitación, con las mismas reglas que evaluarConLotes: vacío si pasa. `exigeTema`: sin CPV
+ * ni palabras no pasa nada (el prefiltro) o vale cualquier tema (la lista de Oportunidades, pasaSinTema).
+ */
+export function motivosFuera(f: FiltrosData, l: Candidata, ahoraMs = Date.now(), exigeTema = true): MotivoFuera[] {
+  const conTema = exigeTema || f.cpv_prefijos.length > 0 || f.palabras.length > 0;
+  const fueraDeTema = conTema && !encajePorTemaEImporte({ ...f, importe_min: null, importe_max: null }, l);
+  // Siendo del tema, el importe es el de los lotes que lo son.
+  const cabe = conTema && !fueraDeTema ? encajePorTemaEImporte(f, l) !== null : cabePorImporte(f, l);
+  const total = l.presupuesto_sin_iva ?? null;
+  return [
+    ...porCerrada(l, ahoraMs),
+    ...(fueraDeTema ? [{ codigo: 'tema' as const, valor: l.cpvs.split(',').find(Boolean) ?? null }] : []),
+    // Con el total dentro del rango, lo que no cabe son sus lotes.
+    ...(cabe ? [] : [{ codigo: 'importe' as const, valor: dentroDeImporte(f, total) ? null : total }]),
+    ...reglasIncumplidas(f, l),
+  ];
 }
 
 /**

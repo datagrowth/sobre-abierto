@@ -31,6 +31,23 @@ cumplan; cada persona ve las suyas en **Ajustes › Avisos** (con cuántas nueva
 pausar, borrar y «Ver en Oportunidades», que abre la lista con esa búsqueda). Una fila abre la ficha
 en su página.
 
+### Si lo que buscas no sale
+
+Con texto escrito y sin resultados, la lista busca lo mismo entre todo lo guardado y dice qué ha pasado con cada licitación,
+con el enlace a su ficha:
+
+- **Está en otra pestaña o en el Pipeline**, con un botón para ir. La búsqueda sigue escrita al cambiar de pestaña.
+- **La esconden los filtros de esta pantalla**: es de esa pestaña y dice qué filtro no cumple. Se arregla a la izquierda.
+- **Los filtros de Ajustes la dejan fuera**: no llegó a entrar en Oportunidades, y dice por qué (CPV y palabras, importe,
+  comunidad, tipo de contrato, idioma o una palabra que descarta). Su ficha tiene **Seguir esta licitación** para meterla
+  igualmente.
+- **Ya cerró o se retiró**, con la fecha.
+- **No la hemos recibido**: no hay nada guardado con ese texto. Desde ahí se va a la recuperación de intervalos
+  ([El radar](radar.md#recuperar-un-periodo-de-interrupción)), por si se perdió al leerla.
+
+Enseña hasta cinco, por delante las que aún se pueden mover. Los motivos salen de las mismas reglas que filtran, con los
+filtros de ahora: si se cambiaron después, el motivo puede no ser el que la dejó fuera en su día.
+
 ## Qué puntúa
 
 Cada fila puede llevar una etiqueta con lo que puntúa el contrato: **Solo precio** (todo puntúa con fórmulas y todo es

@@ -10,6 +10,7 @@ import { COMUNIDADES, euros } from '../../lib/formato';
 import { cierreDeTarjeta } from '../../lib/pipelineFormato';
 import { errorDeProceso } from '../../lib/listaFormato';
 import { resumenEncaje } from '../../lib/encajeFormato';
+import { buscable } from '../../lib/porQueNoSale';
 import {
   AJUSTA_TUS_CPV,
   IDIOMAS,
@@ -42,6 +43,7 @@ import DescarteTipificado from './DescarteTipificado';
 import GuardarBusqueda from './GuardarBusqueda';
 import DescargarCsv from '../comun/DescargarCsv';
 import DesiertasVista from './DesiertasVista';
+import PorQueNoSale from './PorQueNoSale';
 
 function useFiltros() {
   const [filtros, setFiltros] = usePersistente('oportunidades.filtros.v2', null);
@@ -86,7 +88,7 @@ function useRevision(consulta, version, activa) {
       return Promise.all(pedidas).then(
         (ps) => {
           paginas.current = n;
-          setCarga({ kind: 'ready', data: unirPaginas(ps) });
+          setCarga({ kind: 'ready', data: unirPaginas(ps), consulta });
         },
         (e) => setCarga({ kind: 'error', message: e.message }),
       );
@@ -593,16 +595,13 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
   }, [texto]);
   // En Desiertas se sigue pidiendo Por revisar: da las cuentas de las demás pestañas (y no se vuelve a pedir al volver).
   const deDesiertas = pestana === 'desiertas';
-  const { carga, cargar, verMas } = useRevision(
-    consultaRevision({
-      pestana: deDesiertas ? PESTANA_INICIAL : pestana,
-      texto: busqueda,
-      pliegos: enPliegos,
-      filtros: f.filtros,
-    }),
-    version,
-    f.listos,
-  );
+  const consulta = consultaRevision({
+    pestana: deDesiertas ? PESTANA_INICIAL : pestana,
+    texto: busqueda,
+    pliegos: enPliegos,
+    filtros: f.filtros,
+  });
+  const { carga, cargar, verMas } = useRevision(consulta, version, f.listos);
   const [descartando, setDescartando] = useState(null);
   const aplicar = useAplicar(cargar);
   const datos = carga.kind === 'ready' ? carga.data : null;
@@ -710,7 +709,24 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               <Esqueleto lineas={5} etiqueta="Cargando desiertas…" />
             ))}
           {!deDesiertas && carga.kind === 'loading' && <Esqueleto lineas={5} etiqueta="Cargando oportunidades…" />}
-          {!deDesiertas && datos && datos.total === 0 && (
+          {!deDesiertas &&
+            datos &&
+            datos.total === 0 &&
+            buscable(busqueda) &&
+            // Hasta que llega la lista de lo que se acaba de escribir no se sabe si hay algo que explicar.
+            (carga.consulta === consulta ? (
+              <PorQueNoSale
+                key={consulta}
+                consulta={consulta}
+                texto={busqueda.trim()}
+                version={version}
+                onPestana={onPestana}
+                onAbrir={onAbrir}
+              />
+            ) : (
+              <Esqueleto lineas={3} etiqueta="Buscando…" />
+            ))}
+          {!deDesiertas && datos && datos.total === 0 && !buscable(busqueda) && (
             <Vacio
               titulo="Aún no hay oportunidades aquí"
               texto="Con estos filtros no queda ninguna. Quita algún filtro o ajusta tus CPV, importes y regiones en Ajustes: las nuevas llegan solas cada pocos minutos y las criba Hermes."

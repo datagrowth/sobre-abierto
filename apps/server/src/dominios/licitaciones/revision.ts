@@ -13,7 +13,14 @@ import { logger } from '../../nucleo/log.js';
 import { errorMessage } from '../../nucleo/result.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 import { ESTADOS, PROCEDIMIENTOS, nombreDe } from './placsp/codigos.js';
-import { abiertaOSinPlazo, evaluarConLotes, pasaSinTema, type FiltrosData } from './prefiltro.js';
+import {
+  abiertaOSinPlazo,
+  evaluarConLotes,
+  motivosFuera,
+  pasaSinTema,
+  type FiltrosData,
+  type MotivoFuera,
+} from './prefiltro.js';
 import { leerLotesInteres } from './lotes.js';
 import { SQL_CON_ERROR, tituloCorto } from './pipeline.js';
 import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion } from './valoracion.js';
@@ -25,7 +32,7 @@ import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion }
 const log = logger('licitaciones');
 
 const PESTANAS_REVISION = ['por_revisar', 'sin_cribar', 'errores', 'descartadas'] as const;
-type PestanaRevision = (typeof PESTANAS_REVISION)[number];
+export type PestanaRevision = (typeof PESTANAS_REVISION)[number];
 const OPINIONES = ['interesa', 'revisar', 'descartar'] as const;
 type Opinion = (typeof OPINIONES)[number];
 
@@ -238,7 +245,11 @@ function proximoPlazo(r: Fila, ahora: string): string {
   return (r.fecha_solicitud && r.fecha_solicitud >= ahora ? r.fecha_solicitud : r.fecha_limite) ?? SIN_PLAZO;
 }
 
-function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
+function filasCandidatas(
+  db: Db,
+  f: Pick<FiltroRevisionData, 'comunidad' | 'valoracion' | 'creada_desde'>,
+  ids: string[] = [],
+): Fila[] {
   const comunidades = f.comunidad ?? [];
   // Con `valoracion`, una que ya estaba en la lista puede ser nueva por la etiqueta que trajo su ficha o una versión de
   // la PLACSP: aquí se dejan pasar todas las que tienen algo de eso desde entonces, y valoracionesDe mira la fecha.
@@ -257,8 +268,9 @@ function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
     `(${PESTANA_SQL}) IS NOT NULL`,
     comunidades.length ? `(${comunidades.map(() => 'l.nuts LIKE ?').join(' OR ')})` : null,
     creadaDesde ? `(${llegada.join(' OR ')})` : null,
+    ids.length ? `l.id IN (${ids.map(() => '?').join(',')})` : null,
   ].filter(Boolean);
-  const args = [...comunidades.map((c) => `${c}%`), ...(creadaDesde ? llegada.map(() => creadaDesde) : [])];
+  const args = [...comunidades.map((c) => `${c}%`), ...(creadaDesde ? llegada.map(() => creadaDesde) : []), ...ids];
   return db
     .prepare(
       `SELECT l.rowid, l.id, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
@@ -358,6 +370,39 @@ export function listaRevision(
     opiniones,
     orden: porEncaje ? 'encaje' : 'plazo',
   };
+}
+
+/** Lo que esconde una oportunidad en la lista: una regla del prefiltro o un filtro que solo tiene la pantalla. */
+export type MotivoOculta = MotivoFuera | { codigo: 'opinion' | 'valoracion'; valor: string | null };
+
+/**
+ * De las oportunidades de `ids` que tienen pestaña (las demás están en el Pipeline), cuál es y qué filtros de la pantalla
+ * la esconden. Sin motivos, listaRevision la enseña en esa pestaña.
+ */
+export function motivosOcultas(
+  db: Db,
+  f: FiltroRevisionData,
+  ids: string[],
+  ahoraMs: number,
+): Map<string, { pestana: PestanaRevision; motivos: MotivoOculta[] }> {
+  if (!ids.length) return new Map();
+  const filtros = filtrosDe(f);
+  const valoraciones = valoracionesDe(db, f);
+  const motivosDe = (r: Fila): MotivoOculta[] => {
+    const opinion = opinionDe(r);
+    return [
+      ...(pedidaYAbierta(r, horaLocalEspana(ahoraMs)) ? [] : motivosFuera(filtros, r, ahoraMs, false)),
+      ...(f.comunidad?.length && !f.comunidad.some((c) => r.nuts?.startsWith(c))
+        ? [{ codigo: 'comunidad' as const, valor: r.nuts }]
+        : []),
+      // La opinión solo se elige en «Por revisar»: no esconde lo de las demás pestañas.
+      ...(f.opinion && f.pestana === r.pestana && !f.opinion.includes(opinion)
+        ? [{ codigo: 'opinion' as const, valor: opinion }]
+        : []),
+      ...(valoraciones.pasa(r) ? [] : [{ codigo: 'valoracion' as const, valor: null }]),
+    ];
+  };
+  return new Map(filasCandidatas(db, {}, ids).map((r) => [r.id, { pestana: r.pestana, motivos: motivosDe(r) }]));
 }
 
 // El encaje de las filas de una página (con el go/no-go de cada una, como la lista de antes): el
