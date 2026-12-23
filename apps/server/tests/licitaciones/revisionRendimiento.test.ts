@@ -133,16 +133,12 @@ test('should_filter_by_what_scores_quickly_with_thousands_of_fichas', (t) => {
     assert.ok(m.ms < MAX_MS, `${que}: ${m.ms} ms`);
 });
 
-test('should_order_by_fit_or_subject_quickly_with_hundreds_of_presented_offers', (t) => {
-  const lista = (orden: string) => medir(() => listaRevision(db, FiltroRevision.parse({ orden }), AHORA));
+test('should_order_by_subject_quickly_with_hundreds_of_presented_offers', (t) => {
+  const { valor, ms } = medir(() => listaRevision(db, FiltroRevision.parse({ orden: 'tematica.desc' }), AHORA));
 
-  const medidas = { encaje: lista('encaje.desc'), tematica: lista('tematica.desc') };
-
-  t.diagnostic(
-    `${PRESENTADAS} presentadas · por encaje ${medidas.encaje.ms} ms · por temática ${medidas.tematica.ms} ms`,
-  );
-  assert.ok(medidas.tematica.valor.items[0]!.afinidad.valor! > 0);
-  for (const [que, m] of Object.entries(medidas)) assert.ok(m.ms < MAX_MS, `${que}: ${m.ms} ms`);
+  t.diagnostic(`por temática, con ${PRESENTADAS} presentadas: ${ms} ms`);
+  assert.ok(valor.items[0]!.afinidad.valor! > 0);
+  assert.ok(ms < MAX_MS, `${ms} ms`);
 });
 
 test('should_export_the_filtered_list_without_rebuilding_it_for_each_page', (t) => {

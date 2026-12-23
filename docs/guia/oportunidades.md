@@ -154,12 +154,15 @@ encaje (saldría de su propia opinión).
 lleva la opinión de Hermes: una licitación muy de lo nuestro que Hermes descarte por solvencia sale baja en Encaje y alta aquí.
 
 - **El título pone hasta 60 puntos**: lo que se parece a la oferta presentada que más se le parece. Cuentan más las palabras poco
-  corrientes. No cuentan las del nombre del órgano, las islas ni las provincias, que dicen dónde es y no de qué.
+  corrientes. No cuentan las del nombre del órgano, salvo que sean el tema del otro contrato, ni las islas y las provincias,
+  que dicen dónde es y no de qué. Con títulos de dos o tres palabras se equivoca más.
 - **El CPV pone hasta 40**: 40 si es el mismo que uno del perfil de empresa o de lo presentado, 24 si coinciden las cuatro
   primeras cifras y 8 si coinciden las dos primeras.
-- **Con lotes** cuentan los de interés o, sin ellos, los del prefiltro; si no hay ninguno, todos. Vale el que más se parezca.
+- **Con lotes** cuentan los de interés o, sin ellos, los del prefiltro; si no hay ninguno o hay que ir a todos, todos.
+  Vale el que más se parezca.
 - **Si falta una de las dos partes, cuenta solo la otra**, y sin ninguna sale «—». El título no se compara con ofertas en otra
-  lengua: en una licitación en catalán, si no hemos presentado ninguna en catalán, cuenta solo el CPV.
+  lengua: en una licitación en catalán, si no hemos presentado ninguna en catalán, cuenta solo el CPV. De un título en dos
+  lenguas se lee cada una por su lado.
 
 Al pasar el ratón por el número se ve a qué oferta nuestra se parece más y cuántos puntos pone cada parte. El CSV lleva la columna
 **Temática (0-100)**.

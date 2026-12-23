@@ -538,6 +538,63 @@ test('should_measure_the_subject_of_the_lots_we_would_go_to', () => {
   assert.equal(titulo(), 'Título: 60 de 60');
 });
 
+test('should_measure_the_whole_contract_when_the_ficha_says_we_must_go_to_every_lot', () => {
+  // Arrange: la PLACSP no publica la regla, el prefiltro eligió un lote y la ficha dice que hay que ir a todos
+  const lotes = [
+    { id: '1', nombre: 'Encuestas de satisfacción a turistas', importe: 10_000 },
+    { id: '2', nombre: 'Suministro de carpas y escenarios', importe: 10_000 },
+  ];
+  const { db, ids } = conOportunidades([
+    { titulo: 'Encuestas de satisfacción a turistas', publicada: '2026-03-01', estado: 'presentada' },
+    { titulo: 'Asistencia para la feria', publicada: '2026-10-01', estado: 'nueva', lotes },
+  ]);
+  db.exec('UPDATE licitaciones SET presentacion_lotes = NULL; UPDATE oportunidades SET lotes_prefiltro = \'["2"]\'');
+  db.prepare(
+    "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+  ).run(ids[0]);
+  const titulo = () => listaRevision(db, filtro(), AHORA).items[0]!.afinidad.detalle.split(',')[0];
+  assert.equal(titulo(), 'Título: 0 de 60', 'sin ficha, solo el lote del prefiltro');
+
+  // Act
+  db.prepare(
+    "INSERT INTO fichas (licitacion_id, estado, datos, agente, creada_en, actualizada_en, revisada_en) VALUES (?, 'aprobada', ?, 'x', 'x', 'x', 'x')",
+  ).run(ids[1], JSON.stringify({ presentacion_lotes: { regla: 'todos_los_lotes' } }));
+
+  // Assert
+  assert.equal(titulo(), 'Título: 60 de 60');
+});
+
+test('should_measure_the_subject_with_the_cpv_of_the_lot_and_the_town_of_the_organ', () => {
+  // Arrange: el lote elegido lleva nuestro CPV y el contrato otro; el órgano es un cargo del ayuntamiento que da nombre
+  const nuestra = { titulo: 'Página web de Villaverde', publicada: '2026-03-01', cpv: '72413000' };
+  const { db, ids } = conOportunidades([
+    { ...nuestra, estado: 'presentada', organo: { nombre: 'Ayuntamiento de Villaverde', nif: 'P0000001A' } },
+    {
+      titulo: 'Limpieza de Villaverde',
+      publicada: '2026-10-01',
+      estado: 'nueva',
+      cpv: '90910000',
+      organo: { nombre: 'Alcaldía', nif: null, superior: 'Ayuntamiento de Villaverde' },
+      lotes: [{ id: '1', nombre: '', importe: 10_000 }],
+    },
+  ]);
+  db.prepare(
+    "UPDATE licitaciones SET datos = json_set(datos, '$.lotes[0].cpvs', json_array('72413000')) WHERE id = ?",
+  ).run(ids[1]);
+  db.prepare(`UPDATE oportunidades SET lotes_interes = '[{"id":"1","motivo":"x"}]' WHERE licitacion_id = ?`).run(
+    ids[1],
+  );
+  db.prepare(
+    "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+  ).run(ids[0]);
+
+  // Act
+  const { afinidad } = listaRevision(db, filtro(), AHORA).items[0]!;
+
+  // Assert
+  assert.equal(afinidad.detalle, 'Título: 0 de 60, no se parece a lo que hemos presentado · CPV: 40 de 40');
+});
+
 test('should_export_the_subject_next_to_the_fit', () => {
   const { db } = sesentaPorTema();
   const [cabecera, primera] = csvOportunidades(db, filtro({ orden: 'tematica.desc' }), AHORA)

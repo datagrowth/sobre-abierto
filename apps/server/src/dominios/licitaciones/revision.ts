@@ -15,7 +15,7 @@ import { errorMessage } from '../../nucleo/result.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 import { ESTADOS, PROCEDIMIENTOS, nombreDe } from './placsp/codigos.js';
 import { abiertaOSinPlazo, evaluarConLotes, pasaSinTema, type FiltrosData } from './prefiltro.js';
-import { leerLotesInteres, lotesDeFila } from './lotes.js';
+import { leerLotesInteres, lotesDeFila, sqlReglaFicha } from './lotes.js';
 import { SQL_CON_ERROR, tituloCorto } from './pipeline.js';
 import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion } from './valoracion.js';
 
@@ -141,6 +141,7 @@ type Fila = {
   expediente: string;
   titulo: string;
   organo_nombre: string;
+  organo_norm: string | null;
   organo_nif: string | null;
   valor_estimado: number | null;
   lotes_prefiltro: string | null;
@@ -157,6 +158,8 @@ type Fila = {
   datos: string;
   presentacion_lotes: string | null;
   max_lotes_oferta: number | null;
+  regla_ficha: string | null;
+  maximo_ficha: number | null;
   op_estado: string;
   veredicto_ia: string | null;
   motivo_ia: string | null;
@@ -271,13 +274,13 @@ function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
   const args = [...comunidades.map((c) => `${c}%`), ...(creadaDesde ? llegada.map(() => creadaDesde) : [])];
   return db
     .prepare(
-      `SELECT l.rowid, l.id, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
+      `SELECT l.rowid, l.id, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.organo_norm, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
       l.fecha_solicitud, l.cpvs, l.tipo_contrato, l.nuts, l.borrada_en, l.datos, l.presentacion_lotes, l.max_lotes_oferta,
       o.estado AS op_estado, o.veredicto_ia, o.motivo_ia, o.motivo_descarte, o.lotes_interes, o.error_proceso, o.renovacion_de, o.desierta_de,
       o.solo_precio_en, o.sin_memoria_en,
       COALESCE(o.reaparecida_en, o.creada_en) AS creada_en, ${DE_HERMES} AS de_hermes, ${FICHA} AS con_ficha,
       ${ULTIMA_FICHA('$.recomendacion.decision')} AS decision_ficha, ${ULTIMA_FICHA('$.recomendacion.motivo')} AS motivo_ficha,
-      ${ULTIMA_FICHA('$.titulo_corto')} AS titulo_ficha, ${PESTANA_SQL} AS pestana
+      ${ULTIMA_FICHA('$.titulo_corto')} AS titulo_ficha, ${sqlReglaFicha('l')}, ${PESTANA_SQL} AS pestana
     FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id WHERE ${donde.join(' AND ')}`,
     )
     .all(...args) as Fila[];
@@ -426,7 +429,7 @@ function afinidadesDe(db: Db, filas: Fila[], ahoraMs: number): (r: Fila) => Afin
       titulo: r.titulo,
       lotes: (ambito.por_lotes ? ambito.lotes : lotes).map((x) => x.nombre),
       cpvs: ambito.cpvs,
-      organo: r.organo_nombre,
+      organo: r.organo_norm ?? r.organo_nombre,
     });
   };
   return (r) => {

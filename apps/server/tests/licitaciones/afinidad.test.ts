@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { abrirNucleo } from '../../src/nucleo/db.js';
 import { afinidadDe, contextoAfinidad, type Tema } from '../../src/dominios/licitaciones/afinidad.js';
+import { palabrasObjeto, pesosDe, similitud } from '../../src/dominios/licitaciones/antecedentes/texto.js';
 import { abrirLicitaciones, guardarLicitacion, type Db } from '../../src/dominios/licitaciones/store.js';
 import { licitacion, type Sintetica } from '../helpers/sinteticas.js';
 
@@ -36,7 +37,7 @@ const SITIOS = ['Villauno', 'Villados', 'Villatres', 'Villacuatro', 'Villacinco'
 const CORPUS = OBJETOS.flatMap((o) => SITIOS.map((s) => `Servicio de ${o} del Ayuntamiento de ${s}`));
 
 type Presentada = Sintetica & { lote?: string };
-const organo = (nombre: string) => ({ nombre, nif: 'Q0000001A' });
+const organo = (nombre: string, superior: string | null = null) => ({ nombre, nif: 'Q0000001A', superior });
 
 function conPresentadas(presentadas: Presentada[]): Db {
   const dir = path.join(tmp, String(abiertas.length + 1));
@@ -118,6 +119,27 @@ test('should_score_our_subjects_high_and_the_others_low_even_in_the_same_place',
   assert.ok(Math.max(...bajas) <= 30, `lo demás: ${bajas.join(', ')}`);
 });
 
+test('should_measure_titles_like_the_previous_editions_of_a_contract', () => {
+  // Arrange: sin palabras del órgano por medio, el parecido es el de los antecedentes sobre 0,4
+  const nuestro = 'Plan de marketing del turismo de naturaleza';
+  const db = conPresentadas([{ titulo: nuestro, publicada: '2026-03-01' }]);
+  const titulos = db.prepare('SELECT titulo FROM licitaciones').pluck().all() as string[];
+  const pesos = pesosDe(titulos.map(palabrasObjeto));
+
+  for (const titulo of [
+    'Marketing de cruceros',
+    'Plan de marketing de naturaleza y aventura',
+    'Senderos de naturaleza',
+  ]) {
+    // Act
+    const r = afinidad(db, tema({ titulo }));
+
+    // Assert
+    const parecido = similitud(palabrasObjeto(titulo), palabrasObjeto(nuestro), pesos);
+    assert.ok(parecido > 0 && Math.abs(r.valor! - Math.min(100, (parecido / 0.4) * 100)) <= 1, `${titulo}: ${r.valor}`);
+  }
+});
+
 test('should_recognise_our_subject_under_another_cpv', () => {
   // Arrange: el mismo servicio, publicado con el CPV de otra cosa
   const db = conPresentadas(NUESTRAS);
@@ -195,6 +217,59 @@ test('should_compare_titles_only_with_offers_in_the_same_language', () => {
   assert.match(conOtra.detalle, /^Título: \d+ de 60, lo más parecido es «Servei d’anàlisi de dades/);
 });
 
+test('should_not_compare_a_title_with_an_offer_in_another_language_that_shares_a_word', () => {
+  // Arrange: la única oferta que comparte «web» está en catalán
+  const db = conPresentadas([
+    ...NUESTRAS,
+    { titulo: 'Servei de manteniment de la web per a visitants', publicada: '2026-03-01' },
+  ]);
+
+  // Act
+  const r = afinidad(db, tema({ titulo: 'Alojamiento de la web y del correo' }));
+
+  // Assert
+  assert.equal(r.valor, 0);
+});
+
+test('should_read_technical_names_in_spanish_titles_as_spanish', () => {
+  // Arrange: la «e» de «e-learning» y la «i» de «I+D+i» no son conjunciones de otra lengua
+  const titulos = [
+    'Plataforma de formación e-learning en competencias digitales',
+    'Consultoría en proyectos de I+D+i',
+    'Transformación digital: e-administración y analítica de datos',
+  ];
+  const db = conPresentadas(titulos.map((titulo) => ({ titulo, publicada: '2026-03-01' })));
+
+  for (const titulo of titulos) {
+    // Act
+    const r = afinidad(db, tema({ titulo, organo: 'Ayuntamiento de Villados' }));
+
+    // Assert
+    assert.equal(r.valor, 100, r.detalle);
+  }
+  const otra = afinidad(db, tema({ titulo: 'Plataforma de formación para el empleo' }));
+  assert.match(otra.detalle, /«Plataforma de formación e-learning/, 'y se compara con las demás en español');
+});
+
+test('should_read_each_language_of_a_bilingual_title_on_its_own', () => {
+  // Arrange
+  const enEspanol = conPresentadas(NUESTRAS);
+  const bilingue = conPresentadas([
+    { titulo: 'Datuen analitika eta aginte-taulak / Analítica de datos y cuadros de mando', publicada: '2026-03-01' },
+  ]);
+
+  // Act
+  const candidata = afinidad(
+    enEspanol,
+    tema({ titulo: 'Servei d’enquestes per a turistes / Servicio de encuestas de satisfacción a turistas' }),
+  );
+  const contraBilingue = afinidad(bilingue, tema({ titulo: 'Analítica de datos y cuadros de mando' }));
+
+  // Assert
+  assert.equal(candidata.valor, 100, candidata.detalle);
+  assert.equal(contraBilingue.valor, 100, contraBilingue.detalle);
+});
+
 test('should_ignore_a_title_that_does_not_say_what_the_contract_is', () => {
   const r = afinidad(
     conPresentadas(NUESTRAS),
@@ -240,6 +315,37 @@ test('should_not_take_the_same_place_as_the_same_subject', () => {
   // Assert
   assert.equal(limpieza.valor, 0);
   assert.equal(encuestas.valor, 100);
+});
+
+test('should_not_take_the_town_as_the_subject_when_the_organ_is_a_post', () => {
+  // Arrange: en las plataformas agregadas el órgano es un cargo y el ayuntamiento, su superior
+  const db = conPresentadas([
+    {
+      titulo: 'Página web de Villaverde',
+      publicada: '2026-03-01',
+      organo: organo('Junta de Gobierno Local', 'Ayuntamiento de Villaverde'),
+    },
+  ]);
+
+  // Act
+  const r = afinidad(db, tema({ titulo: 'Limpieza de Villaverde', organo: 'Ayuntamiento de Villaverde' }));
+
+  // Assert
+  assert.equal(r.valor, 0);
+});
+
+test('should_count_a_word_of_the_organ_when_it_is_the_subject_of_the_other_contract', () => {
+  // Arrange: «turismo» está en el nombre del Patronato que nos contrató, pero para otro órgano es el tema
+  const db = conPresentadas(NUESTRAS);
+  const titulo = 'Estrategia de turismo';
+
+  // Act
+  const deOtro = afinidad(db, tema({ titulo }));
+  const delPatronato = afinidad(db, tema({ titulo, organo: 'Patronato de Turismo de Isla Ejemplo' }));
+
+  // Assert
+  assert.ok(deOtro.valor! > 20, String(deOtro.valor));
+  assert.equal(delPatronato.valor, 0);
 });
 
 test('should_read_a_short_lot_name_together_with_the_title', () => {
