@@ -1,6 +1,6 @@
 // Oportunidades: lo que puede encajar y aún no está en el Pipeline, para decidir
 // Aplicar (pasa al Pipeline, En preparación) o Descartar con motivo. Por fecha de cierre, la más
-// cercana primero; lo que descartó Hermes va a Descartadas, apagado y con su motivo, y se puede
+// cercana primero, o por encaje si se pulsa su cabecera; lo que descartó Hermes va a Descartadas, apagado y con su motivo, y se puede
 // aplicar igual. A la izquierda, los filtros del prefiltro a la vista: empiezan como en Ajustes ›
 // Fuentes y filtros y se afinan aquí sin tocar la ingesta. Una fila abre la ficha en su página.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,6 +26,7 @@ import {
   filtrosIniciales,
   etiquetaCpv,
   leerImporte,
+  ordenALaVista,
   plazoQueManda,
   textoEnPliego,
   textoImporte,
@@ -37,6 +38,7 @@ import {
 import usePersistente from '../../hooks/usePersistente';
 import { ir } from '../../hooks/useRuta';
 import useAnchoPantalla from '../../hooks/useAnchoPantalla';
+import usePeticionVigente from '../../hooks/usePeticionVigente';
 import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Tabla, Vacio } from '../ui';
 import DescarteTipificado from './DescarteTipificado';
 import GuardarBusqueda from './GuardarBusqueda';
@@ -74,24 +76,27 @@ function useFiltros() {
 }
 
 // Las páginas vistas se recargan juntas (un evento o Aplicar no devuelven a las 50 primeras);
-// otra pestaña, búsqueda o filtro vuelven a la primera.
+// otra pestaña, búsqueda, filtro u orden vuelven a la primera. Solo vale la respuesta a lo último que se pidió.
 function useRevision(consulta, version, activa) {
   const [carga, setCarga] = useState({ kind: 'loading' });
+  const nuevaPeticion = usePeticionVigente();
   const paginas = useRef(1);
   const anterior = useRef(null);
   const pedir = useCallback(
     (n) => {
       if (!activa) return Promise.resolve();
+      const vigente = nuevaPeticion();
       const pedidas = Array.from({ length: n }, (_, i) => licitacionesApi.revision(conPagina(consulta, i + 1)));
       return Promise.all(pedidas).then(
         (ps) => {
+          if (!vigente()) return;
           paginas.current = n;
           setCarga({ kind: 'ready', data: unirPaginas(ps) });
         },
-        (e) => setCarga({ kind: 'error', message: e.message }),
+        (e) => vigente() && setCarga({ kind: 'error', message: e.message }),
       );
     },
-    [consulta, activa],
+    [consulta, activa, nuevaPeticion],
   );
   useEffect(() => {
     const n = anterior.current === pedir ? paginas.current : 1;
@@ -435,7 +440,7 @@ function Cierre({ fila }) {
   );
 }
 
-// El número con su desglose en el título (el orden sigue por plazo hasta que la calibración llegue a 0,75).
+// El número con su desglose en el título.
 function Encaje({ fila }) {
   const e = fila.encaje;
   if (!e || e.valor === null)
@@ -492,7 +497,8 @@ function Acciones({ fila, pestana, onAplicar, onDescartar, ocupada }) {
 
 function columnas(pestana, accion) {
   return [
-    { clave: 'fecha_limite', titulo: 'Cierre', celda: (f) => <Cierre fila={f} />, ancho: 150 },
+    // Lo que se puede ordenar lleva la clave con que lo pide GET /revision.
+    { clave: 'cierre', titulo: 'Cierre', ordenable: true, celda: (f) => <Cierre fila={f} />, ancho: 150 },
     {
       clave: 'expediente',
       titulo: 'Expediente',
@@ -545,7 +551,15 @@ function columnas(pestana, accion) {
       ),
     },
     { clave: 'importe', titulo: 'Importe', alinear: 'derecha', celda: (f) => euros(f.importe), ancho: 110 },
-    { clave: 'encaje', titulo: 'Encaje', alinear: 'derecha', celda: (f) => <Encaje fila={f} />, ancho: 80 },
+    {
+      clave: 'encaje',
+      titulo: 'Encaje',
+      alinear: 'derecha',
+      ordenable: true,
+      primero: 'desc',
+      celda: (f) => <Encaje fila={f} />,
+      ancho: 80,
+    },
     { clave: 'opinion', titulo: 'Hermes', celda: (f) => <Hermes fila={f} />, ancho: 200 },
     {
       clave: 'acciones',
@@ -585,6 +599,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
   const [busqueda, setBusqueda] = useState(texto);
   const [guardando, setGuardando] = useState(false);
   const [enPliegos, setEnPliegos] = usePersistente('oportunidades.buscar-en-pliegos', false);
+  const [orden, setOrden] = usePersistente('oportunidades.orden', null);
   useEffect(() => {
     const t = setTimeout(() => setBusqueda(texto), 300);
     return () => clearTimeout(t);
@@ -597,6 +612,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
       texto: busqueda,
       pliegos: enPliegos,
       filtros: f.filtros,
+      orden,
     }),
     version,
     f.listos,
@@ -633,7 +649,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               <DescargarCsv
                 pequeno
                 url={licitacionesApi.csv.oportunidades(
-                  consultaRevision({ pestana, texto: busqueda, pliegos: enPliegos, filtros: f.filtros }),
+                  consultaRevision({ pestana, texto: busqueda, pliegos: enPliegos, filtros: f.filtros, orden }),
                 )}
                 testid="oportunidades-csv"
               />
@@ -668,7 +684,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
         etiqueta="Pestañas de Oportunidades"
         prefijo="oportunidades-pestana"
       />
-      {!deDesiertas && datos?.orden === 'encaje' && (
+      {!deDesiertas && !orden && datos?.orden === 'encaje' && (
         <p data-testid="orden-encaje" className="m-0 text-leyenda text-tinta-2">
           Ordenadas por encaje: la calibración dice que ordena como decidís. Sin ella, por fecha de cierre.
         </p>
@@ -724,6 +740,9 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               <Tabla
                 columnas={columnas(pestana, { ...aplicar, onDescartar: setDescartando })}
                 filas={datos.items}
+                orden={ordenALaVista(orden, datos.orden)}
+                onOrden={setOrden}
+                yaOrdenadas
                 apagada={(x) => x.apagada}
                 onFila={(x) => onAbrir(x.id)}
                 etiqueta={`Oportunidades: ${PESTANAS_OPORTUNIDADES.find((p) => p.key === pestana).label}`}

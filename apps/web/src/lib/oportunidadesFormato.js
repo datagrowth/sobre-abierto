@@ -69,13 +69,15 @@ export const textoImporte = (n) => (n === null || n === undefined ? '' : euros(n
 
 /**
  * La consulta de GET /revision: solo lo que filtra (las listas vacías y lo nulo no se mandan). La
- * opinión solo cuenta en «Por revisar». Sin comunidades marcadas, todas.
+ * opinión solo cuenta en «Por revisar». Sin comunidades marcadas, todas. `orden`: el que elige una persona
+ * ({ clave, sentido }); sin él decide el servidor.
  */
 export function consultaRevision({
   pestana = PESTANA_INICIAL,
   texto = '',
   pliegos = false,
   filtros,
+  orden = null,
   pagina = 1,
   limite = 50,
 }) {
@@ -90,6 +92,7 @@ export function consultaRevision({
   for (const k of ['cpv', 'palabras', 'excluir', 'tipos', 'idiomas']) if (f[k].length) q.set(k, f[k].join(','));
   // Los filtros guardados en una sesión anterior no la traen.
   if (f.valoracion?.length) q.set('valoracion', f.valoracion.join(','));
+  if (orden) q.set('orden', `${orden.clave}.${orden.sentido}`);
   return q.toString();
 }
 
@@ -180,6 +183,12 @@ export function conFilasVistas(consulta, n) {
   q.set('pagina', '1');
   q.set('limite', String(Math.min(n * DESIERTAS_POR_PAGINA, MAX_DESIERTAS)));
   return q.toString();
+}
+
+/** El orden a la vista: el que ha elegido la persona o, si no, el que ha puesto el servidor. */
+export function ordenALaVista(elegido, delServidor) {
+  if (elegido) return elegido;
+  return delServidor === 'encaje' ? { clave: 'encaje', sentido: 'desc' } : { clave: 'cierre', sentido: 'asc' };
 }
 
 /** La misma consulta pidiendo otra página. */

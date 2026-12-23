@@ -44,11 +44,11 @@ const lista = <T extends z.ZodType<string, string>>(item: T) =>
     .pipe(z.array(item).max(200).optional());
 const importe = z.coerce.number().nonnegative().max(1e12).optional();
 
-/** La consulta de la web (todo llega como texto; las listas, separadas por comas). */
 // El orden que pide una persona al pulsar una cabecera, con su sentido.
 const ORDENES = ['cierre.asc', 'cierre.desc', 'encaje.desc', 'encaje.asc'] as const;
 type Orden = (typeof ORDENES)[number];
 
+/** La consulta de la web (todo llega como texto; las listas, separadas por comas). */
 export const FiltroRevision = z.object({
   pestana: z.enum(PESTANAS_REVISION).default('por_revisar'),
   texto: z.string().trim().max(200).optional(),

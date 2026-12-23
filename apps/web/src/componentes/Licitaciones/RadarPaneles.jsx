@@ -106,7 +106,7 @@ export function OportunidadesPanel() {
   return (
     <PanelDominio
       titulo="Oportunidades"
-      subtitulo="las que aún no están en el Pipeline, por fecha de cierre: la más cercana, primero. Lo que descarta Hermes va a Descartadas"
+      subtitulo="las que aún no están en el Pipeline. Lo que descarta Hermes va a Descartadas"
       estado={ingesta}
       acciones={acciones}
       alertas={r.alertas}

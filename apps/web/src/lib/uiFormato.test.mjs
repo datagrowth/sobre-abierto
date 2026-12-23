@@ -42,6 +42,11 @@ test('should_toggle_the_direction_on_the_same_column_and_start_ascending_on_anot
     clave: 'importe',
     sentido: 'asc',
   });
+  assert.deepEqual(siguienteOrden(null, 'encaje', 'desc'), { clave: 'encaje', sentido: 'desc' }, 'lo más alto primero');
+  assert.deepEqual(siguienteOrden({ clave: 'encaje', sentido: 'desc' }, 'encaje', 'desc'), {
+    clave: 'encaje',
+    sentido: 'asc',
+  });
   assert.equal(ariaOrden({ clave: 'cierre', sentido: 'desc' }, 'cierre'), 'descending');
   assert.equal(ariaOrden({ clave: 'cierre', sentido: 'desc' }, 'importe'), 'none');
 });

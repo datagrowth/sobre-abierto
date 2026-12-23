@@ -7,7 +7,7 @@ prepara y qué se descarta, con los filtros, el encaje y la opinión de Hermes a
 
 **Oportunidades**: lo que puede encajar y aún no está en el Pipeline, para decidir
 **Aplicar** (pasa al Pipeline, en preparación) o **Descartar** con su motivo tipificado, desde
-la propia fila. Por fecha de cierre, la más cercana primero. Pestañas **Por revisar**, **Sin
+la propia fila. Por fecha de cierre, la más cercana primero, o por encaje si se pulsa su cabecera (más abajo, «Encaje»). Pestañas **Por revisar**, **Sin
 cribar**, **Errores**, **Descartadas** y **Desiertas** (más abajo). Lo que descartó Hermes (la criba o una ficha «No go»)
 va a Descartadas **apagado**, con su motivo, junto a lo que descartó una persona, y se puede
 aplicar igual. Pasadas las 50 primeras, **Ver más**. En un procedimiento en dos fases, el cierre
@@ -24,8 +24,7 @@ ofrece la división 72 y sus grupos, y una palabra («estadístic») los código
 título de un lote, sin acentos y por el principio de cada palabra («form ia» encuentra «Formación
 en IA»); con **Buscar también en los pliegos descargados**, también lo que solo dice el pliego, y
 la fila enseña dónde («En el PPT, pág. 12: «…»»). Cada fila lleva su **encaje** (0-100, con el
-desglose al pasar el ratón); el orden sigue por fecha de cierre hasta que la calibración diga que
-el encaje ordena como decidimos (entonces la lista va por encaje y lo dice). **Guardar búsqueda** guarda lo buscado y los filtros con un
+desglose al pasar el ratón). **Guardar búsqueda** guarda lo buscado y los filtros con un
 nombre y cada cuánto avisar (cada día o cada semana) de las nuevas que entren en Por revisar y la
 cumplan; cada persona ve las suyas en **Ajustes › Avisos** (con cuántas nuevas trajo esta semana,
 pausar, borrar y «Ver en Oportunidades», que abre la lista con esa búsqueda). Una fila abre la ficha
@@ -136,6 +135,10 @@ por el encaje en la lista salen los mismos:
 | Capacidad | 10 | Ofertas en preparación que cierran a ±7 días |
 | Historial | 10 | Lo que ganamos con ese órgano, acercado a la tasa global si son pocas. Hacen falta 5 licitaciones con resultado (ganada, perdida o excluida); los lotes de una misma cuentan como una |
 
+- **Ordenar la lista.** Al pulsar **Encaje** salen primero las más altas de todas, no solo de las 50 que se ven; otra vez, las más
+  bajas; y con **Cierre** se vuelve a la fecha. Las que no tienen dato van al final y los empates, por fecha de cierre. Se
+  recuerda durante la sesión y el CSV sale igual, pero no se guarda en las búsquedas. Si nadie elige, va por fecha de cierre
+  hasta que la calibración dice que el encaje ordena como decidimos; entonces va por encaje y lo dice.
 - **Un criterio sin datos no cuenta** y el máximo baja. Con 59,6 puntos de 85, el encaje es 70, que es lo mismo sobre 100.
 - **Elegibilidad no da puntos.** Dice «Cumple», «Por confirmar» si hay requisitos sin cumplir o sin comprobar que no cierran el
   paso, o «Tope 20»: con un excluyente que no cumplimos, el encaje se queda en 20 como mucho («no elegible»).

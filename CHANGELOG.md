@@ -6,6 +6,11 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Ordenar Oportunidades por encaje o por cierre** pulsando la cabecera. Ordena toda la lista, no solo las 50 primeras, y el
+  CSV sale igual que en pantalla. Las cabeceras que ordenan llevan una flecha antes de pulsarlas, también en las demás listas.
+
 ### Cambiado
 
 - **El desglose del encaje, en puntos**: cada criterio dice los que consigue sobre su máximo («21 de 30») y el total explica el

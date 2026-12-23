@@ -74,6 +74,13 @@ test('should_send_only_what_filters', () => {
   assert.deepEqual([...sinNada.keys()], ['pestana', 'pagina', 'limite']);
 });
 
+test('should_send_the_order_only_when_a_person_has_chosen_one', () => {
+  const orden = (o) =>
+    new URLSearchParams(consultaRevision({ filtros: filtrosIniciales(null), orden: o })).get('orden');
+  assert.equal(orden({ clave: 'encaje', sentido: 'desc' }), 'encaje.desc');
+  assert.equal(orden(null), null);
+});
+
 test('should_read_amounts_written_in_spanish', () => {
   assert.equal(leerImporte('15.000 €'), 15000);
   assert.equal(leerImporte('15000'), 15000);
