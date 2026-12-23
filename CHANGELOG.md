@@ -6,6 +6,16 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- La recuperación de intervalos dice por dónde va cada descarga («Descargando: 120 MB de 400 MB») con la hora del último avance.
+  Antes, mientras bajaba el archivo de un mes, todos los contadores estaban a 0 y parecía un fallo.
+
+### Corregido
+
+- En la recuperación de intervalos ya no sale «próximo intento» con una hora que ya ha pasado: dice que está en cola. Al reintentar
+  un mes tampoco sigue saliendo el error del intento anterior, y un fallo al apuntar el avance ya no tira la descarga.
+
 ## [0.4.0] - 2026-12-22
 
 ### Añadido

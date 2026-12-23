@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS recuperacion_piezas (
   desde TEXT NOT NULL, hasta TEXT NOT NULL, estado TEXT NOT NULL, atoms_hechos INTEGER NOT NULL DEFAULT 0,
   entradas INTEGER NOT NULL DEFAULT 0, guardadas INTEGER NOT NULL DEFAULT 0, bajas INTEGER NOT NULL DEFAULT 0,
   errores INTEGER NOT NULL DEFAULT 0, intentos INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
-  huella_zip TEXT, descargado_en TEXT, proximo_intento TEXT NOT NULL, actualizado_en TEXT NOT NULL, error TEXT,
+  bytes_total INTEGER, huella_zip TEXT, descargado_en TEXT, proximo_intento TEXT NOT NULL, actualizado_en TEXT NOT NULL, error TEXT,
   PRIMARY KEY(intervalo, mes));
 CREATE INDEX IF NOT EXISTS recuperacion_pendientes ON recuperacion_piezas(estado, proximo_intento);
 CREATE TABLE IF NOT EXISTS historico_estado (
@@ -360,6 +360,7 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 // licitacion_fuentes.primera_en: la primera vez que esa fuente trajo la licitación (cruceOriginales.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
+  recuperacion_piezas: { bytes_total: 'INTEGER' },
   licitacion_fuentes: { primera_en: 'TEXT' },
   sync_estado: {
     hasta_observado: 'TEXT',
