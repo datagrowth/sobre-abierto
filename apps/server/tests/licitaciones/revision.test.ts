@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { abrirNucleo } from '../../src/nucleo/db.js';
 import { abrirLicitaciones, guardarLicitacion, type Db } from '../../src/dominios/licitaciones/store.js';
+import { csvOportunidades } from '../../src/dominios/licitaciones/exportar.js';
 import { FiltroRevision, listaRevision } from '../../src/dominios/licitaciones/revision.js';
 import { licitacion, type Sintetica } from '../helpers/sinteticas.js';
 
@@ -345,4 +346,78 @@ test('should_open_a_database_from_before_the_label_dates_and_count_from_the_entr
   // Assert: entró el 1 de octubre a las 10:00.
   assert.deepEqual(desde('2026-10-01T09:00:00Z'), ids);
   assert.deepEqual(desde('2026-10-02T00:00:00Z'), []);
+});
+
+// Sin perfil ni presentadas, el encaje sale de lo que opina Hermes. Las que más encajan son las que cierran más tarde.
+const OPINION_POR_TRAMO = ['descartar', 'revisar', 'interesa'];
+function sesentaAbiertas() {
+  const casos = Array.from({ length: 60 }, (_, i) => ({
+    titulo: `Analítica ${i}`,
+    publicada: '2026-10-01',
+    limite: `2026-${i < 30 ? '11' : '12'}-${String((i % 30) + 1).padStart(2, '0')}T14:00:00`,
+    estado: 'nueva',
+    veredicto: OPINION_POR_TRAMO[Math.floor(i / 20)]!,
+    aMano: true,
+  }));
+  return conOportunidades(casos);
+}
+/** Las páginas de 50 una detrás de otra, como las pide «Ver más». */
+const todas = (db: Db, q: Record<string, string>) =>
+  ['1', '2'].flatMap((pagina) => listaRevision(db, filtro({ ...q, pagina }), AHORA).items);
+
+test('should_put_the_best_fit_of_the_whole_list_first_and_keep_the_order_in_the_next_page', () => {
+  // Arrange
+  const { db, ids } = sesentaAbiertas();
+
+  // Act
+  const mejores = todas(db, { orden: 'encaje.desc' });
+  const peores = todas(db, { orden: 'encaje.asc' });
+
+  // Assert: a igual encaje, la que cierra antes
+  const tramo = (n: number) => ids.slice(n * 20, (n + 1) * 20);
+  assert.deepEqual(
+    mejores.map((x) => x.id),
+    [...tramo(2), ...tramo(1), ...tramo(0)],
+  );
+  assert.deepEqual(
+    peores.map((x) => x.id),
+    [...tramo(0), ...tramo(1), ...tramo(2)],
+  );
+  assert.ok(mejores[0]!.encaje!.valor! > mejores[59]!.encaje!.valor!);
+  assert.equal(listaRevision(db, filtro({ orden: 'encaje.desc' }), AHORA).orden, 'encaje');
+});
+
+test('should_order_by_closing_date_in_both_directions_with_the_ones_without_date_last', () => {
+  // Arrange: con la calibración a favor del encaje, pero la persona ha pulsado «Cierre»
+  const { db, ids } = conOportunidades([
+    { titulo: 'Analítica sin plazo', publicada: '2026-10-01', limite: null, estado: 'nueva' },
+    { titulo: 'Analítica tardía', publicada: '2026-10-01', limite: '2026-11-20T14:00:00', estado: 'nueva' },
+    { titulo: 'Analítica temprana', publicada: '2026-10-01', limite: '2026-10-28T14:00:00', estado: 'nueva' },
+  ]);
+  db.prepare("UPDATE oportunidades SET desierta_de = 'p-1' WHERE licitacion_id = ?").run(ids[0]);
+  const ordenadas = (orden: string) => {
+    const r = listaRevision(db, filtro({ orden }), AHORA, null, true);
+    return [r.orden, ...r.items.map((x) => ids.indexOf(x.id))];
+  };
+
+  // Act y Assert
+  assert.deepEqual(ordenadas('cierre.asc'), ['plazo', 2, 1, 0]);
+  assert.deepEqual(ordenadas('cierre.desc'), ['plazo', 1, 2, 0]);
+});
+
+test('should_export_the_rows_in_the_order_on_screen', () => {
+  const { db } = sesentaAbiertas();
+  const filas = csvOportunidades(db, filtro({ orden: 'encaje.desc' }), AHORA)
+    .trim()
+    .split('\r\n')
+    .slice(1);
+  assert.equal(filas.length, 60);
+  assert.match(filas[0]!, /Analítica 40/);
+  assert.match(filas.at(-1)!, /Analítica 19/);
+});
+
+test('should_only_accept_the_orders_of_the_list', () => {
+  for (const orden of ['encaje', 'importe.asc', 'encaje.desc,cierre.asc', ''])
+    assert.equal(FiltroRevision.safeParse({ orden }).success, false, orden);
+  assert.equal(filtro().orden, undefined, 'sin pedirlo, lo que diga la calibración');
 });

@@ -45,6 +45,10 @@ const lista = <T extends z.ZodType<string, string>>(item: T) =>
 const importe = z.coerce.number().nonnegative().max(1e12).optional();
 
 /** La consulta de la web (todo llega como texto; las listas, separadas por comas). */
+// El orden que pide una persona al pulsar una cabecera, con su sentido.
+const ORDENES = ['cierre.asc', 'cierre.desc', 'encaje.desc', 'encaje.asc'] as const;
+type Orden = (typeof ORDENES)[number];
+
 export const FiltroRevision = z.object({
   pestana: z.enum(PESTANAS_REVISION).default('por_revisar'),
   texto: z.string().trim().max(200).optional(),
@@ -61,6 +65,8 @@ export const FiltroRevision = z.object({
   idiomas: lista(z.enum(IDIOMAS_DETECTABLES)),
   // Qué se puntúa (valoracion.ts): solo el precio, o fórmulas sin memoria técnica.
   valoracion: lista(z.enum(TIPOS_VALORACION)),
+  // Sin él, por fecha de cierre o por encaje según la calibración.
+  orden: z.enum(ORDENES).optional(),
   pagina: z.coerce.number().int().min(1).default(1),
   limite: z.coerce.number().int().min(1).max(100).default(50),
   // Solo las que llegaron a la lista desde entonces (ISO): las nuevas de una búsqueda guardada. Con `valoracion`
@@ -108,7 +114,7 @@ export type ListaRevision = {
   items: ItemRevision[];
   cuentas: Record<PestanaRevision, number>;
   opiniones: Record<Opinion, number>;
-  // Por fecha de cierre, salvo que la calibración diga que el encaje ordena como decidimos (encajeOrdena).
+  // Por fecha de cierre, salvo que lo pida una persona o la calibración diga que el encaje ordena como decidimos (encajeOrdena).
   orden: 'plazo' | 'encaje';
 };
 
@@ -234,8 +240,8 @@ function aItem(r: Fila, enPliego: EnPliego | null, encaje: Encaje | null, valora
 }
 
 // Por el próximo plazo: la solicitud de participación mientras siga abierta; si no, la oferta.
-function proximoPlazo(r: Fila, ahora: string): string {
-  return (r.fecha_solicitud && r.fecha_solicitud >= ahora ? r.fecha_solicitud : r.fecha_limite) ?? SIN_PLAZO;
+function proximoPlazo(r: Fila, ahora: string): string | null {
+  return r.fecha_solicitud && r.fecha_solicitud >= ahora ? r.fecha_solicitud : r.fecha_limite;
 }
 
 function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
@@ -299,9 +305,21 @@ function valoracionesDe(
   };
 }
 
-/** La lista de una pestaña, afinada con los filtros, por fecha de cierre, con las cuentas de cada pestaña y opinión. */
+// De menor a mayor o al revés, con lo que no tiene dato siempre al final. Los empates se quedan como venían.
+function ordenadas<T>(filas: T[], dato: (x: T) => string | number | null, sentido: 'asc' | 'desc'): T[] {
+  const signo = sentido === 'asc' ? 1 : -1;
+  return filas
+    .map((x) => ({ x, d: dato(x) }))
+    .sort((a, b) => {
+      if (a.d === null || b.d === null) return Number(a.d === null) - Number(b.d === null);
+      return a.d === b.d ? 0 : a.d < b.d ? -signo : signo;
+    })
+    .map(({ x }) => x);
+}
+
+/** La lista de una pestaña, afinada con los filtros, en su orden, con las cuentas de cada pestaña y opinión. */
 /**
- * porEncaje: ordenar por encaje (por defecto, lo que diga la calibración); si no, por fecha de cierre.
+ * porEncaje: el orden cuando nadie pide otro (f.orden): por encaje o por fecha de cierre. Por defecto, lo que diga la calibración.
  * pedidasSiempre: lo que alguien pidió que le avisaran sale aunque no pase los filtros (la lista). Con false (las
  * búsquedas guardadas) tiene que pasarlos, aunque no tenga plazo publicado.
  */
@@ -310,7 +328,7 @@ export function listaRevision(
   f: FiltroRevisionData,
   ahoraMs = Date.now(),
   idx: indice.BaseDatos | null = null,
-  porEncaje = encajeOrdena(db, ahoraMs),
+  porEncaje?: boolean,
   pedidasSiempre = true,
 ): ListaRevision {
   const ahora = horaLocalEspana(ahoraMs);
@@ -337,26 +355,25 @@ export function listaRevision(
     OPINIONES.map((o) => [o, deLaPestana.filter((r) => opinionDe(r) === o).length]),
   ) as Record<Opinion, number>;
   const elegidas = f.opinion ?? OPINIONES;
-  const porPlazo = deLaPestana
-    .filter((r) => elegidas.includes(opinionDe(r)))
-    .sort((a, b) => proximoPlazo(a, ahora).localeCompare(proximoPlazo(b, ahora)));
+  const orden: Orden = f.orden ?? ((porEncaje ?? encajeOrdena(db, ahoraMs)) ? 'encaje.desc' : 'cierre.asc');
+  const [campo, sentido] = orden.split('.') as ['cierre' | 'encaje', 'asc' | 'desc'];
+  const porPlazo = ordenadas(
+    deLaPestana.filter((r) => elegidas.includes(opinionDe(r))),
+    (r) => proximoPlazo(r, ahora),
+    campo === 'cierre' ? sentido : 'asc',
+  );
   const desde = (f.pagina - 1) * f.limite;
   const enPliego = (r: Fila) => (texto && !texto.titulo.has(r.rowid) ? (texto.pliego.get(r.id) ?? null) : null);
   // Por encaje hay que calcularlo en todas las de la pestaña; por plazo, solo en la página.
-  const encaje = encajesDe(db, porEncaje ? porPlazo : porPlazo.slice(desde, desde + f.limite), ahoraMs);
-  const vistas = porEncaje
-    ? porPlazo
-        .map((r) => ({ r, e: encaje(r) }))
-        .sort((a, b) => (b.e?.valor ?? -1) - (a.e?.valor ?? -1))
-        .map((x) => x.r)
-    : porPlazo;
+  const encaje = encajesDe(db, campo === 'encaje' ? porPlazo : porPlazo.slice(desde, desde + f.limite), ahoraMs);
+  const vistas = campo === 'encaje' ? ordenadas(porPlazo, (r) => encaje(r)?.valor ?? null, sentido) : porPlazo;
   const pagina = vistas.slice(desde, desde + f.limite);
   return {
     total: vistas.length,
     items: pagina.map((r) => aItem(r, enPliego(r), encaje(r), valoraciones.de(r))),
     cuentas,
     opiniones,
-    orden: porEncaje ? 'encaje' : 'plazo',
+    orden: campo === 'encaje' ? 'encaje' : 'plazo',
   };
 }
 
