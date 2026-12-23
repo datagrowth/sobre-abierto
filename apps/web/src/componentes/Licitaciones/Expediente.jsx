@@ -33,7 +33,7 @@ import FichaGoNoGo from './FichaGoNoGo';
 import LotesLicitacion from './LotesLicitacion';
 import SubirPliego from './SubirPliego';
 import { etiquetaOrigen, subidosSinIndexar } from '../../lib/pliegosFormato';
-import { lineasProcedencia } from '../../lib/fuentesFormato';
+import { lineasProcedencia, soloAMano } from '../../lib/fuentesFormato';
 import { carpetaDeOferta, rutaCarpetaBiblioteca } from '../../lib/bibliotecaCarpeta';
 import { rutaA } from '../../lib/rutas';
 
@@ -236,7 +236,14 @@ function ListaPliegos({ f, onCambio, pliegos = [], documentos = [], completitud 
       <FaltanPliegos key="faltan" completitud={completitud} f={f} onCambio={onCambio} />,
       ...pliegos.map((p, i) => <Pliego key={`${i}-${p.nombre}`} p={p} i={i} />),
     ];
-  if (!documentos.length) return <div style={{ fontSize: 12.5, color: TINTA_2 }}>Sin documentos publicados.</div>;
+  if (!documentos.length)
+    return (
+      <div style={{ fontSize: 12.5, color: TINTA_2 }}>
+        {soloAMano(f)
+          ? 'Se añadió a mano: la aplicación no baja sus documentos. Súbelos aquí.'
+          : 'Sin documentos publicados.'}
+      </div>
+    );
   return (
     <div style={{ fontSize: 12.5, color: TINTA_2 }}>
       {documentos.length} documentos en la PLACSP. Se descargan a Drive cuando la oportunidad pasa la criba.

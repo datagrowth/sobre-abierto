@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FUENTES_PLACSP, fuentesDelEstado, lineasProcedencia, NOMBRE_FUENTE, textoDetalles } from './fuentesFormato.js';
+import {
+  FUENTES_PLACSP,
+  fuentesDelEstado,
+  lineasProcedencia,
+  NOMBRE_FUENTE,
+  soloAMano,
+  textoDetalles,
+} from './fuentesFormato.js';
 
 const PLACSP = { fuente: 'perfiles', url: 'https://placsp.example/1' };
 const BOE = { fuente: 'boe', url: 'https://boe.example/1' };
@@ -71,4 +78,17 @@ test('should_tell_the_gazette_apart_from_the_platform_that_publishes_it', () => 
     'Publicada en una plataforma autonómica o local, agregada a la PLACSP.',
     'También la ha anunciado el BOE.',
   ]);
+});
+
+test('should_say_that_a_person_added_it_and_whether_a_source_has_brought_it_since', () => {
+  const MANUAL = { fuente: 'manual', url: null };
+  const textos = (...procedencia) => lineasProcedencia({ ...MANUAL, url: PLACSP.url, procedencia }).map((l) => l.texto);
+  assert.match(textos(MANUAL)[0], /^Añadida a mano: .*ninguna fuente/);
+  assert.equal(textos(MANUAL).length, 1);
+  assert.deepEqual(textos(MANUAL, PLACSP), ['Se añadió a mano antes de que llegara por su fuente.']);
+  assert.match(textos(MANUAL, BOE)[0], /solo la ha anunciado el BOE/, 'el BOE sigue siendo la única fuente');
+  assert.match(textos(MANUAL, { fuente: 'agregadas', url: null })[0], /^Publicada en una plataforma autonómica/);
+  assert.equal(soloAMano({ ...MANUAL, procedencia: [MANUAL] }), true);
+  assert.equal(soloAMano({ ...MANUAL, procedencia: [MANUAL, PLACSP] }), false);
+  assert.equal(soloAMano({ ...PLACSP, procedencia: [PLACSP] }), false);
 });

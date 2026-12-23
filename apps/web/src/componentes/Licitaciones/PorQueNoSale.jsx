@@ -7,13 +7,18 @@ import useCarga from '../../hooks/useCarga';
 import { Aviso, Boton, Esqueleto, Vacio } from '../ui';
 
 const RECUPERAR =
-  'Si está publicada en la PLACSP, puede que se perdiera al leerla: un administrador puede pedir que se vuelvan a leer esos días.';
+  'Si está publicada en la PLACSP, puede que se perdiera al leerla: un administrador puede pedir que se vuelvan a leer esos días. Si no, añádela a mano.';
 
-function BotonRecuperar() {
+function Salidas({ onAnadir }) {
   return (
-    <Boton onClick={() => ir('ajustes', 'fuentes')} testid="por-que-recuperar">
-      Recuperar un intervalo
-    </Boton>
+    <span className="inline-flex flex-wrap gap-2">
+      <Boton onClick={() => ir('ajustes', 'fuentes')} testid="por-que-recuperar">
+        Recuperar un intervalo
+      </Boton>
+      <Boton onClick={onAnadir} escribe testid="por-que-anadir">
+        Añadir a mano
+      </Boton>
+    </span>
   );
 }
 
@@ -45,7 +50,7 @@ function Explicada({ x, onAbrir, onPestana }) {
   );
 }
 
-function Guardadas({ texto, total, items, onPestana, onAbrir }) {
+function Guardadas({ texto, total, items, onPestana, onAbrir, onAnadir }) {
   const todas = total === items.length;
   return (
     <section data-testid="por-que-no-sale" aria-labelledby="por-que-titulo" className="grid grid-cols-1 gap-2 py-3">
@@ -69,7 +74,7 @@ function Guardadas({ texto, total, items, onPestana, onAbrir }) {
             {RECUPERAR}
           </p>
           <div>
-            <BotonRecuperar />
+            <Salidas onAnadir={onAnadir} />
           </div>
         </>
       )}
@@ -78,7 +83,7 @@ function Guardadas({ texto, total, items, onPestana, onAbrir }) {
 }
 
 /** consulta: la de la lista que no ha dado nada (consultaPorQueNoSale). Con otra consulta, móntalo de nuevo (key). */
-export default function PorQueNoSale({ consulta, texto, version, onPestana, onAbrir }) {
+export default function PorQueNoSale({ consulta, texto, version, onPestana, onAbrir, onAnadir }) {
   const carga = useCarga(() => licitacionesApi.porQueNoSale(consulta), [consulta], version);
   if (carga.kind === 'error')
     return (
@@ -99,10 +104,12 @@ export default function PorQueNoSale({ consulta, texto, version, onPestana, onAb
           testid="por-que-no-sale"
           titulo={titular(texto, 0)}
           texto={`Prueba con el número de expediente o con menos palabras. ${RECUPERAR}`}
-          accion={<BotonRecuperar />}
+          accion={<Salidas onAnadir={onAnadir} />}
         />
       )}
-      {datos?.total > 0 && <Guardadas {...datos} texto={texto} onPestana={onPestana} onAbrir={onAbrir} />}
+      {datos?.total > 0 && (
+        <Guardadas {...datos} texto={texto} onPestana={onPestana} onAbrir={onAbrir} onAnadir={onAnadir} />
+      )}
     </div>
   );
 }

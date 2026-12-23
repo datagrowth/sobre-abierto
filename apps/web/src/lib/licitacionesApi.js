@@ -102,6 +102,9 @@ export const licitacionesApi = {
   // Oportunidades: una pestaña afinada con los filtros (la consulta la arma consultaRevision).
   revision: (consulta) => request(`${BASE}/revision?${consulta}`),
   porQueNoSale: (consulta) => request(`${BASE}/revision/por-que-no-sale?${consulta}`),
+  // «Añadir a mano»: buscar si ya está ({ enlace } o { expediente }) y darla de alta.
+  buscarParaAlta: (busqueda) => request(`${BASE}/alta-manual?${new URLSearchParams(busqueda)}`),
+  anadirAMano: (alta) => request(`${BASE}/alta-manual`, json('POST', alta)),
   // Oportunidades › Desiertas (la consulta la arma consultaDesiertas) y «Avisarme si vuelve a salir» (seguir = false lo quita).
   desiertas: (consulta) => request(`${BASE}/desiertas?${consulta}`),
   avisarDesierta: (desierta, seguir = true) =>

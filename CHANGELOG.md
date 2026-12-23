@@ -11,6 +11,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - **El buscador de Oportunidades explica por qué no sale algo**: si está en otra pestaña o en el Pipeline, qué filtro la dejó
   fuera (los de la pantalla y los de Ajustes, por separado), si ya cerró o si no hay ninguna guardada. Antes solo decía que no
   había nada.
+- **Añadir a mano una licitación que no trae ninguna fuente**, desde Oportunidades. Primero busca si ya está guardada, por su
+  enlace o su expediente. Entra en Por revisar con la marca «añadida a mano» y, si después llega por una fuente oficial con el
+  mismo enlace, queda una sola con los datos oficiales y el trabajo hecho.
 
 ### Corregido
 
