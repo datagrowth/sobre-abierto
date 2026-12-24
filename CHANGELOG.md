@@ -6,27 +6,50 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
-### Cambiado
-
-- **El desglose del encaje, en puntos**: cada criterio dice los que consigue sobre su máximo («21 de 30») y el total explica el
-  encaje, también cuando falta algún dato o hay un excluyente que no cumplimos. Antes salían el peso y una nota de 0 a 100, que
-  no eran los puntos. La elegibilidad dice «Cumple», «Por confirmar» o «Tope 20». El encaje no cambia.
 ### Añadido
 
+- **Pestaña «Proveedores» en la Biblioteca**: a quién pedir cada cosa, agrupado por caso (el tema o la necesidad que cubre), con qué
+  ofrece, precio orientativo, enlace, contacto y notas. Se filtra por caso y se busca. Cada proveedor es una nota de Drive con el
+  tipo nuevo `proveedor`: se añade desde la web o a mano, con una plantilla. Las notas sin tipo que ya estén en la carpeta
+  «Proveedores» de Conocimiento pasan a ser de este.
 - **El buscador de Oportunidades explica por qué no sale algo**: si está en otra pestaña o en el Pipeline, qué filtro la dejó
   fuera (los de la pantalla y los de Ajustes, por separado), si ya cerró o si no hay ninguna guardada. Antes solo decía que no
   había nada.
 - **Añadir a mano una licitación que no trae ninguna fuente**, desde Oportunidades. Primero busca si ya está guardada, por su
   enlace o su expediente. Entra en Por revisar con la marca «añadida a mano» y, si después llega por una fuente oficial con el
   mismo enlace, queda una sola con los datos oficiales y el trabajo hecho. Hasta entonces, lo escrito se corrige en su ficha.
-- **Aviso de posible duplicada** cuando la añadida a mano y una oficial tienen el mismo expediente y un órgano parecido, pero no
-  el mismo enlace. Una persona las une en una sola, sin perder el trabajo hecho, o dice que son distintas.
 - **Días sospechosos, en Ajustes › Fuentes y filtros**: los laborables de los últimos 90 días en que una fuente de la PLACSP trajo
   muchas menos licitaciones de lo normal. La aplicación pide sola su recuperación y, además, relee cada mes una vez al cerrar.
   Hasta ahora, un hueco que la ingesta no hubiera registrado solo se descubría buscando a mano. Al actualizar se releen los
   meses cerrados de los últimos 90 días, unos seis archivos.
 - La recuperación de intervalos dice por dónde va cada descarga («Descargando: 120 MB de 400 MB») con la hora del último avance.
   Antes, mientras bajaba el archivo de un mes, todos los contadores estaban a 0 y parecía un fallo.
+- **Subir la memoria presentada desde la tarjeta del Pipeline**, sin entrar en la pestaña Oferta de la ficha. Si el pliego pide una
+  memoria por lote, primero se elige el lote.
+- **Ordenar Oportunidades por encaje o por cierre** pulsando la cabecera. Ordena toda la lista, no solo las 50 primeras, y el
+  CSV sale en el mismo orden. Las cabeceras que ordenan llevan una flecha antes de pulsarlas, también en las demás listas.
+- **Columna «Temática» en Oportunidades**, de 0 a 100: cuánto se parece el tema a lo que hemos presentado, por el título y el CPV y
+  sin la opinión de Hermes. Se puede ordenar por ella, dice a qué oferta nuestra se parece más y sale en el CSV.
+- **Desiertas, por parecido**: la columna «Temática» también está en Desiertas, y salen primero las que más se parecen a lo que
+  hemos presentado. Pulsando «Fecha» se vuelve al orden de antes, y con «Temática mínima» se quitan las que se parecen poco. El
+  resumen por correo no cambia.
+- **Encaje de una desierta**: una columna dice qué encaje tendríamos en ese contrato con nuestros datos de hoy, y al pulsarla se ve
+  cómo sale en puntos. Cuenta el tema, la solvencia, la economía, el historial y el hueco que dejó: más si no se presentó nadie o si
+  al órgano se le quedan desiertos varios. El encaje de Oportunidades no cambia.
+- **Seguimiento del contacto con el órgano de una desierta**: sin contactar, contactado, respondió, invitados o descartada, con
+  quién y cuándo, una nota corta y un filtro. Si ya se contactó con ese órgano por otra desierta, la fila lo avisa. La aplicación
+  no envía nada, y lo apuntado no llega a Hermes ni al resumen por correo.
+- **Aviso de posible duplicada** cuando la añadida a mano y una oficial tienen el mismo expediente y un órgano parecido, pero no
+  el mismo enlace. Una persona las une en una sola, sin perder el trabajo hecho, o dice que son distintas.
+
+### Cambiado
+
+- El botón de la carpeta en las tarjetas del Pipeline dice «Drive»: abre la carpeta y no sirve para subir archivos.
+- **El desglose del encaje, en puntos**: cada criterio dice los que consigue sobre su máximo («21 de 30») y el total explica el
+  encaje, también cuando falta algún dato o hay un excluyente que no cumplimos. Antes salían el peso y una nota de 0 a 100, que
+  no eran los puntos. La elegibilidad dice «Cumple», «Por confirmar» o «Tope 20». El encaje no cambia.
+- En el desglose del encaje, el criterio «Temática» pasa a llamarse «Tema y opinión de Hermes», para no confundirlo con la columna
+  nueva. Se calcula igual.
 
 ### Corregido
 

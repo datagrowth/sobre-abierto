@@ -1,6 +1,6 @@
 // «Encaje · cómo sale»: el número con su desglose, nunca solo. La elegibilidad no puntúa, solo pone un tope; cada criterio,
-// con sus puntos sobre el máximo, su barra y de dónde sale. La temática la da Hermes (barra lavanda); el resto lo calcula
-// el código. Abajo, el total y por qué da ese encaje.
+// con sus puntos sobre el máximo, su barra (en lavanda si lleva la opinión de Hermes) y de dónde sale. Abajo, el total y por
+// qué da ese encaje. En la ficha va en una tarjeta; en Desiertas, en un diálogo.
 import { filasEncaje, pieEncaje, textoEncaje, totalEncaje } from '../../lib/encajeFormato';
 import { clases } from '../../lib/uiFormato';
 import { Chip, Tarjeta } from '../ui';
@@ -16,11 +16,11 @@ function Barra({ valor, deHermes }) {
   );
 }
 
-export default function EncajeDesglose({ encaje }) {
-  if (!encaje) return null;
+export function ComoSaleElEncaje({ encaje }) {
   const total = totalEncaje(encaje);
+  const deHermes = encaje.componentes.some((c) => c.de_hermes);
   return (
-    <Tarjeta titulo={textoEncaje(encaje) ?? 'Encaje: faltan datos'} subtitulo="cómo sale" testid="encaje-desglose">
+    <>
       <div className="grid gap-2 text-tabla text-tinta">
         {filasEncaje(encaje).map((f) => (
           <div
@@ -49,8 +49,18 @@ export default function EncajeDesglose({ encaje }) {
         )}
       </div>
       <p className="m-0 mt-3 text-leyenda text-tinta-2">
-        {pieEncaje(encaje).join(' ')} La temática la da Hermes (barra lavanda); el resto lo calcula el código.
+        {pieEncaje(encaje).join(' ')}
+        {deHermes && ' En lavanda, lo que lleva la opinión de Hermes; el resto lo calcula el código.'}
       </p>
+    </>
+  );
+}
+
+export default function EncajeDesglose({ encaje }) {
+  if (!encaje) return null;
+  return (
+    <Tarjeta titulo={textoEncaje(encaje) ?? 'Encaje: faltan datos'} subtitulo="cómo sale" testid="encaje-desglose">
+      <ComoSaleElEncaje encaje={encaje} />
     </Tarjeta>
   );
 }

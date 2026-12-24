@@ -8,6 +8,7 @@ import useRuta from '../../hooks/useRuta';
 import { leerCarpetaBiblioteca } from '../../lib/bibliotecaCarpeta';
 import BibliotecaExplorar from './BibliotecaExplorar';
 import BibliotecaHuecos from './BibliotecaHuecos';
+import BibliotecaProveedores from './BibliotecaProveedores';
 import BibliotecaSinNota from './BibliotecaSinNota';
 import BibliotecaBandeja from './BibliotecaBandeja';
 import BibliotecaNota from './BibliotecaNota';
@@ -15,10 +16,11 @@ import BibliotecaBusqueda from './BibliotecaBusqueda';
 import BibliotecaSubida from './BibliotecaSubida';
 
 // La carpeta de la Biblioteca se configura en Ajustes › Drive.
-// Explorar, las propuestas de Hermes, los documentos sin nota y los huecos. Una nota
+// Explorar, los proveedores, las propuestas de Hermes, los documentos sin nota y los huecos. Una nota
 // abierta va en «notas» (#/biblioteca/notas/<ruta>), que cuelga de Explorar.
 const TABS = [
   { key: 'explorar', label: 'Explorar' },
+  { key: 'proveedores', label: 'Proveedores' },
   { key: 'propuestas', label: 'Propuestas de Hermes' },
   { key: 'sin-nota', label: 'Documentos sin nota' },
   { key: 'huecos', label: 'Huecos' },
@@ -61,6 +63,8 @@ export default function PanelBiblioteca() {
             onQuitarCarpeta={() => irVista('notas')}
           />
         );
+      case 'proveedores':
+        return <BibliotecaProveedores onOpenNote={openNote} />;
       case 'propuestas':
         return <BibliotecaBandeja />;
       case 'sin-nota':

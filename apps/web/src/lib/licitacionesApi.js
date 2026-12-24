@@ -113,6 +113,11 @@ export const licitacionesApi = {
   desiertas: (consulta) => request(`${BASE}/desiertas?${consulta}`),
   avisarDesierta: (desierta, seguir = true) =>
     request(`${BASE}/desiertas/avisar`, json(seguir ? 'POST' : 'DELETE', desierta)),
+  // { licitacion_id, lote, estado, nota, visto }; visto es cuándo se cambió lo que se tenía delante (409 si ya no es así).
+  contactoDesierta: (cambio) => request(`${BASE}/desiertas/contacto`, json('PUT', cambio)),
+  // Cómo está ahora ({ estado, nota, quien, cuando }), aunque la lista ya no la enseñe.
+  verContactoDesierta: ({ licitacion_id, lote }) =>
+    request(`${BASE}/desiertas/contacto?${new URLSearchParams({ licitacion_id, lote })}`),
   // El tablero: cinco columnas con sus tarjetas y el aviso de lo que está por revisar.
   pipeline: () => request(`${BASE}/pipeline`),
   // Las direcciones de descarga del CSV de cada listado: el servidor lo arma entero.

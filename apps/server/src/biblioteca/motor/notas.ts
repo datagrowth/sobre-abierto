@@ -1,6 +1,7 @@
 // Acceso a la bóveda de notas: listar, leer, crear, escribir, renombrar y borrar notas dentro de rutas seguras.
 import path from 'node:path';
 import { catalogoDe, type Catalogo } from './catalogo.js';
+import { proveedorDe, type Proveedor } from './proveedores.js';
 import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { obtenerRutaBiblioteca } from './configuracion.js';
@@ -11,8 +12,9 @@ import { frontmatterOVacio } from './frontmatter.js';
 import { comprobarRutaReal, leerArchivoRegular } from './rutaReal.js';
 import { wikilinkTargets } from './wikilinks.js';
 
-// Con el catálogo (tipo, sector, revisión: catalogo.ts) en las del listado.
+// Con el catálogo (tipo, sector, revisión: catalogo.ts) en las del listado y, si es de un proveedor, sus datos.
 export type ResumenNota = Partial<Catalogo> & {
+  proveedor?: Proveedor;
   path: string;
   title: string;
   mtime: string;
@@ -135,14 +137,17 @@ async function resumir(rutaAbsoluta: string, raiz: string): Promise<ResumenNota 
   const leido = await leerArchivoRegular(rutaAbsoluta);
   if (leido.error) return null;
   const rutaRelativa = aRelativaPosix(rutaAbsoluta, raiz);
-  const analizado = frontmatterOVacio(leido.data.contenido.toString('utf8'));
+  const crudo = leido.data.contenido.toString('utf8');
+  const analizado = frontmatterOVacio(crudo);
   const modificadoEn = leido.data.stat.mtime.toISOString();
+  const catalogo = catalogoDe(analizado.data, rutaRelativa, modificadoEn);
   return {
     path: rutaRelativa,
     title: extraerTitulo(analizado.data, rutaRelativa),
     mtime: modificadoEn,
     size: leido.data.stat.size,
-    ...catalogoDe(analizado.data, rutaRelativa, modificadoEn),
+    ...catalogo,
+    ...(catalogo.tipo === 'proveedor' && { proveedor: proveedorDe(analizado, crudo, rutaRelativa) }),
   };
 }
 

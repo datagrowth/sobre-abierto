@@ -1,4 +1,5 @@
 // Oportunidades: lo que puede encajar y aún no está en el Pipeline, para decidir Aplicar o Descartar.
+import { afinidadDe, contextoAfinidad, type Afinidad } from './afinidad.js';
 import { encajeOrdena } from './encajeCalibracion.js';
 import { leerPerfilEmpresa } from '../../nucleo/empresa.js';
 import { contextoEncaje, encajeDe, entradaDeGoNoGo, opinionQueManda, type Encaje } from './encaje.js';
@@ -21,12 +22,12 @@ import {
   type FiltrosData,
   type MotivoFuera,
 } from './prefiltro.js';
-import { leerLotesInteres } from './lotes.js';
+import { leerLotesInteres, lotesDeFila, sqlReglaFicha } from './lotes.js';
 import { SQL_CON_ERROR, tituloCorto } from './pipeline.js';
 import { conPosibleDuplicada } from './duplicadas.js';
 import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion } from './valoracion.js';
 
-// Por fecha de cierre, la más cercana primero. Lo que descartó Hermes (criba «descartar» o ficha «No go») va a
+// Por fecha de cierre, la más cercana primero, si nadie pide otro orden. Lo que descartó Hermes (criba «descartar» o ficha «No go») va a
 // «Descartadas», apagado y con su motivo, junto a lo que descartó una persona, y se puede aplicar igual. Los
 // filtros son los del prefiltro (Ajustes › Fuentes y filtros) a la vista: la lista se afina sin tocar la
 // ingesta.
@@ -37,7 +38,7 @@ export type PestanaRevision = (typeof PESTANAS_REVISION)[number];
 const OPINIONES = ['interesa', 'revisar', 'descartar'] as const;
 type Opinion = (typeof OPINIONES)[number];
 
-const lista = <T extends z.ZodType<string, string>>(item: T) =>
+export const lista = <T extends z.ZodType<string, string>>(item: T) =>
   z
     .string()
     .optional()
@@ -51,6 +52,11 @@ const lista = <T extends z.ZodType<string, string>>(item: T) =>
     )
     .pipe(z.array(item).max(200).optional());
 const importe = z.coerce.number().nonnegative().max(1e12).optional();
+
+// El orden que pide una persona al pulsar una cabecera, con su sentido.
+const ORDENES = ['cierre.asc', 'cierre.desc', 'encaje.desc', 'encaje.asc', 'tematica.desc', 'tematica.asc'] as const;
+type Orden = (typeof ORDENES)[number];
+type CampoDeOrden = 'cierre' | 'encaje' | 'tematica';
 
 /** La consulta de la web (todo llega como texto; las listas, separadas por comas). */
 export const FiltroRevision = z.object({
@@ -69,8 +75,10 @@ export const FiltroRevision = z.object({
   idiomas: lista(z.enum(IDIOMAS_DETECTABLES)),
   // Qué se puntúa (valoracion.ts): solo el precio, o fórmulas sin memoria técnica.
   valoracion: lista(z.enum(TIPOS_VALORACION)),
+  // Sin él, por fecha de cierre o por encaje según la calibración.
+  orden: z.enum(ORDENES).optional(),
   pagina: z.coerce.number().int().min(1).default(1),
-  limite: z.coerce.number().int().min(1).max(100).default(50),
+  limite: z.coerce.number().int().min(1).max(1000).default(50),
   // Solo las que llegaron a la lista desde entonces (ISO): las nuevas de una búsqueda guardada. Con `valoracion`
   // cuentan desde que se supo que la cumplen, que puede ser después.
   creada_desde: z
@@ -104,6 +112,8 @@ export type ItemRevision = {
   en_pliego: EnPliego | null;
   // El encaje 0-100 con su desglose; null sin datos para calcularlo.
   encaje: Encaje | null;
+  // Cuánto se parece el tema a lo que hemos presentado, sin la opinión de Hermes (columna «Temática»).
+  afinidad: Afinidad;
   // Qué se puntúa; null si no se sabe o si hay memoria técnica.
   valoracion: Valoracion | null;
   // El contrato que vencía y que alguien seguía (Mercado › Vencimientos): «renovación que seguías».
@@ -120,8 +130,8 @@ export type ListaRevision = {
   items: ItemRevision[];
   cuentas: Record<PestanaRevision, number>;
   opiniones: Record<Opinion, number>;
-  // Por fecha de cierre, salvo que la calibración diga que el encaje ordena como decidimos (encajeOrdena).
-  orden: 'plazo' | 'encaje';
+  // Por fecha de cierre, salvo que lo pida una persona o la calibración diga que el encaje ordena como decidimos (encajeOrdena).
+  orden: 'plazo' | 'encaje' | 'tematica';
 };
 
 // Lo que descartó Hermes (y una persona no tocó): la criba o la ficha «No go». Lo que se parece a una desierta que
@@ -144,6 +154,7 @@ type Fila = {
   expediente: string;
   titulo: string;
   organo_nombre: string;
+  organo_norm: string | null;
   organo_nif: string | null;
   valor_estimado: number | null;
   lotes_prefiltro: string | null;
@@ -160,6 +171,8 @@ type Fila = {
   datos: string;
   presentacion_lotes: string | null;
   max_lotes_oferta: number | null;
+  regla_ficha: string | null;
+  maximo_ficha: number | null;
   op_estado: string;
   veredicto_ia: string | null;
   motivo_ia: string | null;
@@ -215,12 +228,9 @@ const SIN_PLAZO = '9999';
 const opinionDe = (r: Fila): Opinion =>
   opinionQueManda({ de_hermes: Boolean(r.de_hermes), decision_ficha: r.decision_ficha, veredicto_ia: r.veredicto_ia });
 
-function aItem(
-  r: Fila,
-  enPliego: EnPliego | null,
-  encaje: Encaje | null,
-  valoracion: Valoracion | null,
-): Omit<ItemRevision, 'posible_duplicada'> {
+type Calculado = Pick<ItemRevision, 'en_pliego' | 'encaje' | 'afinidad' | 'valoracion' | 'posible_duplicada'>;
+
+function aItem(r: Fila, calculado: Calculado): ItemRevision {
   const opinion = opinionDe(r);
   return {
     id: r.id,
@@ -244,9 +254,7 @@ function aItem(
     lotes_interes: leerLotesInteres(r.lotes_interes).map((x) => x.id),
     error_proceso: r.error_proceso,
     creada_en: r.creada_en,
-    en_pliego: enPliego,
-    encaje,
-    valoracion,
+    ...calculado,
     renovacion_de: r.renovacion_de,
     desierta_de: r.desierta_de,
     a_mano: r.fuente === 'manual',
@@ -254,8 +262,8 @@ function aItem(
 }
 
 // Por el próximo plazo: la solicitud de participación mientras siga abierta; si no, la oferta.
-function proximoPlazo(r: Fila, ahora: string): string {
-  return (r.fecha_solicitud && r.fecha_solicitud >= ahora ? r.fecha_solicitud : r.fecha_limite) ?? SIN_PLAZO;
+function proximoPlazo(r: Fila, ahora: string): string | null {
+  return r.fecha_solicitud && r.fecha_solicitud >= ahora ? r.fecha_solicitud : r.fecha_limite;
 }
 
 function filasCandidatas(
@@ -286,13 +294,13 @@ function filasCandidatas(
   const args = [...comunidades.map((c) => `${c}%`), ...(creadaDesde ? llegada.map(() => creadaDesde) : []), ...ids];
   return db
     .prepare(
-      `SELECT l.rowid, l.id, l.fuente, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
+      `SELECT l.rowid, l.id, l.fuente, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.organo_norm, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
       l.fecha_solicitud, l.cpvs, l.tipo_contrato, l.nuts, l.borrada_en, l.datos, l.presentacion_lotes, l.max_lotes_oferta,
       o.estado AS op_estado, o.veredicto_ia, o.motivo_ia, o.motivo_descarte, o.lotes_interes, o.error_proceso, o.renovacion_de, o.desierta_de,
       o.solo_precio_en, o.sin_memoria_en,
       COALESCE(o.reaparecida_en, o.creada_en) AS creada_en, ${DE_HERMES} AS de_hermes, ${FICHA} AS con_ficha,
       ${ULTIMA_FICHA('$.recomendacion.decision')} AS decision_ficha, ${ULTIMA_FICHA('$.recomendacion.motivo')} AS motivo_ficha,
-      ${ULTIMA_FICHA('$.titulo_corto')} AS titulo_ficha, ${PESTANA_SQL} AS pestana
+      ${ULTIMA_FICHA('$.titulo_corto')} AS titulo_ficha, ${sqlReglaFicha('l')}, ${PESTANA_SQL} AS pestana
     FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id WHERE ${donde.join(' AND ')}`,
     )
     .all(...args) as Fila[];
@@ -324,9 +332,21 @@ function valoracionesDe(
   };
 }
 
-/** La lista de una pestaña, afinada con los filtros, por fecha de cierre, con las cuentas de cada pestaña y opinión. */
+// De menor a mayor o al revés, con lo que no tiene dato siempre al final. Los empates se quedan como venían.
+export function ordenadas<T>(filas: T[], dato: (x: T) => string | number | null, sentido: 'asc' | 'desc'): T[] {
+  const signo = sentido === 'asc' ? 1 : -1;
+  return filas
+    .map((x) => ({ x, d: dato(x) }))
+    .sort((a, b) => {
+      if (a.d === null || b.d === null) return Number(a.d === null) - Number(b.d === null);
+      return a.d === b.d ? 0 : a.d < b.d ? -signo : signo;
+    })
+    .map(({ x }) => x);
+}
+
+/** La lista de una pestaña, afinada con los filtros, en su orden, con las cuentas de cada pestaña y opinión. */
 /**
- * porEncaje: ordenar por encaje (por defecto, lo que diga la calibración); si no, por fecha de cierre.
+ * porEncaje: el orden cuando nadie pide otro (f.orden): por encaje o por fecha de cierre. Por defecto, lo que diga la calibración.
  * pedidasSiempre: lo que alguien pidió que le avisaran sale aunque no pase los filtros (la lista). Con false (las
  * búsquedas guardadas) tiene que pasarlos, aunque no tenga plazo publicado.
  */
@@ -335,7 +355,7 @@ export function listaRevision(
   f: FiltroRevisionData,
   ahoraMs = Date.now(),
   idx: indice.BaseDatos | null = null,
-  porEncaje = encajeOrdena(db, ahoraMs),
+  porEncaje?: boolean,
   pedidasSiempre = true,
 ): ListaRevision {
   const ahora = horaLocalEspana(ahoraMs);
@@ -362,30 +382,36 @@ export function listaRevision(
     OPINIONES.map((o) => [o, deLaPestana.filter((r) => opinionDe(r) === o).length]),
   ) as Record<Opinion, number>;
   const elegidas = f.opinion ?? OPINIONES;
-  const porPlazo = deLaPestana
-    .filter((r) => elegidas.includes(opinionDe(r)))
-    .sort((a, b) => proximoPlazo(a, ahora).localeCompare(proximoPlazo(b, ahora)));
+  const orden: Orden = f.orden ?? ((porEncaje ?? encajeOrdena(db, ahoraMs)) ? 'encaje.desc' : 'cierre.asc');
+  const [campo, sentido] = orden.split('.') as [CampoDeOrden, 'asc' | 'desc'];
+  const porPlazo = ordenadas(
+    deLaPestana.filter((r) => elegidas.includes(opinionDe(r))),
+    (r) => proximoPlazo(r, ahora),
+    campo === 'cierre' ? sentido : 'asc',
+  );
   const desde = (f.pagina - 1) * f.limite;
   const enPliego = (r: Fila) => (texto && !texto.titulo.has(r.rowid) ? (texto.pliego.get(r.id) ?? null) : null);
-  // Por encaje hay que calcularlo en todas las de la pestaña; por plazo, solo en la página.
-  const encaje = encajesDe(db, porEncaje ? porPlazo : porPlazo.slice(desde, desde + f.limite), ahoraMs);
-  const vistas = porEncaje
-    ? porPlazo
-        .map((r) => ({ r, e: encaje(r) }))
-        .sort((a, b) => (b.e?.valor ?? -1) - (a.e?.valor ?? -1))
-        .map((x) => x.r)
-    : porPlazo;
+  // Se calculan al pedirlos: por encaje o por temática, en todas las de la pestaña; el resto, solo en la página.
+  const encaje = encajesDe(db, porPlazo, ahoraMs);
+  const afinidad = afinidadesDe(db, porPlazo, ahoraMs);
+  const valor = (r: Fila) => (campo === 'encaje' ? (encaje(r)?.valor ?? null) : afinidad(r).valor);
+  const vistas = campo === 'cierre' ? porPlazo : ordenadas(porPlazo, valor, sentido);
   const pagina = vistas.slice(desde, desde + f.limite);
   const duplicadas = conPosibleDuplicada(db);
   return {
     total: vistas.length,
-    items: pagina.map((r) => ({
-      ...aItem(r, enPliego(r), encaje(r), valoraciones.de(r)),
-      posible_duplicada: duplicadas.has(r.id),
-    })),
+    items: pagina.map((r) =>
+      aItem(r, {
+        en_pliego: enPliego(r),
+        encaje: encaje(r),
+        afinidad: afinidad(r),
+        valoracion: valoraciones.de(r),
+        posible_duplicada: duplicadas.has(r.id),
+      }),
+    ),
     cuentas,
     opiniones,
-    orden: porEncaje ? 'encaje' : 'plazo',
+    orden: campo === 'cierre' ? 'plazo' : campo,
   };
 }
 
@@ -422,7 +448,7 @@ export function motivosOcultas(
   return new Map(filasCandidatas(db, {}, ids).map((r) => [r.id, { pestana: r.pestana, motivos: motivosDe(r) }]));
 }
 
-// El encaje de las filas de una página (con el go/no-go de cada una, como la lista de antes): el
+// El encaje de las filas que se pidan (con el go/no-go de cada una, como la lista de antes): el
 // contexto (perfil, presentadas, comparables) se calcula una vez. Un fallo deja la fila sin encaje.
 function encajesDe(db: Db, filas: Fila[], ahoraMs: number): (r: Fila) => Encaje | null {
   if (!filas.length) return () => null;
@@ -441,6 +467,27 @@ function encajesDe(db: Db, filas: Fila[], ahoraMs: number): (r: Fila) => Encaje 
   return (r) => {
     if (!hechos.has(r.id)) hechos.set(r.id, calcular(r));
     return hechos.get(r.id)!;
+  };
+}
+
+// La afinidad temática de las filas que se pidan, con los lotes y los CPV a los que se va, como el encaje. Sin lotes
+// elegidos cuentan todos: basta con que uno sea de lo nuestro.
+function afinidadesDe(db: Db, filas: Fila[], ahoraMs: number): (r: Fila) => Afinidad {
+  const ctx = filas.length ? contextoAfinidad(db, leerPerfilEmpresa(db)?.perfil ?? null, ahoraMs) : null;
+  const hechas = new Map<string, Afinidad>();
+  const calcular = (r: Fila): Afinidad => {
+    const { lotes, ambito } = lotesDeFila(r);
+    return afinidadDe(ctx!, {
+      titulo: r.titulo,
+      lotes: (ambito.por_lotes ? ambito.lotes : lotes).map((x) => x.nombre),
+      cpvs: ambito.cpvs,
+      organo: r.organo_norm ?? r.organo_nombre,
+    });
+  };
+  return (r) => {
+    const a = hechas.get(r.id) ?? calcular(r);
+    hechas.set(r.id, a);
+    return a;
   };
 }
 

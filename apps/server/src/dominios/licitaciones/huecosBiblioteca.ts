@@ -10,7 +10,7 @@ import type { Db } from './store.js';
 // Se miran los criterios de juicio de valor y los requisitos de experiencia, solvencia técnica, certificaciones y
 // medios de las fichas aprobadas. Un tema es un hueco si la búsqueda por significado no da nada (o solo
 // documentos, o solo una nota sin revisar en 12 meses). Sin el modelo de búsqueda listo no se calcula: daría
-// huecos que no lo son.
+// huecos que no lo son. La nota de un proveedor no respalda nada: a quién comprarlo no acredita experiencia propia.
 const MESES = 6;
 const MAX_TEMAS = 25;
 const TIPOS_QUE_SE_RESPALDAN = new Set(['experiencia', 'solvencia_tecnica', 'certificacion', 'medios_materiales']);
@@ -62,21 +62,23 @@ export function temasPedidos(db: Db, ahoraMs = Date.now()): Tema[] {
   return [...temas.values()].sort((a, b) => b.licitaciones.size - a.licitaciones.size).slice(0, MAX_TEMAS);
 }
 
-async function notaDe(hit: ResultadoBiblioteca): Promise<Hueco['nota'] & { revisar: boolean }> {
+// null: es de un proveedor.
+async function notaDe(hit: ResultadoBiblioteca): Promise<(Hueco['nota'] & { revisar: boolean }) | null> {
   const n = await leerNota(hit.path);
   const c = catalogoDe(n.frontmatter, n.path, n.mtime);
+  if (c.tipo === 'proveedor') return null;
   return { ruta: n.path, titulo: n.title, revisada_en: c.revisada_en, revisar: c.revisar };
 }
 
 // null: lo respalda una nota al día.
 async function queTenemos(t: Tema, buscar: typeof buscarEnBiblioteca): Promise<Pick<Hueco, 'tenemos' | 'nota'> | null> {
   const hits = (await buscar(t.tema, 5)).filter((h) => h.matched_in.includes('semantic'));
-  if (!hits.length) return { tenemos: 'nada', nota: null };
   const notas = hits.filter((h) => h.kind === 'note');
-  if (!notas.length) return { tenemos: 'solo_documentos', nota: null };
-  const leidas = await Promise.all(notas.map(notaDe));
+  const leidas = (await Promise.all(notas.map(notaDe))).filter((n) => n !== null);
+  const [primera] = leidas;
+  if (!primera) return { tenemos: hits.length > notas.length ? 'solo_documentos' : 'nada', nota: null };
   if (leidas.some((n) => !n.revisar)) return null;
-  const { revisar: _r, ...nota } = leidas[0]!;
+  const { revisar: _r, ...nota } = primera;
   return { tenemos: 'nota_antigua', nota };
 }
 

@@ -2,6 +2,8 @@
 // no respalda), «Pedir nota» a Hermes y en cuántas ofertas se ha usado cada nota.
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { arrancar, cerrar, db, ID, nucleo } from '../helpers/memoriaEntorno.js';
 
 const { huecosBiblioteca, temasPedidos } = await import('../../src/dominios/licitaciones/huecosBiblioteca.js');
@@ -51,6 +53,31 @@ test('should_report_as_gaps_what_the_library_does_not_back_up', async () => {
     ['sin_busqueda', []],
     'sin búsqueda por significado no se inventan huecos',
   );
+});
+
+test('should_not_take_a_supplier_for_something_the_company_can_prove', async () => {
+  // Arrange: tener a quién comprarlo no acredita experiencia propia
+  const [primero, segundo, tercero] = temasPedidos(db);
+  const nota = (ruta: string, tipo: string) => {
+    const destino = path.join(process.env.VAULT_PATH!, ruta);
+    fs.mkdirSync(path.dirname(destino), { recursive: true });
+    fs.writeFileSync(destino, `---\ntipo: ${tipo}\n---\nHacen encuestas telefónicas.\n`);
+    return hit({ kind: 'note', path: ruta });
+  };
+  const deProveedor = nota('Proveedores/Sondeos Ejemplo.md', 'proveedor');
+  const propia = nota('Metodologías/Encuestas.md', 'metodologia');
+  const respuestas: Record<string, Hit[]> = {
+    [primero!.tema]: [deProveedor],
+    [segundo!.tema]: [deProveedor, hit({ kind: 'document', path: 'Casos/informe.pdf' })],
+    [tercero!.tema]: [deProveedor, propia],
+  };
+
+  // Act
+  const h = await huecosBiblioteca(db, { buscar: async (q) => respuestas[q] ?? [], listo: () => true });
+
+  // Assert
+  const de = (t: { tema: string } | undefined) => h.huecos.find((x) => x.tema === t!.tema)?.tenemos;
+  assert.deepEqual([de(primero), de(segundo), de(tercero)], ['nada', 'solo_documentos', undefined]);
 });
 
 test('should_count_in_how_many_offers_a_note_was_read', () => {
@@ -111,4 +138,17 @@ test('should_ask_hermes_for_a_draft_of_a_gap_and_know_when_it_arrived', async ()
     instruccionesNota({ ruta: 'Casos/informe.pdf', tema: null, pedida_en: 'x' }, 'Analítica Ejemplo'),
     /fuente «Casos\/informe\.pdf»/,
   );
+});
+
+test('should_tell_hermes_what_a_supplier_note_needs_and_not_offer_it_for_a_gap', () => {
+  const deDocumento = instruccionesNota(
+    { ruta: 'Tarifas/tarifa.pdf', tema: null, pedida_en: 'x' },
+    'Analítica Ejemplo',
+  );
+  const deHueco = instruccionesNota({ ruta: null, tema: 'Encuestas', pedida_en: 'x' }, 'Analítica Ejemplo');
+
+  assert.match(deDocumento, /plantilla, proveedor\)/);
+  assert.match(deDocumento, /proveedor[^.]*«caso»[^.]*«ofrece»[^.]*«precio»[^.]*«enlace»/);
+  assert.doesNotMatch(deDocumento, /«contacto»/, 'Hermes no apunta datos de personas');
+  assert.doesNotMatch(deHueco, /proveedor/, 'un proveedor no respalda lo que pide el pliego');
 });

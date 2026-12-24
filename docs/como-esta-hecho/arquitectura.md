@@ -70,8 +70,9 @@ Reglas de convivencia:
   Por eso el histórico de precios de cada CPV de 2 cifras se lee una vez y se guarda en memoria (lo que trae la
   ingesta, que va en otro hilo, entra en la estadística en menos de media hora) y de cada licitación seguida se
   recuerda qué barreras la dejaron fuera hasta que llega otra ficha u otro descarte. La calibración del encaje, que
-  recorre todas las decisiones, se hace a trozos en segundo plano y mientras tanto vale la anterior. Lo que aun así
-  pasa de un segundo queda en el log (`nucleo/peticionesLentas.ts`).
+  recorre todas las decisiones, se hace a trozos en segundo plano y mientras tanto vale la anterior. Qué palabras son
+  corrientes en los títulos, para medir la afinidad temática, se cuenta en los 5.000 últimos y vale 6 horas. Lo que aun
+  así pasa de un segundo queda en el log (`nucleo/peticionesLentas.ts`).
 
 ## Del radar a la oferta
 

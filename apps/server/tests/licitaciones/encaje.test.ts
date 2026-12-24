@@ -84,7 +84,9 @@ test('should_mix_hermes_opinion_and_cpv_in_the_topic_and_mark_it_as_hermes', () 
   // 0,6 × 1 (interesa) + 0,4 × 1 (mismo CPV) = 100; revisar: 0,6 × 0,5 + 0,4 × 0,2 = 38.
   const e = enc.encajeDe(ctx(), entrada());
   assert.equal(valorDe(e, 'tematica'), 100);
-  assert.equal(e.componentes.find((c) => c.clave === 'tematica')!.de_hermes, true);
+  const tema = e.componentes.find((c) => c.clave === 'tematica')!;
+  assert.equal(tema.de_hermes, true);
+  assert.equal(tema.etiqueta, 'Tema y opinión de Hermes', 'la columna «Temática» es otra medida, sin la opinión');
   assert.equal(valorDe(enc.encajeDe(ctx(), entrada({ opinion: 'revisar', cpvs: ['80100000'] })), 'tematica'), 38);
   assert.equal(enc.encajeDe(ctx(), entrada({ opinion: null })).componentes[0]!.de_hermes, false);
 });

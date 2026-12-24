@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { filasEncaje, pieEncaje, resumenEncaje, textoEncaje, totalEncaje } from './encajeFormato.js';
 
 const PESOS = [
-  ['tematica', 'Temática', 0.3],
+  ['tematica', 'Tema y opinión de Hermes', 0.3],
   ['solvencia', 'Solvencia y medios', 0.2],
   ['competencia', 'Competencia', 0.15],
   ['economia', 'Economía', 0.15],
@@ -44,7 +44,7 @@ test('should_say_the_encaje_with_its_closure_when_not_eligible', () => {
 test('should_say_the_points_of_each_criterion_out_of_its_maximum', () => {
   assert.deepEqual(enPuntos(ENCAJE), [
     ['Elegibilidad', 'Cumple'],
-    ['Temática', '21 de 30'],
+    ['Tema y opinión de Hermes', '21 de 30'],
     ['Solvencia y medios', '16,6 de 20'],
     ['Competencia', '12 de 15'],
     ['Economía', 'Sin datos'],
@@ -138,7 +138,7 @@ test('should_not_give_a_total_without_any_data', () => {
 test('should_sum_up_the_breakdown_in_the_same_points_for_the_list', () => {
   assert.equal(
     resumenEncaje(ENCAJE),
-    'Temática 21 de 30 · Solvencia y medios 16,6 de 20 · Competencia 12 de 15 · Economía sin datos · Capacidad 10 de 10 · Historial 0 de 10 · Total 59,6 de 85 → 70',
+    'Tema y opinión de Hermes 21 de 30 · Solvencia y medios 16,6 de 20 · Competencia 12 de 15 · Economía sin datos · Capacidad 10 de 10 · Historial 0 de 10 · Total 59,6 de 85 → 70',
   );
   assert.match(resumenEncaje({ ...ENCAJE, ...NO_ELEGIBLE, valor: 20 }), /Total 59,6 de 85 → 20, por un excluyente$/);
   assert.match(resumenEncaje(encaje(9, [0, 0, 60, 0, 0, 0], NO_ELEGIBLE)), /Total 9 de 100 → 9$/, 'el tope no recorta');

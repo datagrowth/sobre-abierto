@@ -4,7 +4,7 @@
 // de lo que puede encajar y está por revisar. La vista lista enseña lo mismo con la columna como estado y se exporta a CSV.
 // Las tarjetas se arrastran entre columnas (o se mueven con «Mover»): cada movimiento es una acción real (MoverTarjeta).
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRightLeft } from 'lucide-react';
+import { ArrowRightLeft, Upload } from 'lucide-react';
 import useUsuario from '../../hooks/useUsuario';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import { euros } from '../../lib/formato';
@@ -26,6 +26,7 @@ import DescargarCsv from '../comun/DescargarCsv';
 import AbrirEnDrive from './AbrirEnDrive';
 import MoverTarjeta from './MoverTarjeta';
 import PrimerosPasos from './PrimerosPasos';
+import SubirDesdeTarjeta from './SubirDesdeTarjeta';
 
 function usePipeline(version) {
   const [carga, setCarga] = useState({ kind: 'loading' });
@@ -122,7 +123,7 @@ function MenuMover({ t, destinos, onMover }) {
 }
 
 // El título es el botón que abre la ficha y su ::after cubre la tarjeta entera (se pulsa en
-// cualquier sitio); el de Drive y «Mover» van por encima, sin anidar un control dentro de otro.
+// cualquier sitio); los demás van por encima, sin anidar un control dentro de otro.
 function Tarjeta({ t, onAbrir, mover }) {
   return (
     <div
@@ -141,6 +142,8 @@ function Tarjeta({ t, onAbrir, mover }) {
       onDragEnd={mover?.alTerminar}
       className={clases(
         'relative grid gap-1.5 min-w-0 px-3 py-2.5 rounded-tarjeta border border-borde bg-lienzo hover:border-borde-control focus-within:border-tinta',
+        // Con «Mover» abierto, su menú va por encima de los botones de la tarjeta de debajo.
+        'has-[[aria-expanded=true]]:z-10',
         mover && 'cursor-grab active:cursor-grabbing',
       )}
     >
@@ -169,6 +172,20 @@ function Tarjeta({ t, onAbrir, mover }) {
       </button>
       <Cierre t={t} />
       {mover && <PasosVencida t={t} onMover={mover.onMover} />}
+      {mover && (
+        <span className="relative z-[1] justify-self-start -mx-1.5">
+          <Boton
+            variante="texto"
+            tamano="pequeno"
+            envolver
+            Icono={Upload}
+            etiqueta={`Subir memoria presentada de ${t.expediente}`}
+            onClick={() => mover.onSubir(t)}
+          >
+            Subir memoria presentada
+          </Boton>
+        </span>
+      )}
       <div className="flex items-center justify-between gap-1.5">
         <span className="text-tabla text-tinta-2 tabular-nums">{euros(t.importe)}</span>
         {mover && (
@@ -232,15 +249,16 @@ function Columna({ c, arrastrada, onAbrir, mover, onSoltar }) {
   );
 }
 
-function Tablero({ columnas, onAbrir, onMover }) {
+function Tablero({ columnas, onAbrir, onMover, onSubir }) {
   const usuario = useUsuario();
   const [arrastrada, setArrastrada] = useState(null);
-  // Quien solo puede ver no mueve nada (el servidor lo negaría).
+  // Quien solo puede ver no mueve ni sube nada (el servidor lo negaría).
   const mover = puede(usuario, 'editor')
     ? {
         alEmpezar: setArrastrada,
         alTerminar: () => setArrastrada(null),
         onMover,
+        onSubir,
         destinos: (t) => destinosDe(t.columna, columnas),
       }
     : null;
@@ -339,6 +357,7 @@ export default function PipelineVista({ version, vista = 'tablero', estado = nul
   const usuario = useUsuario();
   const [orden, setOrden] = useState(null);
   const [movimiento, setMovimiento] = useState(null);
+  const [conMemoria, setConMemoria] = useState(null);
   if (carga.kind === 'loading') return <Esqueleto lineas={4} etiqueta="Cargando el Pipeline…" />;
   if (carga.kind === 'error') return <Aviso tono="error">No se pudo cargar el Pipeline: {carga.message}</Aviso>;
   const p = carga.data;
@@ -355,8 +374,11 @@ export default function PipelineVista({ version, vista = 'tablero', estado = nul
           texto="Las que apliques desde Oportunidades aparecen aquí, en «En preparación»."
         />
       )}
-      {total > 0 && vista === 'tablero' && <Tablero columnas={p.columnas} onAbrir={onAbrir} onMover={setMovimiento} />}
+      {total > 0 && vista === 'tablero' && (
+        <Tablero columnas={p.columnas} onAbrir={onAbrir} onMover={setMovimiento} onSubir={setConMemoria} />
+      )}
       <MoverTarjeta movimiento={movimiento} onHecho={cargar} onCerrar={() => setMovimiento(null)} />
+      {conMemoria && <SubirDesdeTarjeta tarjeta={conMemoria} onHecho={cargar} onCerrar={() => setConMemoria(null)} />}
       {total > 0 && vista === 'lista' && (
         <>
           <div>

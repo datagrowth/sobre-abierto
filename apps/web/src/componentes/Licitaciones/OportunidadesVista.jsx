@@ -1,9 +1,9 @@
 // Oportunidades: lo que puede encajar y aún no está en el Pipeline, para decidir
 // Aplicar (pasa al Pipeline, En preparación) o Descartar con motivo. Por fecha de cierre, la más
-// cercana primero; lo que descartó Hermes va a Descartadas, apagado y con su motivo, y se puede
+// cercana primero, o por encaje si se pulsa su cabecera; lo que descartó Hermes va a Descartadas, apagado y con su motivo, y se puede
 // aplicar igual. A la izquierda, los filtros del prefiltro a la vista: empiezan como en Ajustes ›
 // Fuentes y filtros y se afinan aquí sin tocar la ingesta. Una fila abre la ficha en su página.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import { COMUNIDADES, euros } from '../../lib/formato';
@@ -14,6 +14,7 @@ import { buscable } from '../../lib/porQueNoSale';
 import {
   AJUSTA_TUS_CPV,
   IDIOMAS,
+  MAX_FILAS,
   OPINIONES,
   PESTANAS_OPORTUNIDADES,
   PESTANA_INICIAL,
@@ -21,30 +22,31 @@ import {
   TIPOS_CONTRATO,
   VALORACIONES,
   anadirEtiqueta,
-  conPagina,
   consultaDesiertas,
+  ESTADOS_CONTACTO,
   consultaPorQueNoSale,
   consultaRevision,
   filtrosIniciales,
   etiquetaCpv,
   leerImporte,
+  ordenALaVista,
   plazoQueManda,
   textoEnPliego,
   textoImporte,
   textoOpinion,
   textoPieOportunidades,
   tituloValoracion,
-  unirPaginas,
 } from '../../lib/oportunidadesFormato';
 import usePersistente from '../../hooks/usePersistente';
 import { ir } from '../../hooks/useRuta';
 import useAnchoPantalla from '../../hooks/useAnchoPantalla';
-import usePeticionVigente from '../../hooks/usePeticionVigente';
-import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Tabla, Vacio } from '../ui';
+import useFilasVistas from '../../hooks/useFilasVistas';
+import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Selector, Tabla, Vacio } from '../ui';
 import DescarteTipificado from './DescarteTipificado';
 import AnadirAMano from './AnadirAMano';
 import GuardarBusqueda from './GuardarBusqueda';
 import DescargarCsv from '../comun/DescargarCsv';
+import CeldaTematica from './CeldaTematica';
 import DesiertasVista from './DesiertasVista';
 import PorQueNoSale from './PorQueNoSale';
 
@@ -78,39 +80,10 @@ function useFiltros() {
   };
 }
 
-// Las páginas vistas se recargan juntas (un evento o Aplicar no devuelven a las 50 primeras);
-// otra pestaña, búsqueda o filtro vuelven a la primera. Una respuesta que llega tarde no pisa la de la última consulta.
-function useRevision(consulta, version, activa) {
-  const [carga, setCarga] = useState({ kind: 'loading' });
-  const paginas = useRef(1);
-  const anterior = useRef(null);
-  const nuevaPeticion = usePeticionVigente();
-  const pedir = useCallback(
-    (n) => {
-      if (!activa) return Promise.resolve();
-      const vigente = nuevaPeticion();
-      const pedidas = Array.from({ length: n }, (_, i) => licitacionesApi.revision(conPagina(consulta, i + 1)));
-      return Promise.all(pedidas).then(
-        (ps) => {
-          if (!vigente()) return;
-          paginas.current = n;
-          setCarga({ kind: 'ready', data: unirPaginas(ps), consulta });
-        },
-        (e) => vigente() && setCarga({ kind: 'error', message: e.message }),
-      );
-    },
-    [consulta, activa, nuevaPeticion],
-  );
-  useEffect(() => {
-    const n = anterior.current === pedir ? paginas.current : 1;
-    anterior.current = pedir;
-    pedir(n);
-  }, [pedir, version]);
-  const cargar = useCallback(() => pedir(paginas.current), [pedir]);
-  const verMas = useCallback(() => pedir(paginas.current + 1), [pedir]);
-  return { carga, cargar, verMas };
-}
-
+const MINIMOS_TEMATICA = [
+  { valor: '', texto: 'Cualquiera' },
+  ...[20, 40, 60, 80].map((n) => ({ valor: n, texto: `${n} o más` })),
+];
 const OPCIONES_COMUNIDAD = COMUNIDADES.map(([key, label]) => ({ key, label }));
 
 // Un <fieldset> no baja por defecto del ancho mínimo de su contenido, y con una etiqueta larga todos los grupos se
@@ -364,6 +337,26 @@ function Filtros({ f, pestana, opiniones }) {
           </small>
         </Grupo>
       )}
+      {pestana === 'desiertas' && (
+        <Grupo titulo="Temática mínima">
+          <Selector
+            opciones={MINIMOS_TEMATICA}
+            value={filtros.afinidad_min ?? ''}
+            onChange={(e) => cambiar('afinidad_min', Number(e.target.value) || null)}
+            aria-label="Temática mínima"
+            data-testid="filtro-afinidad"
+          />
+        </Grupo>
+      )}
+      {pestana === 'desiertas' && (
+        <Grupo titulo="Contacto con el órgano">
+          <Casillas
+            opciones={ESTADOS_CONTACTO}
+            valores={filtros.contacto ?? []}
+            onChange={(v) => cambiar('contacto', v)}
+          />
+        </Grupo>
+      )}
       <Grupo titulo="Comunidad autónoma">
         <div className="max-h-[220px] overflow-y-auto pr-1" data-testid="filtro-comunidades">
           <Casillas
@@ -445,7 +438,7 @@ function Cierre({ fila }) {
   );
 }
 
-// El número con su desglose en el título (el orden sigue por plazo hasta que la calibración llegue a 0,75).
+// El número con su desglose en el título.
 function Encaje({ fila }) {
   const e = fila.encaje;
   if (!e || e.valor === null)
@@ -476,7 +469,7 @@ function Hermes({ fila }) {
         {textoOpinion(fila.opinion)}
       </Chip>
       {fila.motivo && (
-        <small className="text-leyenda text-tinta-2 max-w-[220px] truncate" title={fila.motivo}>
+        <small className="text-leyenda text-tinta-2 max-w-[min(100%,220px)] truncate" title={fila.motivo}>
           {fila.motivo}
         </small>
       )}
@@ -487,7 +480,7 @@ function Hermes({ fila }) {
 function Acciones({ fila, pestana, onAplicar, onDescartar, ocupada }) {
   const parar = (e) => e.stopPropagation();
   return (
-    <span className="flex gap-1 justify-end" onClick={parar} onKeyDown={parar} role="presentation">
+    <span className="flex flex-wrap gap-1 justify-end" onClick={parar} onKeyDown={parar} role="presentation">
       <Boton tamano="pequeno" escribe cargando={ocupada} testid={`aplicar-${fila.id}`} onClick={() => onAplicar(fila)}>
         Aplicar
       </Boton>
@@ -502,7 +495,8 @@ function Acciones({ fila, pestana, onAplicar, onDescartar, ocupada }) {
 
 function columnas(pestana, accion) {
   return [
-    { clave: 'fecha_limite', titulo: 'Cierre', celda: (f) => <Cierre fila={f} />, ancho: 150 },
+    // Lo que se puede ordenar lleva la clave con que lo pide GET /revision.
+    { clave: 'cierre', titulo: 'Cierre', ordenable: true, celda: (f) => <Cierre fila={f} />, ancho: 150 },
     {
       clave: 'expediente',
       titulo: 'Expediente',
@@ -573,7 +567,24 @@ function columnas(pestana, accion) {
       ),
     },
     { clave: 'importe', titulo: 'Importe', alinear: 'derecha', celda: (f) => euros(f.importe), ancho: 110 },
-    { clave: 'encaje', titulo: 'Encaje', alinear: 'derecha', celda: (f) => <Encaje fila={f} />, ancho: 80 },
+    {
+      clave: 'encaje',
+      titulo: 'Encaje',
+      alinear: 'derecha',
+      ordenable: true,
+      primero: 'desc',
+      celda: (f) => <Encaje fila={f} />,
+      ancho: 80,
+    },
+    {
+      clave: 'tematica',
+      titulo: 'Temática',
+      alinear: 'derecha',
+      ordenable: true,
+      primero: 'desc',
+      celda: (f) => <CeldaTematica id={f.id} afinidad={f.afinidad} />,
+      ancho: 90,
+    },
     { clave: 'opinion', titulo: 'Hermes', celda: (f) => <Hermes fila={f} />, ancho: 200 },
     {
       clave: 'acciones',
@@ -614,6 +625,8 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
   const [guardando, setGuardando] = useState(false);
   const [anadiendo, setAnadiendo] = useState(false);
   const [enPliegos, setEnPliegos] = usePersistente('oportunidades.buscar-en-pliegos', false);
+  const [orden, setOrden] = usePersistente('oportunidades.orden', null);
+  const [ordenDesiertas, setOrdenDesiertas] = usePersistente('desiertas.orden', null);
   useEffect(() => {
     const t = setTimeout(() => setBusqueda(texto), 300);
     return () => clearTimeout(t);
@@ -625,9 +638,10 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
     texto: busqueda,
     pliegos: enPliegos,
     filtros: f.filtros,
+    orden,
   };
   const consulta = consultaRevision(buscado);
-  const { carga, cargar, verMas } = useRevision(consulta, version, f.listos);
+  const { carga, alDia, cargar, verMas } = useFilasVistas(licitacionesApi.revision, consulta, version, f.listos);
   const [descartando, setDescartando] = useState(null);
   const aplicar = useAplicar(cargar);
   const datos = carga.kind === 'ready' ? carga.data : null;
@@ -660,7 +674,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               <DescargarCsv
                 pequeno
                 url={licitacionesApi.csv.oportunidades(
-                  consultaRevision({ pestana, texto: busqueda, pliegos: enPliegos, filtros: f.filtros }),
+                  consultaRevision({ pestana, texto: busqueda, pliegos: enPliegos, filtros: f.filtros, orden }),
                 )}
                 testid="oportunidades-csv"
               />
@@ -699,7 +713,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
         etiqueta="Pestañas de Oportunidades"
         prefijo="oportunidades-pestana"
       />
-      {!deDesiertas && datos?.orden === 'encaje' && (
+      {!deDesiertas && !orden && datos?.orden === 'encaje' && (
         <p data-testid="orden-encaje" className="m-0 text-leyenda text-tinta-2">
           Ordenadas por encaje: la calibración dice que ordena como decidís. Sin ella, por fecha de cierre.
         </p>
@@ -731,7 +745,9 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
           {deDesiertas &&
             (f.listos ? (
               <DesiertasVista
-                consulta={consultaDesiertas({ texto: busqueda, filtros: f.filtros })}
+                consulta={consultaDesiertas({ texto: busqueda, filtros: f.filtros, orden: ordenDesiertas })}
+                orden={ordenDesiertas}
+                onOrden={setOrdenDesiertas}
                 version={version}
                 onVerLicitacion={onAbrir}
               />
@@ -768,11 +784,19 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               }
             />
           )}
+          {!deDesiertas && datos && carga.fallo && <Aviso tono="error">{carga.fallo}</Aviso>}
           {!deDesiertas && datos && datos.total > 0 && (
-            <>
+            // Mientras llega otra consulta se siguen viendo las filas de la anterior, apagadas para que no parezcan las nuevas.
+            <div
+              aria-busy={!alDia}
+              className={`grid gap-1.5 min-w-0 transition-opacity motion-reduce:transition-none ${alDia ? '' : 'opacity-60'}`}
+            >
               <Tabla
                 columnas={columnas(pestana, { ...aplicar, onDescartar: setDescartando })}
                 filas={datos.items}
+                orden={ordenALaVista(orden, datos.orden)}
+                onOrden={setOrden}
+                yaOrdenadas
                 apagada={(x) => x.apagada}
                 onFila={(x) => onAbrir(x.id)}
                 etiqueta={`Oportunidades: ${PESTANAS_OPORTUNIDADES.find((p) => p.key === pestana).label}`}
@@ -782,13 +806,13 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
                 <p data-testid="lista-pie" className="m-0 text-leyenda text-tinta-2">
                   {textoPieOportunidades(datos.items.length, datos.total)}
                 </p>
-                {datos.items.length < datos.total && (
+                {datos.items.length < Math.min(datos.total, MAX_FILAS) && (
                   <Boton tamano="pequeno" onClick={verMas} testid="lista-ver-mas">
                     Ver {Math.min(50, datos.total - datos.items.length)} más
                   </Boton>
                 )}
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>

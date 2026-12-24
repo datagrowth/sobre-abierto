@@ -83,7 +83,7 @@ export function pieEncaje(e) {
   return frases;
 }
 
-/** El desglose en una línea, para el título de la celda de la lista: «Temática 21 de 30 · Economía sin datos · … · Total …». */
+/** El desglose en una línea, para el título de la celda de la lista: «Tema y opinión de Hermes 21 de 30 · Economía sin datos · … · Total …». */
 export function resumenEncaje(e) {
   if (!e) return '';
   const criterios = e.componentes.map((c) => `${c.etiqueta} ${c.valor === null ? 'sin datos' : puntosDe(c)}`);

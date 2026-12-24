@@ -95,7 +95,11 @@ export function notaRecibida(db: Db, p: PayloadNotaData): boolean {
   );
 }
 
-const FRONTMATTER = `Empieza el contenido con un frontmatter con «tipo» (uno de: ${TIPOS_NOTA.join(', ')}), «sector» (una o dos palabras: formación, salud, turismo…) y «revisada_en» (la fecha de hoy, AAAA-MM-DD).`;
+const frontmatterCon = (tipos: readonly string[]) =>
+  `Empieza el contenido con un frontmatter con «tipo» (uno de: ${tipos.join(', ')}), «sector» (una o dos palabras: formación, salud, turismo…) y «revisada_en» (la fecha de hoy, AAAA-MM-DD).`;
+// Los datos con los que sale en la pestaña Proveedores. El contacto lo apunta una persona.
+const DE_PROVEEDOR =
+  'Si es de un proveedor, añade «caso» (el tema o la necesidad que cubre), «ofrece», «precio» y «enlace», con los valores entre comillas.';
 
 export function instruccionesNota(p: PayloadNotaData, empresa: string): string {
   if (p.ruta) {
@@ -103,14 +107,14 @@ export function instruccionesNota(p: PayloadNotaData, empresa: string): string {
       `Tarea de la plataforma de ${empresa}: resume en una nota de la Biblioteca el documento «${p.ruta}».`,
       `1. Léelo entero con biblioteca_leer (ruta «${p.ruta}»), por páginas hasta la última.`,
       '2. Mira con biblioteca_buscar si ya hay una nota parecida: si la hay, propón solo lo que añade.',
-      `3. Propón la nota con biblioteca_proponer: titulo claro, fuente «${p.ruta}» y un contenido que sirva para redactar ofertas (qué es, para quién, qué se hizo, cifras y resultados, lo que se puede citar). ${FRONTMATTER}`,
+      `3. Propón la nota con biblioteca_proponer: titulo claro, fuente «${p.ruta}» y un contenido que sirva para redactar ofertas (qué es, para quién, qué se hizo, cifras y resultados, lo que se puede citar). ${frontmatterCon(TIPOS_NOTA)} ${DE_PROVEEDOR}`,
       'Sin nombres ni datos de personas. No inventes: solo lo que diga el documento. No hagas nada más ni respondas en ningún canal.',
     ].join('\n');
   }
   return [
     `Tarea de la plataforma de ${empresa}: los pliegos de los últimos meses piden «${p.tema}» y la Biblioteca no tiene nada que lo respalde. Prepara un borrador de nota.`,
     '1. Busca con biblioteca_buscar lo que tengamos relacionado (ofertas presentadas, casos, metodologías) y léelo con biblioteca_leer.',
-    `2. Propón con biblioteca_proponer un borrador en la carpeta «${CARPETA_BORRADORES}» (sin fuente), con lo que de verdad podemos acreditar y, marcado como «Por completar», lo que falta para respaldarlo. ${FRONTMATTER}`,
+    `2. Propón con biblioteca_proponer un borrador en la carpeta «${CARPETA_BORRADORES}» (sin fuente), con lo que de verdad podemos acreditar y, marcado como «Por completar», lo que falta para respaldarlo. ${frontmatterCon(TIPOS_NOTA.filter((t) => t !== 'proveedor'))}`,
     'Sin nombres ni datos de personas. No inventes experiencia que no esté en los documentos. No hagas nada más ni respondas en ningún canal.',
   ].join('\n');
 }
