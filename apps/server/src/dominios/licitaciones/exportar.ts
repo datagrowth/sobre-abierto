@@ -50,6 +50,7 @@ const DE_OPORTUNIDADES: Columna<ItemRevision>[] = [
   { titulo: 'Opinión de Hermes', valor: (x) => OPINION[x.opinion] ?? x.opinion },
   { titulo: 'Motivo', valor: (x) => x.motivo },
   { titulo: 'Encaje (0-100)', valor: (x) => x.encaje?.valor, tipo: 'numero' },
+  { titulo: 'Temática (0-100)', valor: (x) => x.afinidad.valor, tipo: 'numero' },
   { titulo: 'Qué puntúa', valor: (x) => x.valoracion?.marcas.map((m) => m.texto).join(' / ') },
 ];
 

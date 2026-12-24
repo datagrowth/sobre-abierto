@@ -106,10 +106,18 @@ export const licitacionesApi = {
   buscarParaAlta: (busqueda) => request(`${BASE}/alta-manual?${new URLSearchParams(busqueda)}`),
   anadirAMano: (alta) => request(`${BASE}/alta-manual`, json('POST', alta)),
   corregirAMano: (id, alta) => request(`${BASE}/alta-manual/${encodeURIComponent(id)}`, json('PUT', alta)),
+  // El aviso de posible duplicada: unir deja una sola y devuelve { id } de la que queda.
+  unir: (id, otra) => request(deLicitacion(id, '/unir'), json('POST', { otra })),
+  marcarDistinta: (id, otra) => request(deLicitacion(id, '/distinta'), json('POST', { otra })),
   // Oportunidades › Desiertas (la consulta la arma consultaDesiertas) y «Avisarme si vuelve a salir» (seguir = false lo quita).
   desiertas: (consulta) => request(`${BASE}/desiertas?${consulta}`),
   avisarDesierta: (desierta, seguir = true) =>
     request(`${BASE}/desiertas/avisar`, json(seguir ? 'POST' : 'DELETE', desierta)),
+  // { licitacion_id, lote, estado, nota, visto }; visto es cuándo se cambió lo que se tenía delante (409 si ya no es así).
+  contactoDesierta: (cambio) => request(`${BASE}/desiertas/contacto`, json('PUT', cambio)),
+  // Cómo está ahora ({ estado, nota, quien, cuando }), aunque la lista ya no la enseñe.
+  verContactoDesierta: ({ licitacion_id, lote }) =>
+    request(`${BASE}/desiertas/contacto?${new URLSearchParams({ licitacion_id, lote })}`),
   // El tablero: cinco columnas con sus tarjetas y el aviso de lo que está por revisar.
   pipeline: () => request(`${BASE}/pipeline`),
   // Las direcciones de descarga del CSV de cada listado: el servidor lo arma entero.

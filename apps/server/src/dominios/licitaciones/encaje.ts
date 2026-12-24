@@ -9,11 +9,12 @@ import { idsDelAmbito } from './lotes.js';
 import type { Db } from './store.js';
 
 // La elegibilidad no pesa, cierra: con un excluyente que la empresa no cumple, el encaje se queda en 20 como
-// mucho y lleva «no elegible». La temática es lo único que viene de Hermes (su opinión, mezclada con la
-// coincidencia de CPV); lo demás sale de los datos. Un componente sin datos no cuenta y su peso se reparte entre
-// los demás: inventarle un valor sería falsa precisión. La web enseña siempre el desglose, nunca el número solo.
+// mucho y lleva «no elegible». `tematica` es lo único que viene de Hermes: su opinión, mezclada con la coincidencia de
+// CPV (el parecido del tema sin su opinión es afinidad.ts). Lo demás sale de los datos. Un componente sin datos no
+// cuenta y su peso se reparte entre los demás: inventarle un valor sería falsa precisión. La web enseña siempre el
+// desglose, nunca el número solo.
 export const COMPONENTES = [
-  { clave: 'tematica', etiqueta: 'Temática', peso: 0.3 },
+  { clave: 'tematica', etiqueta: 'Tema y opinión de Hermes', peso: 0.3 },
   { clave: 'solvencia', etiqueta: 'Solvencia y medios', peso: 0.2 },
   { clave: 'competencia', etiqueta: 'Competencia', peso: 0.15 },
   { clave: 'economia', etiqueta: 'Economía', peso: 0.15 },
@@ -43,15 +44,26 @@ const CUOTA_CONCENTRADO = 0.5;
 const MIN_ADJUDICACIONES_ORGANO = 4;
 const CASTIGO_CONCENTRADO = 0.3;
 
-type Componente = {
-  clave: ClaveComponente;
+type Componente<C extends string = ClaveComponente> = {
+  clave: C;
   etiqueta: string;
   peso: number;
   valor: number | null;
   detalle: string;
   de_hermes: boolean;
 };
-export type Encaje = { valor: number | null; elegible: boolean; etiqueta: string | null; componentes: Componente[] };
+export type Encaje<C extends string = ClaveComponente> = {
+  valor: number | null;
+  elegible: boolean;
+  etiqueta: string | null;
+  /** Para decir si la elegibilidad se cumple o está por confirmar; null si no se ha evaluado. */
+  semaforo: Pick<Semaforo, 'color' | 'motivo'> | null;
+  /** El encaje más alto que se le permite; null si es elegible. */
+  tope: number | null;
+  componentes: Componente<C>[];
+};
+/** Lo que da un criterio (0-1), o null sin datos, y de dónde sale. */
+export type Medida = { valor: number | null; detalle: string };
 
 /** Lo de una licitación que necesita el encaje. plazo: hora peninsular sin zona, como la guarda la PLACSP. */
 export type EntradaEncaje = {
@@ -201,7 +213,7 @@ export function coincidenciaCpv(cpvs: string[], referencias: string[]): number {
   return mejor;
 }
 
-function tematica(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'valor' | 'detalle'> {
+function tematica(ctx: ContextoEncaje, e: EntradaEncaje): Medida {
   const referencias = [...ctx.perfilCpvs, ...ctx.nuestras.flatMap((n) => cpvsDe(n.cpvs))];
   const cpv = referencias.length && e.cpvs.length ? coincidenciaCpv(e.cpvs, referencias) : null;
   const op = e.opinion ? OPINION[e.opinion]! : null;
@@ -217,7 +229,7 @@ function tematica(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'valo
 
 const RESULTADO: Record<string, number> = { cumple: 1, desconocido: 0.5, no_cumple: 0 };
 
-function solvencia(e: EntradaEncaje): Pick<Componente, 'valor' | 'detalle'> {
+export function solvencia(e: Pick<EntradaEncaje, 'requisitos'>): Medida {
   const vistos = e.requisitos.filter((r) => r.resultado in RESULTADO);
   if (!vistos.length) return { valor: null, detalle: 'Sin requisitos evaluados todavía.' };
   const cumple = vistos.filter((r) => r.resultado === 'cumple').length;
@@ -227,7 +239,7 @@ function solvencia(e: EntradaEncaje): Pick<Componente, 'valor' | 'detalle'> {
   };
 }
 
-function competencia(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'valor' | 'detalle'> {
+function competencia(ctx: ContextoEncaje, e: EntradaEncaje): Medida {
   const esperadas = e.cpvs[0] ? ctx.ofertasEsperadas(e.cpvs[0]) : null;
   if (!esperadas) return { valor: null, detalle: 'Pocas adjudicaciones parecidas para estimar la competencia.' };
   const c = ctx.concentracion(e.organo_nif);
@@ -243,7 +255,7 @@ function competencia(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'v
   };
 }
 
-function economia(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'valor' | 'detalle'> {
+export function economia(ctx: ContextoEncaje, e: Pick<EntradaEncaje, 'importe'>): Medida {
   if (ctx.ganadas.length < MIN_GANADAS_ECONOMIA || e.importe === null || e.importe <= 0)
     return { valor: null, detalle: 'Pocas ofertas ganadas con las que comparar el importe.' };
   const p25 = percentil(ctx.ganadas, 0.25)!,
@@ -260,7 +272,7 @@ function economia(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'valo
   };
 }
 
-function capacidad(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'valor' | 'detalle'> {
+function capacidad(ctx: ContextoEncaje, e: EntradaEncaje): Medida {
   const plazo = e.plazo ? instanteDeHoraEspana(e.plazo) : null;
   if (plazo === null) return { valor: null, detalle: 'Sin plazo.' };
   const cerca = ctx.enPreparacion.filter(
@@ -272,7 +284,7 @@ function capacidad(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'val
   };
 }
 
-function historial(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'valor' | 'detalle'> {
+export function historial(ctx: ContextoEncaje, e: Pick<EntradaEncaje, 'organo_nif'>): Medida {
   const decididas = resueltasDe(ctx.nuestras);
   if (!decididas.length) return { valor: null, detalle: 'Aún no hay ofertas resueltas.' };
   if (ctx.resueltas < MIN_RESUELTAS_HISTORIAL)
@@ -291,7 +303,7 @@ function historial(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'val
 
 /** El encaje de una licitación con su desglose. */
 export function encajeDe(ctx: ContextoEncaje, e: EntradaEncaje): Encaje {
-  const calculados: Record<ClaveComponente, Pick<Componente, 'valor' | 'detalle'>> = {
+  const medidas = {
     tematica: tematica(ctx, e),
     solvencia: solvencia(e),
     competencia: competencia(ctx, e),
@@ -299,23 +311,38 @@ export function encajeDe(ctx: ContextoEncaje, e: EntradaEncaje): Encaje {
     capacidad: capacidad(ctx, e),
     historial: historial(ctx, e),
   };
-  const componentes = COMPONENTES.map((c) => {
-    const x = calculados[c.clave];
+  return sumarEncaje(COMPONENTES, medidas, e.semaforo, e.opinion === null ? null : 'tematica');
+}
+
+/**
+ * Suma unos criterios según su peso, sin los que no tienen datos y con el tope de la elegibilidad. deHermes: el criterio que
+ * lleva su opinión, si alguno la lleva.
+ */
+export function sumarEncaje<C extends string>(
+  criterios: readonly { clave: C; etiqueta: string; peso: number }[],
+  medidas: Record<C, Medida>,
+  semaforo: Semaforo | null,
+  deHermes: C | null,
+): Encaje<C> {
+  const componentes = criterios.map((c) => {
+    const x = medidas[c.clave];
     return {
       ...c,
       valor: x.valor === null ? null : Math.round(x.valor * 100),
       detalle: x.detalle,
-      de_hermes: c.clave === 'tematica' && e.opinion !== null,
+      de_hermes: c.clave === deHermes,
     };
   });
   const conDatos = componentes.filter((c) => c.valor !== null);
   const pesos = conDatos.reduce((s, c) => s + c.peso, 0);
   const bruto = pesos ? Math.round(conDatos.reduce((s, c) => s + c.peso * c.valor!, 0) / pesos) : null;
-  const elegible = e.semaforo?.color !== 'rojo';
+  const elegible = semaforo?.color !== 'rojo';
   return {
     valor: bruto === null ? null : elegible ? bruto : Math.min(bruto, TOPE_NO_ELEGIBLE),
     elegible,
     etiqueta: elegible ? null : 'no elegible',
+    semaforo: semaforo && { color: semaforo.color, motivo: semaforo.motivo },
+    tope: elegible ? null : TOPE_NO_ELEGIBLE,
     componentes,
   };
 }

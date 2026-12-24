@@ -15,6 +15,7 @@ import { licitacion } from '../helpers/sinteticas.js';
 
 const N = 2_000;
 const LOTES = 8;
+const PRESENTADAS = 300;
 const AHORA = Date.parse('2026-10-22T08:00:00Z');
 const DESDE = '2026-10-20T00:00:00.000Z';
 // Holgado para no fallar en una máquina lenta; lo medido en local va en el diagnóstico.
@@ -96,6 +97,17 @@ before(() => {
       for (const ts of ['2026-10-02T10:00:00.000Z', `2026-10-${i % 4 ? '10' : '21'}T10:00:00.000Z`])
         nuevaFicha.run(l.id, ficha(i), ts, ts, ts);
     }
+    const propuesta = db.prepare(
+      "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+    );
+    for (let i = 0; i < PRESENTADAS; i += 1) {
+      const l = licitacion({
+        titulo: `Servicio de datos de la zona ${i} con su mantenimiento`,
+        publicada: '2026-03-01',
+      });
+      guardarLicitacion(db, l);
+      propuesta.run(l.id);
+    }
   })();
 });
 
@@ -119,6 +131,14 @@ test('should_filter_by_what_scores_quickly_with_thousands_of_fichas', (t) => {
   assert.equal(nuevas.valor.total, 0, 'la ficha regenerada no las hace nuevas');
   for (const [que, m] of Object.entries({ sinFiltro, conFiltro, nuevas }))
     assert.ok(m.ms < MAX_MS, `${que}: ${m.ms} ms`);
+});
+
+test('should_order_by_subject_quickly_with_hundreds_of_presented_offers', (t) => {
+  const { valor, ms } = medir(() => listaRevision(db, FiltroRevision.parse({ orden: 'tematica.desc' }), AHORA));
+
+  t.diagnostic(`por temática, con ${PRESENTADAS} presentadas: ${ms} ms`);
+  assert.ok(valor.items[0]!.afinidad.valor! > 0);
+  assert.ok(ms < MAX_MS, `${ms} ms`);
 });
 
 test('should_export_the_filtered_list_without_rebuilding_it_for_each_page', (t) => {

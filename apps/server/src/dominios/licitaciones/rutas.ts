@@ -32,6 +32,8 @@ import {
   guardarFiltros,
   leerFiltros,
 } from './prefiltro.js';
+import { marcarDistintas } from './duplicadas.js';
+import { unir } from './unir.js';
 import { AltaManual, anadirAMano, buscarParaAlta, BusquedaAlta, corregirAMano } from './altaManual.js';
 import { buscarCpv, describirCpvs } from './clasificacion.js';
 import { pedirCargaHistorico, pedirPrefiltro, pedirSync, pedirRecuperacionIntervalos } from './ingesta.js';
@@ -99,6 +101,7 @@ const ConsultaLista = z.object({
     .optional(),
 });
 
+const OtraLicitacion = z.object({ otra: z.string().regex(ES_ID_LICITACION) });
 const IdAnuncioBoe = z.string().regex(/^BOE-B-\d{4}-\d{1,6}$/);
 const ConsultaBarreras = z.object({ meses: z.coerce.number().int().min(0).max(120).optional() });
 
@@ -461,6 +464,19 @@ export function rutasLicitaciones(): Router {
       responder(res, corregirAMano(dbLicitaciones(), id, e.data));
     }),
   );
+  // Lo que decide una persona sobre dos que parecen la misma: dejar una sola o no volver a avisar.
+  for (const [accion, hacer] of [
+    ['unir', unir],
+    ['distinta', marcarDistintas],
+  ] as const)
+    r.post(
+      `/licitaciones/:id/${accion}`,
+      conId((id, req, res) => {
+        const e = OtraLicitacion.safeParse(req.body);
+        if (!e.success) return invalido(res, e.error);
+        responder(res, hacer(dbLicitaciones(), id, e.data.otra, quienDe(req)));
+      }),
+    );
   // Búsquedas guardadas de quien entra: cada persona, las suyas.
   r.get('/busquedas', (req, res) => {
     const d = DiasNuevas.safeParse(req.query['dias'] ?? '7');
