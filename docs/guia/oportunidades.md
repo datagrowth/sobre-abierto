@@ -44,11 +44,36 @@ con el enlace a su ficha:
   igualmente.
 - **Ya cerró o se retiró**, con la fecha.
 - **No hay ninguna guardada con ese texto**: puede que esté escrita de otra forma o que no se haya recibido. Desde ahí se va a
-  la recuperación de intervalos ([El radar](radar.md#recuperar-un-periodo-de-interrupción)), por si se perdió al leerla.
+  la recuperación de intervalos ([El radar](radar.md#recuperar-un-periodo-de-interrupción)), por si se perdió al leerla, o a
+  **Añadir a mano**.
 
 Enseña hasta cinco, por delante las que aún se pueden mover: las abiertas, las que están en Desiertas y las ofertas en curso.
 Los motivos salen de las mismas reglas que filtran, con los filtros de ahora: si se cambiaron después, el motivo puede no ser el
 que la dejó fuera en su día.
+
+### Añadir una licitación a mano
+
+Para lo que ninguna fuente trae, **Añadir a mano** pide el enlace a su ficha o el número de expediente y busca si ya está
+guardada:
+
+- **Con el mismo enlace**, abre su ficha.
+- **Con el mismo expediente**, enseña cuáles son, porque varios órganos usan el mismo número. Se abre la que sea o se dice que
+  no es ninguna.
+- **Si no está**, un formulario corto: expediente, título y órgano, que son obligatorios, y enlace, plazo, importe y CPV. Al
+  guardarla se vuelve a mirar si hay otra con ese expediente y un órgano parecido.
+
+Entra en **Por revisar** con la marca «añadida a mano», aunque no pase los filtros, y sirve para la ficha, el Pipeline y la
+oferta como cualquier otra. Con el plazo vencido se guarda, pero no sale en la lista. Tampoco sale al filtrar por comunidad o
+por lo que puntúa, porque eso no se sabe hasta que llegue de una fuente. La puede añadir quien tenga permiso de edición.
+
+- **Los pliegos se suben a mano**, en su ficha, porque la aplicación no baja nada de un enlace escrito por una persona. Con
+  ellos ya se puede generar la ficha.
+- **El enlace sirve para reconocerla.** Tiene que ser el de su ficha en la PLACSP (el que lleva «idEvl») o en las plataformas de
+  Madrid, Cataluña o Euskadi. Si no lo hay, se deja vacío.
+- **Si después llega por una fuente oficial con ese enlace, queda una sola**: valen los datos oficiales, lo escrito a mano solo
+  completa lo que no traigan, y se conservan las decisiones, los pliegos y la oferta. Desde entonces sus documentos se bajan
+  como los de las demás. Sin enlace no se puede reconocer y saldrán las dos.
+- **Corregir los datos**, en su ficha, cambia lo que se escribió, también el enlace, mientras no la traiga ninguna fuente.
 
 ## Qué puntúa
 

@@ -1127,6 +1127,16 @@ test('should_describe_recovery_of_a_snapshot_without_claiming_full_coverage', as
   assert.equal(resumenRecuperacionIntervalo({ estado: 'esperando', piezas: [] }).tono, 'neutro');
 });
 
+test('should_ask_to_upload_the_documents_of_a_tender_added_by_hand', () => {
+  const aMano = { estado: 'nueva', fuente: 'manual', procedencia: [{ fuente: 'manual' }], pliegos: [], datos: {} };
+  assert.match(siguienteAccion(aMano).espera, /[Ss]úbelos en Pliegos/);
+  const completitud = { descarga_completa: true, sin_comprobar: true, faltan: [], citados_sin_pliego: [] };
+  const aviso = avisoPliegos({ ...completitud, a_mano: true });
+  assert.match(aviso.lineas.join(' '), /Se añadió a mano/);
+  assert.doesNotMatch(aviso.lineas.join(' '), /se revisa sola/);
+  assert.match(avisoPliegos({ ...completitud, a_mano: false }).lineas.join(' '), /se revisa sola/);
+});
+
 const MB = 1_048_576;
 const PIEZA = { estado: 'descargando', bytes: 120 * MB, bytes_total: 400 * MB, atoms_hechos: 0 };
 

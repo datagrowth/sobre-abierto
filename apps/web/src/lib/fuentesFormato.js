@@ -37,6 +37,12 @@ export function textoDetalles(detalles, fuente) {
   return frases.filter(Boolean).join(' ') || null;
 }
 
+const procedenciaDe = (f) => (f.procedencia?.length ? f.procedencia : [{ fuente: f.fuente, url: f.url }]);
+const esManual = (p) => p.fuente === 'manual';
+
+/** ¿La añadió una persona y aún no la ha traído ninguna fuente? */
+export const soloAMano = (f) => procedenciaDe(f).every(esManual);
+
 const DIAS_A_LA_VISTA = 8;
 const cifra = (n) => Math.round(n).toLocaleString('es-ES');
 const textoDia = ({ dia, entradas, habitual }, ahora) => {
@@ -70,7 +76,24 @@ export const textoMotivo = (motivo) => MOTIVOS[motivo] ?? 'reconciliación solic
 
 /** Lo que dice la ficha de su procedencia: [{ texto, enlaces: [{ texto, url }] }]. Vacío si la publica la PLACSP y nadie más. */
 export function lineasProcedencia(f) {
-  const fuentes = f.procedencia?.length ? f.procedencia : [{ fuente: f.fuente, url: f.url }];
+  const todas = procedenciaDe(f);
+  if (soloAMano(f))
+    return [
+      {
+        texto: 'Añadida a mano: no ha llegado por ninguna fuente, así que los datos son los que se escribieron.',
+        enlaces: [],
+      },
+    ];
+  const lineas = lineasDeFuentes(
+    f,
+    todas.filter((p) => !esManual(p)),
+  );
+  return todas.some(esManual)
+    ? [...lineas, { texto: 'Se añadió a mano antes de que llegara por su fuente.', enlaces: [] }]
+    : lineas;
+}
+
+function lineasDeFuentes(f, fuentes) {
   const boe = fuentes.find((p) => p.fuente === 'boe');
   const anuncio = { texto: 'Anuncio en el BOE', url: boe?.url };
   if (boe && fuentes.length === 1)
@@ -88,7 +111,7 @@ export function lineasProcedencia(f) {
     const placsp = enPlacsp ? 'La PLACSP también la recoge.' : 'La PLACSP todavía no la ha recogido.';
     const nombre = FUENTES_DIRECTAS[directa.fuente];
     lineas.push({ texto: `${nombre}, datos del ${fechaCorta(directa.actualizada_en)}. ${placsp}`, enlaces: [] });
-  } else if (f.fuente === 'agregadas')
+  } else if (fuentes[0].fuente === 'agregadas')
     lineas.push({ texto: 'Publicada en una plataforma autonómica o local, agregada a la PLACSP.', enlaces: [] });
   if (boe) lineas.push({ texto: 'También la ha anunciado el BOE.', enlaces: [anuncio] });
   return lineas;

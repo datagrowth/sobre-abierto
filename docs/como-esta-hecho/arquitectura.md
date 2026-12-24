@@ -136,6 +136,12 @@ flowchart TD
   no cierra, anula ni retira lo que el original da en plazo, y un anuncio del BOE puede ampliar el plazo, no acortarlo.
   Si el original está parado (`relevo.ts`), manda la copia agregada en lo que haya cambiado después de su última lectura
   buena; cada vuelta de esa fuente vuelve a componer las licitaciones afectadas, al darla por parada y al recuperarse.
+- **Lo que añade una persona es otra fuente, la que menos manda** (`altaManual.ts`, fuente `manual`, ids `x-…`). Se guarda
+  por el mismo camino que las demás, así que cuando llega la oficial con la misma clave se funden sin tocar el id. Solo rellena
+  huecos: no adelanta la fase, no cambia el título ni presta su enlace. El servidor no visita un enlace escrito por una
+  persona: solo admite el de una ficha de las plataformas conocidas y, mientras nadie más traiga la licitación (`SOLO_A_MANO`),
+  queda fuera de la revisión de la página del expediente. Su expediente puede cambiar, al corregirlo o al llegar el oficial: lo
+  que genere la oferta sigue en la carpeta donde ya se escribió.
 - **Cada fuente, su lector.** El hilo de ingesta reparte las vueltas y cada fuente tiene su ritmo, sus reintentos y su
   marca: si una falla, las demás siguen. El BOE (`boe/`) no se convierte a Atom: apunta cada anuncio del sumario en
   `anuncios_boe` antes de leerlo, para reanudar un corte, y lee solo los apartados que el formulario del boletín escribe

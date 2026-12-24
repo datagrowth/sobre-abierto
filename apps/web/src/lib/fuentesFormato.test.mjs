@@ -5,6 +5,7 @@ import {
   fuentesDelEstado,
   lineasProcedencia,
   NOMBRE_FUENTE,
+  soloAMano,
   textoDetalles,
   textoHuecos,
   textoMotivo,
@@ -79,6 +80,19 @@ test('should_tell_the_gazette_apart_from_the_platform_that_publishes_it', () => 
     'Publicada en una plataforma autonómica o local, agregada a la PLACSP.',
     'También la ha anunciado el BOE.',
   ]);
+});
+
+test('should_say_that_a_person_added_it_and_whether_a_source_has_brought_it_since', () => {
+  const MANUAL = { fuente: 'manual', url: null };
+  const textos = (...procedencia) => lineasProcedencia({ ...MANUAL, url: PLACSP.url, procedencia }).map((l) => l.texto);
+  assert.match(textos(MANUAL)[0], /^Añadida a mano: .*ninguna fuente/);
+  assert.equal(textos(MANUAL).length, 1);
+  assert.deepEqual(textos(MANUAL, PLACSP), ['Se añadió a mano antes de que llegara por su fuente.']);
+  assert.match(textos(MANUAL, BOE)[0], /solo la ha anunciado el BOE/, 'el BOE sigue siendo la única fuente');
+  assert.match(textos(MANUAL, { fuente: 'agregadas', url: null })[0], /^Publicada en una plataforma autonómica/);
+  assert.equal(soloAMano({ ...MANUAL, procedencia: [MANUAL] }), true);
+  assert.equal(soloAMano({ ...MANUAL, procedencia: [MANUAL, PLACSP] }), false);
+  assert.equal(soloAMano({ ...PLACSP, procedencia: [PLACSP] }), false);
 });
 
 const AHORA = Date.parse('2026-12-22T10:00:00Z');

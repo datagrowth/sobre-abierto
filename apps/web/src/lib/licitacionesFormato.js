@@ -11,6 +11,7 @@ import {
   segundaHora,
   textoVeredicto,
 } from './formato.js';
+import { soloAMano } from './fuentesFormato.js';
 import { bloqueosAbiertos, DESCARTE_NO_GO, ETIQUETA_NO_GO, motivoDeHermes } from './comprobacionesFormato.js';
 
 const ESTADOS = [
@@ -98,6 +99,12 @@ const ESPERANDO_PLIEGOS = {
 function sinPliegos(f) {
   const filas = f.pliegos ?? [];
   if (filas.some((p) => p.estado !== 'error')) return ESPERANDO_PLIEGOS;
+  if (!filas.length && soloAMano(f))
+    return {
+      clave: 'esperar',
+      texto: 'Faltan los pliegos',
+      espera: 'Se añadió a mano y la aplicación no baja sus documentos. Súbelos en Pliegos y podrás generar la ficha.',
+    };
   const ver = 'Ábrelos desde su página (enlace de arriba) y decide: Preparar la oferta o Descartar.';
   if (filas.length)
     return {
@@ -644,7 +651,7 @@ export function avisoPliegos(c) {
   const fallo = c.expediente?.error
     ? [`La última revisión de la página del expediente falló (${c.expediente.error}).`]
     : [];
-  const sinComprobar = c.sin_comprobar ? [SIN_COMPROBAR, ...fallo] : [];
+  const sinComprobar = c.sin_comprobar ? (c.a_mano ? [A_MANO] : [SIN_COMPROBAR, ...fallo]) : [];
   if (!faltan.length && !citados.length && !sinComprobar.length) return null;
   const titulo = faltan.length
     ? `Faltan ${plural(faltan.length, 'documento publicado', 'documentos publicados')} en Drive (${c.descargados} de ${c.publicados} bajados)`
@@ -654,6 +661,8 @@ export function avisoPliegos(c) {
   return { titulo, lineas: [...faltan, ...citados, ...sinComprobar] };
 }
 
+const A_MANO =
+  'Se añadió a mano: la aplicación no sabe qué documentos se han publicado ni los baja. Descárgalos de la plataforma del órgano, incluidas las rectificaciones, y súbelos aquí.';
 const SIN_COMPROBAR =
   'Puede haber más documentos publicados («Otros documentos», como una nota de rectificación): los datos son anteriores a que la plataforma los leyera y la página del expediente aún no se ha podido revisar (se revisa sola cada pocas horas). Revísalo en la PLACSP.';
 

@@ -15,7 +15,7 @@ import { SQL_PREGUNTAS_PLIEGO } from './preguntasPliegoTabla.js';
 import { finContrato, guardarContratos, rellenarContratos, SQL_CONTRATOS } from './contratos.js';
 import { SQL_INDICES, SQL_RENOVACIONES } from './indices/tabla.js';
 import { condicionDesierta, SQL_DESIERTAS } from './desiertas/tabla.js';
-import { guardarClave, rellenarClaves, SQL_CLAVES } from './claves.js';
+import { expedienteComparable, guardarClave, rellenarClaves, SQL_CLAVES } from './claves.js';
 import { detectarIncidencias, rellenarIncidencias, SQL_CALIDAD } from './calidad.js';
 import { rellenarParticipaciones, sembrarParticipaciones, SQL_PARTICIPACIONES } from './participaciones.js';
 import { CON_FASE_DE_SOLICITUD, RESULTADOS_ADJUDICADOS, RESULTADOS_DESIERTOS } from './placsp/codigos.js';
@@ -324,7 +324,8 @@ CREATE INDEX IF NOT EXISTS licitaciones_borradas ON licitaciones(id) WHERE borra
 CREATE INDEX IF NOT EXISTS licitaciones_organo_fecha ON licitaciones(organo_nif, actualizada_en);
 CREATE INDEX IF NOT EXISTS licitaciones_publicada ON licitaciones(publicada_en, fuente);
 CREATE INDEX IF NOT EXISTS licitaciones_organo_norm ON licitaciones(organo_norm, actualizada_en);
-CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3, actualizada_en);`;
+CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3, actualizada_en);
+CREATE INDEX IF NOT EXISTS licitaciones_expediente ON licitaciones(${expedienteComparable('expediente')});`;
 
 // Columnas añadidas después de la primera versión del esquema. cambiada_a_mano: una
 // persona fijó el estado (el código ya no lo toca); descarte_automatico: la descartó el
@@ -1141,7 +1142,9 @@ export function guardarLicitacion(
       @tipo_contrato, @procedimiento, @presupuesto_sin_iva, @valor_estimado, @cpvs, @nuts, @lugar, @fecha_limite, @datos, @vista_en, @origen,
       @presentacion_lotes, @max_lotes_oferta, @max_lotes_adjudicacion, @organo_dir3, @organo_norm, @publicada_en, @publicada_vista_en, @titulo_palabras, @fecha_solicitud,
       @borrada_en, @borrada_motivo)
-    ON CONFLICT(id) DO UPDATE SET titulo = excluded.titulo, url = excluded.url, estado = excluded.estado,
+    ON CONFLICT(id) DO UPDATE SET titulo = excluded.titulo,
+      expediente = CASE WHEN licitaciones.fuente = 'manual' THEN excluded.expediente ELSE licitaciones.expediente END,
+      url = excluded.url, estado = excluded.estado,
       origen = CASE WHEN licitaciones.origen = 'feed' THEN 'feed' ELSE excluded.origen END,
       actualizada_en = excluded.actualizada_en, organo_nombre = excluded.organo_nombre, organo_nif = excluded.organo_nif,
       tipo_contrato = excluded.tipo_contrato, procedimiento = excluded.procedimiento, presupuesto_sin_iva = excluded.presupuesto_sin_iva,

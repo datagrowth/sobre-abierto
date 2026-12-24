@@ -230,6 +230,7 @@ test('should_unpack_a_published_zip_and_register_each_annex_as_a_pliego_with_its
     faltan: [],
     citados_sin_pliego: [],
     sin_comprobar: false,
+    a_mano: false,
     expediente: null,
   });
 });

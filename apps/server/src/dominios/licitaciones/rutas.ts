@@ -32,6 +32,7 @@ import {
   guardarFiltros,
   leerFiltros,
 } from './prefiltro.js';
+import { AltaManual, anadirAMano, buscarParaAlta, BusquedaAlta, corregirAMano } from './altaManual.js';
 import { buscarCpv, describirCpvs } from './clasificacion.js';
 import { pedirCargaHistorico, pedirPrefiltro, pedirSync, pedirRecuperacionIntervalos } from './ingesta.js';
 import { PedidoHistorico, pedirHistorico, resumenHistorico } from './historico.js';
@@ -440,6 +441,26 @@ export function rutasLicitaciones(): Router {
     }
     res.json(porQueNoSale(dbLicitaciones(), f.data, f.data.pliegos ? abrirIndiceLectura() : null));
   });
+  // «Añadir a mano»: primero si ya está guardada; después, el alta, que vuelve a mirarlo.
+  r.get('/alta-manual', (req, res) => {
+    const b = BusquedaAlta.safeParse(req.query);
+    if (!b.success) return invalido(res, b.error);
+    res.json(buscarParaAlta(dbLicitaciones(), b.data));
+  });
+  r.post('/alta-manual', (req, res) => {
+    const e = AltaManual.safeParse(req.body);
+    if (!e.success) return invalido(res, e.error);
+    const alta = anadirAMano(dbLicitaciones(), e.data);
+    res.status(alta.nueva ? 201 : 200).json(alta);
+  });
+  r.put(
+    '/alta-manual/:id',
+    conId((id, req, res) => {
+      const e = AltaManual.safeParse(req.body);
+      if (!e.success) return invalido(res, e.error);
+      responder(res, corregirAMano(dbLicitaciones(), id, e.data));
+    }),
+  );
   // Búsquedas guardadas de quien entra: cada persona, las suyas.
   r.get('/busquedas', (req, res) => {
     const d = DiasNuevas.safeParse(req.query['dias'] ?? '7');

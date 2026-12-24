@@ -165,6 +165,21 @@ const autores = (id: string) =>
     }[]
   ).map((f) => f.autor);
 
+test('should_let_an_editor_add_a_tender_by_hand_but_not_a_lector', async () => {
+  const alta = { expediente: 'EJ 1/2027', titulo: 'Panel de datos', organo: 'Ayuntamiento de Villaejemplo', cpvs: [] };
+  const lector = await entrar('lector@example.com');
+  assert.equal((await pedir(lector, 'POST', '/api/licitaciones/alta-manual', alta)).status, 403);
+  assert.equal((await pedir(lector, 'PUT', '/api/licitaciones/alta-manual/x-000000000000', alta)).status, 403);
+  const busqueda = await pedir(lector, 'GET', '/api/licitaciones/alta-manual?expediente=EJ1%2F2027');
+  assert.deepEqual(
+    [busqueda.status, busqueda.body['coincidencias']],
+    [200, []],
+    'no se ha guardado; buscarla sí puede',
+  );
+  const editor = await entrar('editor@example.com');
+  assert.equal((await pedir(editor, 'POST', '/api/licitaciones/alta-manual', alta)).status, 201);
+});
+
 test('should_give_403_to_a_lector_saving_decisions_but_let_them_read', async () => {
   const ID = 'p-30000001';
   const d = oferta(ID);

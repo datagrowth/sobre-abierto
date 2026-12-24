@@ -109,6 +109,8 @@ export type ItemRevision = {
   renovacion_de: string | null;
   // La desierta que alguien seguía (Oportunidades › Desiertas) y a la que se parece: «quedó desierta antes».
   desierta_de: string | null;
+  // La añadió una persona porque no la traía ninguna fuente, aunque después haya llegado.
+  a_mano: boolean;
 };
 export type ListaRevision = {
   total: number;
@@ -135,6 +137,7 @@ const ULTIMA_FICHA = (campo: string) => `(SELECT json_extract(fi.datos, '${campo
 type Fila = {
   rowid: number;
   id: string;
+  fuente: string;
   expediente: string;
   titulo: string;
   organo_nombre: string;
@@ -198,9 +201,10 @@ function pasaFiltros(f: FiltrosData, l: Parameters<typeof evaluarConLotes>[1], a
   return evaluarConLotes(f, l, ahoraMs) !== null;
 }
 
-// Lo que alguien pidió que le avisaran (una renovación o una desierta que vuelve a salir), mientras se pueda ir.
+// Lo que alguien pidió: que le avisaran (una renovación o una desierta que vuelve a salir) o que estuviera (la añadió a
+// mano). Mientras se pueda ir.
 const pedidaYAbierta = (r: Fila, ahora: string): boolean =>
-  (r.renovacion_de !== null || r.desierta_de !== null) && abiertaOSinPlazo(r, ahora);
+  (r.renovacion_de !== null || r.desierta_de !== null || r.fuente === 'manual') && abiertaOSinPlazo(r, ahora);
 
 // Lo que se compara con el plazo cuando no lo hay: detrás de cualquier fecha.
 const SIN_PLAZO = '9999';
@@ -237,6 +241,7 @@ function aItem(r: Fila, enPliego: EnPliego | null, encaje: Encaje | null, valora
     valoracion,
     renovacion_de: r.renovacion_de,
     desierta_de: r.desierta_de,
+    a_mano: r.fuente === 'manual',
   };
 }
 
@@ -273,7 +278,7 @@ function filasCandidatas(
   const args = [...comunidades.map((c) => `${c}%`), ...(creadaDesde ? llegada.map(() => creadaDesde) : []), ...ids];
   return db
     .prepare(
-      `SELECT l.rowid, l.id, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
+      `SELECT l.rowid, l.id, l.fuente, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
       l.fecha_solicitud, l.cpvs, l.tipo_contrato, l.nuts, l.borrada_en, l.datos, l.presentacion_lotes, l.max_lotes_oferta,
       o.estado AS op_estado, o.veredicto_ia, o.motivo_ia, o.motivo_descarte, o.lotes_interes, o.error_proceso, o.renovacion_de, o.desierta_de,
       o.solo_precio_en, o.sin_memoria_en,

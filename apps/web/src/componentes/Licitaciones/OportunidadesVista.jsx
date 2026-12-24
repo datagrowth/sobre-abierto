@@ -42,6 +42,7 @@ import useAnchoPantalla from '../../hooks/useAnchoPantalla';
 import usePeticionVigente from '../../hooks/usePeticionVigente';
 import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Tabla, Vacio } from '../ui';
 import DescarteTipificado from './DescarteTipificado';
+import AnadirAMano from './AnadirAMano';
 import GuardarBusqueda from './GuardarBusqueda';
 import DescargarCsv from '../comun/DescargarCsv';
 import DesiertasVista from './DesiertasVista';
@@ -545,6 +546,13 @@ function columnas(pestana, accion) {
               </Chip>
             </span>
           )}
+          {f.a_mano && (
+            <span className="mt-0.5">
+              <Chip tono="ok" testid={`a-mano-${f.id}`} title="La añadió una persona: sale aunque no pase los filtros">
+                añadida a mano
+              </Chip>
+            </span>
+          )}
           {f.en_pliego && (
             <span data-testid={`en-pliego-${f.id}`} className="text-leyenda text-tinta mt-0.5">
               {textoEnPliego(f.en_pliego)}
@@ -593,6 +601,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
   const [texto, setTexto] = usePersistente('oportunidades.texto', '');
   const [busqueda, setBusqueda] = useState(texto);
   const [guardando, setGuardando] = useState(false);
+  const [anadiendo, setAnadiendo] = useState(false);
   const [enPliegos, setEnPliegos] = usePersistente('oportunidades.buscar-en-pliegos', false);
   useEffect(() => {
     const t = setTimeout(() => setBusqueda(texto), 300);
@@ -647,6 +656,9 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               <Boton tamano="pequeno" onClick={() => setGuardando(true)} testid="guardar-busqueda">
                 Guardar búsqueda
               </Boton>
+              <Boton tamano="pequeno" onClick={() => setAnadiendo(true)} escribe testid="anadir-a-mano">
+                Añadir a mano
+              </Boton>
             </span>
           </div>
         )}
@@ -658,6 +670,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
         pliegos={enPliegos}
         filtros={f.filtros}
       />
+      <AnadirAMano abierto={anadiendo} buscado={texto} onAbrir={onAbrir} onCerrar={() => setAnadiendo(false)} />
       {f.deEjemplo && (
         <Aviso tono="aviso" testid="oportunidades-filtros-de-ejemplo">
           {AJUSTA_TUS_CPV}{' '}
@@ -728,6 +741,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
                 version={version}
                 onPestana={onPestana}
                 onAbrir={onAbrir}
+                onAnadir={() => setAnadiendo(true)}
               />
             ) : (
               <Esqueleto lineas={3} etiqueta="Buscando…" />
