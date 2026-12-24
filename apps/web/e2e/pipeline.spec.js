@@ -2,7 +2,7 @@
 // tarjeta mínima con su carpeta de Drive, abrir la ficha desde la tarjeta, la vista lista con su
 // CSV y el aviso de lo que está por revisar.
 import { test, expect } from '@playwright/test';
-import { leerDatos, servirFixture } from './api.js';
+import { entrarComo, leerDatos, persona, servirFixture, USUARIOS } from './api.js';
 
 const CASO_E = 'p-91000080';
 const COLUMNAS = ['en_preparacion', 'lista_para_firmar', 'presentada', 'en_evaluacion', 'resuelta'];
@@ -111,4 +111,110 @@ test('should_offer_only_the_real_moves_in_the_move_menu', async ({ page }) => {
 
   // Assert: desde En preparación solo se registra la presentación; las columnas automáticas no salen.
   await expect(page.getByRole('menuitem')).toHaveText(['A Presentada: registrar la presentación']);
+});
+
+// El CASO_E con el plazo pasado: en los e2e son las 22:34 del 13 de octubre de 2027 en la península.
+async function servirVencida(page) {
+  await servirFixture(page, 'casoE');
+  const base = leerDatos('casoE')['GET /api/licitaciones/pipeline'].body;
+  const vencer = (t) => (t.id === CASO_E ? { ...t, fecha_limite: '2027-10-12T14:00:00' } : t);
+  await page.route('**/api/licitaciones/pipeline', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...base,
+        columnas: base.columnas.map((c) => ({ ...c, tarjetas: c.tarjetas.map(vencer) })),
+      }),
+    }),
+  );
+}
+
+test('should_say_an_offer_is_overdue_and_offer_to_register_its_presentation @movil', async ({ page }) => {
+  // Arrange
+  await servirVencida(page);
+
+  // Act
+  await page.goto('/#/pipeline');
+
+  // Assert: solo la vencida lo dice, con su fecha
+  const tarjeta = page.getByTestId(`tarjeta-${CASO_E}`);
+  await expect(tarjeta.getByTestId('tarjeta-cierre')).toContainText('Plazo vencido');
+  await expect(tarjeta.getByTestId('tarjeta-cierre')).toContainText('mar 12 oct, 14:00');
+  await expect(page.getByText('Plazo vencido')).toHaveCount(1);
+
+  // Act
+  await tarjeta.getByRole('button', { name: /^Registrar la presentación/ }).click();
+
+  // Assert
+  await expect(page.getByTestId('mover-tarjeta')).toContainText('Registrar la presentación');
+  expect(page.__escrituras).toEqual([]);
+});
+
+test('should_discard_an_overdue_offer_from_its_card_with_a_reason', async ({ page }) => {
+  // Arrange
+  await servirVencida(page);
+  await page.goto('/#/pipeline');
+
+  // Act
+  await page
+    .getByTestId(`tarjeta-${CASO_E}`)
+    .getByRole('button', { name: /^Descartar/ })
+    .click();
+  const dialogo = page.getByTestId('mover-tarjeta');
+  await dialogo.getByLabel('Motivo del descarte').selectOption('plazo');
+  await dialogo.getByLabel('Dilo en pocas palabras').fill('No dio tiempo');
+  await dialogo.getByTestId('descarte-confirmar').click();
+
+  // Assert
+  await expect(dialogo).toHaveCount(0);
+  expect(page.__escrituras).toEqual([
+    {
+      metodo: 'PATCH',
+      ruta: `/api/licitaciones/oportunidades/${CASO_E}`,
+      cuerpo: { estado: 'descartada', motivo_descarte: 'No dio tiempo', categoria_descarte: 'plazo' },
+    },
+  ]);
+});
+
+test('should_say_it_is_overdue_in_the_list_view_with_the_same_two_steps', async ({ page }) => {
+  // Arrange
+  await servirVencida(page);
+
+  // Act
+  await page.goto('/#/pipeline/lista');
+
+  // Assert
+  const fila = page.getByTestId('pipeline-lista').locator(`[data-fila="${CASO_E}"]`);
+  await expect(fila).toContainText('Plazo vencido');
+  await expect(fila.getByRole('button', { name: /^Registrar la presentación/ })).toBeVisible();
+
+  // Act: el botón no abre también la ficha de la fila
+  await fila.getByRole('button', { name: /^Descartar/ }).click();
+
+  // Assert
+  await expect(page.getByTestId('mover-tarjeta')).toBeVisible();
+  await expect(page).toHaveURL(/#\/pipeline\/lista$/);
+});
+
+test('should_show_a_reader_that_it_is_overdue_without_the_steps', async ({ page }) => {
+  // Arrange
+  await servirVencida(page);
+  await entrarComo(page, persona(USUARIOS[2]));
+
+  // Act
+  await page.goto('/#/pipeline');
+
+  // Assert
+  const tarjeta = page.getByTestId(`tarjeta-${CASO_E}`);
+  await expect(tarjeta).toContainText('Plazo vencido');
+  await expect(tarjeta.getByRole('button', { name: /^(Registrar|Descartar)/ })).toHaveCount(0);
+
+  // Act
+  await page.goto('/#/pipeline/lista');
+
+  // Assert
+  const fila = page.getByTestId('pipeline-lista').locator(`[data-fila="${CASO_E}"]`);
+  await expect(fila).toContainText('Plazo vencido');
+  await expect(fila.getByRole('button', { name: /^(Registrar|Descartar)/ })).toHaveCount(0);
 });

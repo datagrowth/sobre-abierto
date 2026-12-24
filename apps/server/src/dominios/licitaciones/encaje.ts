@@ -32,6 +32,10 @@ const CAPACIDAD_VENTANA_MS = 7 * DIA_MS;
 // Con pocas ofertas a un órgano, la tasa se acerca a la global (como si hubiera K más con la tasa global).
 const K_HISTORIAL = 3;
 const MIN_GANADAS_ECONOMIA = 3;
+// Con menos ofertas resueltas, una mala racha bajaría el encaje de todas las licitaciones, también las de órganos a los
+// que nunca se ha ofertado.
+const MIN_RESUELTAS_HISTORIAL = 5;
+const RESUELTA = ['ganada', 'perdida', 'excluida'];
 const MIN_COMPARABLES = 10;
 const AÑOS_COMPETENCIA = 5;
 const AÑOS_CONCENTRACION = 3;
@@ -74,6 +78,8 @@ type Concentracion = { cuota: number; nombre: string | null; nif: string | null;
 export type ContextoEncaje = {
   perfilCpvs: string[];
   nuestras: Nuestra[];
+  /** Licitaciones nuestras con resultado, con sus lotes o sin ellos, y también la que contextoSin deja fuera. */
+  resueltas: number;
   ganadas: number[];
   enPreparacion: { id: string; plazoMs: number }[];
   nifPropio: string | null;
@@ -130,9 +136,13 @@ const ganadasDe = (nuestras: readonly Nuestra[]): number[] =>
     .map((n) => n.presupuesto!)
     .sort((a, b) => a - b);
 
+const resueltasDe = (nuestras: readonly Nuestra[]) => nuestras.filter((n) => RESUELTA.includes(n.resultado));
+
 /**
  * El contexto sin las propuestas de una licitación: para calibrar, cada decidida se puntúa sin
  * su propia respuesta (sus CPV, su resultado y su importe le darían el encaje que se mide).
+ * `resueltas` no baja: con el mínimo justo, Historial contaría en las descartadas y no en las presentadas, y la
+ * calibración vería una señal que no hay.
  */
 export function contextoSin(ctx: ContextoEncaje, licitacionId: string): ContextoEncaje {
   const nuestras = ctx.nuestras.filter((n) => n.licitacion_id !== licitacionId);
@@ -164,6 +174,8 @@ export function contextoEncaje(
   return {
     perfilCpvs: perfil?.cpv_experiencia ?? [],
     nuestras,
+    // Los lotes de una licitación los decide la misma mesa a la vez: cuentan como una.
+    resueltas: new Set(resueltasDe(nuestras).map((n) => n.licitacion_id)).size,
     ganadas,
     enPreparacion,
     nifPropio: perfil?.nif ?? null,
@@ -261,8 +273,10 @@ function capacidad(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'val
 }
 
 function historial(ctx: ContextoEncaje, e: EntradaEncaje): Pick<Componente, 'valor' | 'detalle'> {
-  const decididas = ctx.nuestras.filter((n) => ['ganada', 'perdida', 'excluida'].includes(n.resultado));
+  const decididas = resueltasDe(ctx.nuestras);
   if (!decididas.length) return { valor: null, detalle: 'Aún no hay ofertas resueltas.' };
+  if (ctx.resueltas < MIN_RESUELTAS_HISTORIAL)
+    return { valor: null, detalle: `Pocas ofertas resueltas: ${ctx.resueltas} de ${MIN_RESUELTAS_HISTORIAL}.` };
   const global = decididas.filter((n) => n.resultado === 'ganada').length / decididas.length;
   const delOrgano = e.organo_nif ? decididas.filter((n) => n.organo_nif === e.organo_nif) : [];
   const ganadas = delOrgano.filter((n) => n.resultado === 'ganada').length;
