@@ -6,6 +6,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+## [0.5.0] - 2026-12-24
+
 ### Añadido
 
 - **Pestaña «Proveedores» en la Biblioteca**: a quién pedir cada cosa, agrupado por caso (el tema o la necesidad que cubre), con qué
@@ -22,8 +24,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   muchas menos licitaciones de lo normal. La aplicación pide sola su recuperación y, además, relee cada mes una vez al cerrar.
   Hasta ahora, un hueco que la ingesta no hubiera registrado solo se descubría buscando a mano. Al actualizar se releen los
   meses cerrados de los últimos 90 días, unos seis archivos.
-- La recuperación de intervalos dice por dónde va cada descarga («Descargando: 120 MB de 400 MB») con la hora del último avance.
-  Antes, mientras bajaba el archivo de un mes, todos los contadores estaban a 0 y parecía un fallo.
+- La recuperación de intervalos dice por dónde va cada descarga («Descargando: 120 MB de 400 MB», o solo lo
+  bajado si la fuente no dice cuánto pesa) con la hora del último avance. Antes, mientras bajaba el archivo de un
+  mes, todos los contadores estaban a 0 y parecía un fallo.
 - **Subir la memoria presentada desde la tarjeta del Pipeline**, sin entrar en la pestaña Oferta de la ficha. Si el pliego pide una
   memoria por lote, primero se elige el lote.
 - **Ordenar Oportunidades por encaje o por cierre** pulsando la cabecera. Ordena toda la lista, no solo las 50 primeras, y el
@@ -64,6 +67,18 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
   participación mientras siga abierta, como en Oportunidades. Su CSV la trae en una columna aparte.
 - Los filtros de Oportunidades ya no se meten en la tabla: con un CPV o una palabra larga, toda la columna se ensanchaba. Ahora
   el texto que no cabe se corta con «…», se lee entero al pasar el ratón y la «X» para quitarlo sigue a la vista.
+
+### Para actualizar
+
+- No hay variables nuevas ni cambian las herramientas ni las skills de Hermes.
+- El primer arranque crea tablas e índices nuevos: con unas 200.000 licitaciones son unos segundos.
+- Después se releen solos los meses cerrados de los últimos 90 días, unos seis archivos de entre media hora y una hora cada uno.
+  Mientras tanto es normal ver días sospechosos y recuperaciones en marcha.
+- El encaje puede cambiar en las instalaciones con menos de 5 ofertas resueltas, porque el historial deja de contar.
+- Las notas sin tipo que estén en la carpeta «Proveedores» de Conocimiento salen en la pestaña nueva y dejan de contar como
+  experiencia propia al buscar huecos de la Biblioteca.
+- Haz una copia antes, como siempre: unir dos licitaciones duplicadas no se puede deshacer, y la 0.4.0 no enseña el seguimiento del
+  contacto de las desiertas.
 
 ## [0.4.0] - 2026-12-22
 
