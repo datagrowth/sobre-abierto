@@ -6,12 +6,14 @@ import { FolderSync, History } from 'lucide-react';
 import { TINTA, TINTA_2, RIESGO, BORDE, IMPIDE } from '../../lib/tema';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import {
+  avancePieza,
   duracion,
   etiquetaEstado,
   etiquetaModelo,
   etiquetaReorganizacion,
   resumenRecuperacionIntervalo,
   textoIngesta,
+  textoIntento,
   tonoReorganizacion,
 } from '../../lib/licitacionesFormato';
 import { fechaHora } from '../../lib/formato';
@@ -329,11 +331,10 @@ function IntervalosRecuperacion({ filas, onPedido }) {
               errores
             </div>
             {(r.piezas ?? []).map((p) => (
-              <div key={p.mes} style={{ color: TINTA_2, marginTop: 3 }}>
-                {p.mes}: {resumenRecuperacionIntervalo(p).texto} · {p.atoms_hechos ?? 0} Atom
-                {p.proximo_intento && p.estado !== 'parcial'
-                  ? ` · próximo intento: ${fechaHora(p.proximo_intento)}`
-                  : ''}
+              <div key={p.mes} data-testid={`recuperacion-${r.id}-${p.mes}`} style={{ color: TINTA_2, marginTop: 3 }}>
+                {p.mes}: {avancePieza(p)}
+                {p.estado === 'descargando' ? ` · último avance: ${fechaHora(p.actualizado_en)}` : ''}
+                {textoIntento(p) ? ` · ${textoIntento(p)}` : ''}
                 {p.error ? ` · ${p.error}` : ''}
               </div>
             ))}

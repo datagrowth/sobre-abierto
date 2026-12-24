@@ -193,6 +193,9 @@ Cada ZIP admite hasta 1 GiB; se reservan al menos 512 MiB de espacio libre tras 
 y los temporales de recuperación se limitan a 2 GiB. La cola admite hasta 64 intervalos activos; si se satura,
 la fuente sigue observando la cabecera sin confirmar el hueco, hasta poder registrarlo. Los archivos que superen
 los límites quedan en error para revisar, no se marcan como recuperados.
+Un mes puede tardar de media hora a una hora en bajar. Mientras tanto su fila dice cuánto lleva y cuánto pesa («Descargando:
+120 MB de 400 MB», o «120 MB descargados» si el servidor no anuncia el tamaño) con la hora del último avance, y se refresca
+sola: si esa hora se queda atrás, la descarga está parada. Los contadores de versiones empiezan al terminar de bajar.
 Un archivo ausente, incompleto o aún abierto sigue visible con su próximo intento; se recuperan las versiones
 disponibles, pero una instantánea del proveedor no demuestra que haya conservado todas las publicaciones
 y retiradas. Por eso se muestra **Instantánea recuperada (cobertura no acreditada)**, sin adelantar por

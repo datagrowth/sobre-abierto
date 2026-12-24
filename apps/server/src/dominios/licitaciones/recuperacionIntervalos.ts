@@ -43,6 +43,8 @@ export type PiezaRecuperacion = {
   errores: number;
   intentos: number;
   bytes: number;
+  /** Lo que pesa el ZIP según el servidor; null si no lo anuncia. */
+  bytes_total: number | null;
   proximo_intento: string;
   actualizado_en: string;
   error: string | null;
@@ -73,7 +75,7 @@ function reiniciarPiezas(db: Db, id: number, ahora: string): number {
   return db
     .prepare(
       `UPDATE recuperacion_piezas SET estado='pendiente', atoms_hechos=0, entradas=0, guardadas=0,
-    bajas=0, errores=0, intentos=0, bytes=0, huella_zip=NULL, descargado_en=NULL, error=NULL,
+    bajas=0, errores=0, intentos=0, bytes=0, bytes_total=NULL, huella_zip=NULL, descargado_en=NULL, error=NULL,
     proximo_intento=?, actualizado_en=? WHERE intervalo=? AND estado IN ('esperando','error','parcial')`,
     )
     .run(ahora, ahora, id).changes;
@@ -131,7 +133,7 @@ export function pedirRecuperacion(
   }
 }
 
-const publica = `mes,desde,hasta,estado,atoms_hechos,entradas,guardadas,bajas,errores,intentos,bytes,
+const publica = `mes,desde,hasta,estado,atoms_hechos,entradas,guardadas,bajas,errores,intentos,bytes,bytes_total,
   proximo_intento,actualizado_en,error`;
 
 function estadoIntervalo(piezas: PiezaRecuperacion[]): Estado {

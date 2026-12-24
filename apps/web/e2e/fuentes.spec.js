@@ -143,3 +143,39 @@ test('should_say_on_the_tender_page_that_only_the_gazette_announced_it', async (
   await expect(linea).toContainText('solo la ha anunciado el BOE');
   await expect(linea.getByRole('link', { name: 'Anuncio en el BOE' })).toHaveAttribute('href', ANUNCIO.url);
 });
+
+test('should_show_the_download_of_a_recovered_month_moving_on_its_own', async ({ page }) => {
+  // Arrange: el ZIP de septiembre baja; el servidor anuncia el tamaño y va por 120 MB.
+  await servirFixture(page, 'casoE');
+  const { body: cuerpo } = leerDatos('casoE')['GET /api/licitaciones/estado'];
+  const MB = 1_048_576;
+  let bytes = 120 * MB;
+  const pieza = (mes, estado, cambios) => ({
+    ...{ mes, desde: `${mes}-01`, hasta: `${mes}-30`, estado, atoms_hechos: 0, entradas: 0, guardadas: 0, bajas: 0 },
+    ...{ errores: 0, intentos: 0, bytes: 0, bytes_total: null, error: null },
+    ...{ proximo_intento: '2027-10-13T19:00:00.000Z', actualizado_en: '2027-10-13T19:00:00.000Z' },
+    ...cambios,
+  });
+  await page.route('**/api/licitaciones/estado', (r) => {
+    const baja = { bytes, bytes_total: 400 * MB, actualizado_en: '2027-10-13T20:34:00.000Z' };
+    const piezas = [pieza('2027-08', 'pendiente'), pieza('2027-09', 'descargando', baja)];
+    const intervalo = { id: 1, fuente: 'perfiles', desde: '2027-08-01', hasta: '2027-09-30', motivo: 'manual' };
+    return r.fulfill(json({ ...cuerpo, recuperaciones_intervalos: [{ ...intervalo, estado: 'descargando', piezas }] }));
+  });
+
+  // Act
+  await page.goto('/#/ajustes/fuentes');
+
+  // Assert
+  const septiembre = page.getByTestId('recuperacion-1-2027-09');
+  await expect(septiembre).toContainText('Descargando: 120 MB de 400 MB');
+  await expect(septiembre).toContainText(/último avance: 13 oct 2027, 2\d:34/);
+  await expect(page.getByText('próximo intento'), 'esa hora ya ha pasado').toHaveCount(0);
+
+  // Act: sin tocar nada
+  bytes = 260 * MB;
+  await page.clock.fastForward(30_000);
+
+  // Assert
+  await expect(septiembre).toContainText('Descargando: 260 MB de 400 MB');
+});
