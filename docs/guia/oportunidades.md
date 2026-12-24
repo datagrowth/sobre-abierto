@@ -168,15 +168,22 @@ a la cola.
 ## Encaje
 
 **Encaje**: de 0 a 100, siempre con su desglose («Encaje 82 · cómo sale» en el Resumen de
-la ficha y delante de «¿Merece la pena?»). Seis componentes con su peso: **temática** 0,30 (la
-opinión de Hermes mezclada con lo que se parece el CPV al del perfil y al de nuestras presentadas;
-barra lavanda), **solvencia y medios** 0,20 (requisitos cumplidos 1, por confirmar 0,5, no
-cumplidos 0), **competencia** 0,15 (ofertas esperadas por las adjudicaciones de CPV parecido; menos
-si el órgano lo gana casi siempre otra empresa), **economía** 0,15 (el importe frente al de las
-que ganamos), **capacidad** 0,10 (ofertas en preparación que cierran a ±7 días) e **historial**
-0,10 (lo que ganamos con ese órgano, acercado a la tasa global si son pocas; hacen falta 5
-licitaciones con resultado, ganada, perdida o excluida, y los lotes de una misma cuentan como una). Un excluyente que no
-cumplimos deja el encaje en 20 como mucho («no elegible»). Lo que no tiene datos no cuenta (su peso
-se reparte) y lo dice. `GET /api/licitaciones/encaje/calibracion` da su AUC frente a lo que decidimos (cada oferta, sin contar su propia propuesta, y con 20
+la ficha y delante de «¿Merece la pena?»). Cada criterio enseña sus puntos sobre el máximo («21 de 30»), y al pasar el ratón
+por el encaje en la lista salen los mismos:
+
+| Criterio | Máximo | De dónde sale |
+|---|---|---|
+| Temática | 30 | La opinión de Hermes mezclada con lo que se parece el CPV al del perfil y al de nuestras presentadas (barra lavanda) |
+| Solvencia y medios | 20 | Requisitos cumplidos, todo; por confirmar, la mitad; no cumplidos, nada |
+| Competencia | 15 | Ofertas esperadas por las adjudicaciones de CPV parecido; menos si el órgano lo gana casi siempre otra empresa |
+| Economía | 15 | El importe frente al de las que ganamos |
+| Capacidad | 10 | Ofertas en preparación que cierran a ±7 días |
+| Historial | 10 | Lo que ganamos con ese órgano, acercado a la tasa global si son pocas. Hacen falta 5 licitaciones con resultado (ganada, perdida o excluida); los lotes de una misma cuentan como una |
+
+- **Un criterio sin datos no cuenta** y el máximo baja. Con 59,6 puntos de 85, el encaje es 70, que es lo mismo sobre 100.
+- **Elegibilidad no da puntos.** Dice «Cumple», «Por confirmar» si hay requisitos sin cumplir o sin comprobar que no cierran el
+  paso, o «Tope 20»: con un excluyente que no cumplimos, el encaje se queda en 20 como mucho («no elegible»).
+
+`GET /api/licitaciones/encaje/calibracion` da su AUC frente a lo que decidimos (cada oferta, sin contar su propia propuesta, y con 20
 preparadas y 20 descartadas como mínimo): hasta 0,75 no ordena. Hermes no ve el
 encaje (saldría de su propia opinión).

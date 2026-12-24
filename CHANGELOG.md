@@ -6,6 +6,11 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **El desglose del encaje, en puntos**: cada criterio dice los que consigue sobre su máximo («21 de 30») y el total explica el
+  encaje, también cuando falta algún dato o hay un excluyente que no cumplimos. Antes salían el peso y una nota de 0 a 100, que
+  no eran los puntos. La elegibilidad dice «Cumple», «Por confirmar» o «Tope 20». El encaje no cambia.
 ### Añadido
 
 - **El buscador de Oportunidades explica por qué no sale algo**: si está en otra pestaña o en el Pipeline, qué filtro la dejó

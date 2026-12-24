@@ -2259,6 +2259,11 @@
         "valor": 53,
         "elegible": true,
         "etiqueta": null,
+        "semaforo": {
+          "color": "ambar",
+          "motivo": "6 por confirmar."
+        },
+        "tope": null,
         "componentes": [
           {
             "clave": "tematica",

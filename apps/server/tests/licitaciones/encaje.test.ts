@@ -201,6 +201,13 @@ test('should_share_out_the_weight_of_the_history_while_it_has_too_few_offers', (
   assert.deepEqual([valorDe(cinco, 'historial'), cinco.valor], [0, 75], 'con cinco sí: 30 / 0,40');
 });
 
+test('should_say_what_the_semaphore_says_about_eligibility', () => {
+  const semaforo = { color: 'ambar' as const, motivo: '2 por confirmar.', bloqueos: [] };
+  const dudosa = enc.encajeDe(ctx(), entrada({ semaforo }));
+  assert.deepEqual([dudosa.elegible, dudosa.semaforo], [true, { color: 'ambar', motivo: '2 por confirmar.' }]);
+  assert.equal(enc.encajeDe(ctx(), entrada({ semaforo: null })).semaforo, null);
+});
+
 test('should_weigh_only_the_components_with_data_and_cap_at_20_when_not_eligible', () => {
   // Sin plazo (capacidad sin datos), temática 100 y solvencia 50 con pesos 0,30 y 0,20: (30 + 10) / 0,5 = 80.
   const e = enc.encajeDe(ctx(), entrada({ plazo: null, requisitos: [req('cumple'), req('no_cumple')] }));
@@ -214,6 +221,7 @@ test('should_weigh_only_the_components_with_data_and_cap_at_20_when_not_eligible
     }),
   );
   assert.deepEqual([rojo.valor, rojo.elegible, rojo.etiqueta], [20, false, 'no elegible']);
+  assert.deepEqual([rojo.tope, e.tope], [20, null], 'el tope que se ha puesto');
   assert.equal(
     enc.encajeDe(ctx({ perfilCpvs: [] }), entrada({ opinion: null, plazo: null, importe: null })).valor,
     null,
