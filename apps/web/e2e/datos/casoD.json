@@ -676,6 +676,7 @@
               "organo": "Gerencia de Servicios Sanitarios de Ejemplo, S.A.",
               "importe": 29688.75,
               "fecha_limite": "2027-10-14T08:00:00",
+              "fecha_solicitud": null,
               "columna": "en_preparacion",
               "resultado": null,
               "responsable": null
@@ -688,6 +689,7 @@
               "organo": "Junta de Gobierno de la Diputación Provincial de Villaejemplo",
               "importe": 127281,
               "fecha_limite": "2027-10-14T23:59:00",
+              "fecha_solicitud": null,
               "columna": "en_preparacion",
               "resultado": null,
               "responsable": null
@@ -700,6 +702,7 @@
               "organo": "Consejero Delegado de Ingeniería Pública de Ejemplo, S.A.",
               "importe": 97216,
               "fecha_limite": "2027-10-18T14:00:00",
+              "fecha_solicitud": null,
               "columna": "en_preparacion",
               "resultado": null,
               "responsable": null
@@ -712,6 +715,7 @@
               "organo": "Consorcio Insular de Archivos y Patrimonio de Isla Muestra, S.A.",
               "importe": 42610.86,
               "fecha_limite": "2027-10-25T23:59:00",
+              "fecha_solicitud": null,
               "columna": "en_preparacion",
               "resultado": null,
               "responsable": null
@@ -1745,6 +1749,7 @@
         "faltan": [],
         "citados_sin_pliego": [],
         "sin_comprobar": false,
+        "a_mano": false,
         "expediente": null
       },
       "cambiada_a_mano": false,

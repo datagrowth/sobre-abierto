@@ -10,6 +10,7 @@ import { COMUNIDADES, euros } from '../../lib/formato';
 import { cierreDeTarjeta } from '../../lib/pipelineFormato';
 import { errorDeProceso } from '../../lib/listaFormato';
 import { resumenEncaje } from '../../lib/encajeFormato';
+import { buscable } from '../../lib/porQueNoSale';
 import {
   AJUSTA_TUS_CPV,
   IDIOMAS,
@@ -22,6 +23,7 @@ import {
   anadirEtiqueta,
   conPagina,
   consultaDesiertas,
+  consultaPorQueNoSale,
   consultaRevision,
   filtrosIniciales,
   etiquetaCpv,
@@ -37,11 +39,14 @@ import {
 import usePersistente from '../../hooks/usePersistente';
 import { ir } from '../../hooks/useRuta';
 import useAnchoPantalla from '../../hooks/useAnchoPantalla';
+import usePeticionVigente from '../../hooks/usePeticionVigente';
 import { Aviso, Boton, Chip, Dialogo, Entrada, Esqueleto, Pestanas, Tabla, Vacio } from '../ui';
 import DescarteTipificado from './DescarteTipificado';
+import AnadirAMano from './AnadirAMano';
 import GuardarBusqueda from './GuardarBusqueda';
 import DescargarCsv from '../comun/DescargarCsv';
 import DesiertasVista from './DesiertasVista';
+import PorQueNoSale from './PorQueNoSale';
 
 function useFiltros() {
   const [filtros, setFiltros] = usePersistente('oportunidades.filtros.v2', null);
@@ -74,24 +79,27 @@ function useFiltros() {
 }
 
 // Las páginas vistas se recargan juntas (un evento o Aplicar no devuelven a las 50 primeras);
-// otra pestaña, búsqueda o filtro vuelven a la primera.
+// otra pestaña, búsqueda o filtro vuelven a la primera. Una respuesta que llega tarde no pisa la de la última consulta.
 function useRevision(consulta, version, activa) {
   const [carga, setCarga] = useState({ kind: 'loading' });
   const paginas = useRef(1);
   const anterior = useRef(null);
+  const nuevaPeticion = usePeticionVigente();
   const pedir = useCallback(
     (n) => {
       if (!activa) return Promise.resolve();
+      const vigente = nuevaPeticion();
       const pedidas = Array.from({ length: n }, (_, i) => licitacionesApi.revision(conPagina(consulta, i + 1)));
       return Promise.all(pedidas).then(
         (ps) => {
+          if (!vigente()) return;
           paginas.current = n;
-          setCarga({ kind: 'ready', data: unirPaginas(ps) });
+          setCarga({ kind: 'ready', data: unirPaginas(ps), consulta });
         },
-        (e) => setCarga({ kind: 'error', message: e.message }),
+        (e) => vigente() && setCarga({ kind: 'error', message: e.message }),
       );
     },
-    [consulta, activa],
+    [consulta, activa, nuevaPeticion],
   );
   useEffect(() => {
     const n = anterior.current === pedir ? paginas.current : 1;
@@ -105,9 +113,11 @@ function useRevision(consulta, version, activa) {
 
 const OPCIONES_COMUNIDAD = COMUNIDADES.map(([key, label]) => ({ key, label }));
 
+// Un <fieldset> no baja por defecto del ancho mínimo de su contenido, y con una etiqueta larga todos los grupos se
+// salían de la columna: de ahí min-w-0. grid-cols-1 hace lo mismo con las rejillas de dentro.
 function Grupo({ titulo, children }) {
   return (
-    <fieldset className="grid gap-1 border-0 p-0 m-0">
+    <fieldset className="grid grid-cols-1 gap-1 min-w-0 border-0 p-0 m-0">
       <legend className="text-leyenda font-bold text-tinta mb-1.5 p-0">{titulo}</legend>
       {children}
     </fieldset>
@@ -185,13 +195,13 @@ function ListaEtiquetas({ lista, onChange, nombre, etiqueta }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {lista.map((x) => (
-        <Chip key={x} title={etiqueta(x).titulo}>
-          <span>{etiqueta(x).texto}</span>
+        <Chip key={x} title={etiqueta(x).titulo} className="max-w-full">
+          <span className="min-w-0 truncate">{etiqueta(x).texto}</span>
           <button
             type="button"
             aria-label={`Quitar «${x}» de ${nombre}`}
             onClick={() => onChange(lista.filter((y) => y !== x))}
-            className="inline-flex bg-transparent border-0 p-0 text-tinta-2 cursor-pointer"
+            className="inline-flex shrink-0 items-center bg-transparent border-0 p-0 text-tinta-2 cursor-pointer"
           >
             <X size={12} aria-hidden="true" />
           </button>
@@ -201,14 +211,14 @@ function ListaEtiquetas({ lista, onChange, nombre, etiqueta }) {
   );
 }
 
-function Etiquetas({ lista, onChange, nombre, etiqueta = (x) => ({ texto: x, titulo: undefined }) }) {
+function Etiquetas({ lista, onChange, nombre, etiqueta = (x) => ({ texto: x, titulo: x }) }) {
   const [texto, setTexto] = useState('');
   const anadir = () => {
     onChange(anadirEtiqueta(lista, texto));
     setTexto('');
   };
   return (
-    <div className="grid gap-1.5">
+    <div className="grid grid-cols-1 gap-1.5">
       <ListaEtiquetas lista={lista} onChange={onChange} nombre={nombre} etiqueta={etiqueta} />
       <Entrada
         aria-label={`Añadir a ${nombre}`}
@@ -256,7 +266,7 @@ function BuscadorCpv({ lista, onChange, etiqueta }) {
   };
   const abierta = texto.trim() !== '' && sugerencias.length > 0;
   return (
-    <div className="grid gap-1.5">
+    <div className="grid grid-cols-1 gap-1.5">
       <ListaEtiquetas lista={lista} onChange={onChange} nombre="los prefijos CPV" etiqueta={etiqueta} />
       <div className="relative">
         <Entrada
@@ -328,7 +338,7 @@ function Filtros({ f, pestana, opiniones }) {
   const { filtros, cambiar, restablecer } = f;
   const cpv = useDescripcionesCpv(filtros.cpv);
   return (
-    <div aria-label="Filtros" role="group" className="grid gap-4 content-start text-tabla">
+    <div aria-label="Filtros" role="group" className="grid grid-cols-1 gap-4 content-start text-tabla">
       {pestana === 'por_revisar' && (
         <Grupo titulo="Opinión de Hermes">
           <Casillas
@@ -536,6 +546,13 @@ function columnas(pestana, accion) {
               </Chip>
             </span>
           )}
+          {f.a_mano && (
+            <span className="mt-0.5">
+              <Chip tono="ok" testid={`a-mano-${f.id}`} title="La añadió una persona: sale aunque no pase los filtros">
+                añadida a mano
+              </Chip>
+            </span>
+          )}
           {f.en_pliego && (
             <span data-testid={`en-pliego-${f.id}`} className="text-leyenda text-tinta mt-0.5">
               {textoEnPliego(f.en_pliego)}
@@ -584,6 +601,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
   const [texto, setTexto] = usePersistente('oportunidades.texto', '');
   const [busqueda, setBusqueda] = useState(texto);
   const [guardando, setGuardando] = useState(false);
+  const [anadiendo, setAnadiendo] = useState(false);
   const [enPliegos, setEnPliegos] = usePersistente('oportunidades.buscar-en-pliegos', false);
   useEffect(() => {
     const t = setTimeout(() => setBusqueda(texto), 300);
@@ -591,16 +609,14 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
   }, [texto]);
   // En Desiertas se sigue pidiendo Por revisar: da las cuentas de las demás pestañas (y no se vuelve a pedir al volver).
   const deDesiertas = pestana === 'desiertas';
-  const { carga, cargar, verMas } = useRevision(
-    consultaRevision({
-      pestana: deDesiertas ? PESTANA_INICIAL : pestana,
-      texto: busqueda,
-      pliegos: enPliegos,
-      filtros: f.filtros,
-    }),
-    version,
-    f.listos,
-  );
+  const buscado = {
+    pestana: deDesiertas ? PESTANA_INICIAL : pestana,
+    texto: busqueda,
+    pliegos: enPliegos,
+    filtros: f.filtros,
+  };
+  const consulta = consultaRevision(buscado);
+  const { carga, cargar, verMas } = useRevision(consulta, version, f.listos);
   const [descartando, setDescartando] = useState(null);
   const aplicar = useAplicar(cargar);
   const datos = carga.kind === 'ready' ? carga.data : null;
@@ -640,6 +656,9 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               <Boton tamano="pequeno" onClick={() => setGuardando(true)} testid="guardar-busqueda">
                 Guardar búsqueda
               </Boton>
+              <Boton tamano="pequeno" onClick={() => setAnadiendo(true)} escribe testid="anadir-a-mano">
+                Añadir a mano
+              </Boton>
             </span>
           </div>
         )}
@@ -651,6 +670,7 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
         pliegos={enPliegos}
         filtros={f.filtros}
       />
+      <AnadirAMano abierto={anadiendo} buscado={texto} onAbrir={onAbrir} onCerrar={() => setAnadiendo(false)} />
       {f.deEjemplo && (
         <Aviso tono="aviso" testid="oportunidades-filtros-de-ejemplo">
           {AJUSTA_TUS_CPV}{' '}
@@ -708,7 +728,25 @@ export default function OportunidadesVista({ version, pestana: pedida, onPestana
               <Esqueleto lineas={5} etiqueta="Cargando desiertas…" />
             ))}
           {!deDesiertas && carga.kind === 'loading' && <Esqueleto lineas={5} etiqueta="Cargando oportunidades…" />}
-          {!deDesiertas && datos && datos.total === 0 && (
+          {!deDesiertas &&
+            datos &&
+            datos.total === 0 &&
+            buscable(busqueda) &&
+            // Hasta que llega la lista de lo que se acaba de escribir no se sabe si hay algo que explicar.
+            (carga.consulta === consulta ? (
+              <PorQueNoSale
+                key={consulta}
+                consulta={consultaPorQueNoSale(buscado)}
+                texto={busqueda.trim()}
+                version={version}
+                onPestana={onPestana}
+                onAbrir={onAbrir}
+                onAnadir={() => setAnadiendo(true)}
+              />
+            ) : (
+              <Esqueleto lineas={3} etiqueta="Buscando…" />
+            ))}
+          {!deDesiertas && datos && datos.total === 0 && !buscable(busqueda) && (
             <Vacio
               titulo="Aún no hay oportunidades aquí"
               texto="Con estos filtros no queda ninguna. Quita algún filtro o ajusta tus CPV, importes y regiones en Ajustes: las nuevas llegan solas cada pocos minutos y las criba Hermes."

@@ -143,3 +143,78 @@ test('should_say_on_the_tender_page_that_only_the_gazette_announced_it', async (
   await expect(linea).toContainText('solo la ha anunciado el BOE');
   await expect(linea.getByRole('link', { name: 'Anuncio en el BOE' })).toHaveAttribute('href', ANUNCIO.url);
 });
+
+test('should_show_the_download_of_a_recovered_month_moving_on_its_own', async ({ page }) => {
+  // Arrange: el ZIP de septiembre baja; el servidor anuncia el tamaño y va por 120 MB.
+  await servirFixture(page, 'casoE');
+  const { body: cuerpo } = leerDatos('casoE')['GET /api/licitaciones/estado'];
+  const MB = 1_048_576;
+  let bytes = 120 * MB;
+  const pieza = (mes, estado, cambios) => ({
+    ...{ mes, desde: `${mes}-01`, hasta: `${mes}-30`, estado, atoms_hechos: 0, entradas: 0, guardadas: 0, bajas: 0 },
+    ...{ errores: 0, intentos: 0, bytes: 0, bytes_total: null, error: null },
+    ...{ proximo_intento: '2027-10-13T19:00:00.000Z', actualizado_en: '2027-10-13T19:00:00.000Z' },
+    ...cambios,
+  });
+  await page.route('**/api/licitaciones/estado', (r) => {
+    const baja = { bytes, bytes_total: 400 * MB, actualizado_en: '2027-10-13T20:34:00.000Z' };
+    const piezas = [pieza('2027-08', 'pendiente'), pieza('2027-09', 'descargando', baja)];
+    const intervalo = { id: 1, fuente: 'perfiles', desde: '2027-08-01', hasta: '2027-09-30', motivo: 'manual' };
+    return r.fulfill(json({ ...cuerpo, recuperaciones_intervalos: [{ ...intervalo, estado: 'descargando', piezas }] }));
+  });
+
+  // Act
+  await page.goto('/#/ajustes/fuentes');
+
+  // Assert
+  const septiembre = page.getByTestId('recuperacion-1-2027-09');
+  await expect(septiembre).toContainText('Descargando: 120 MB de 400 MB');
+  await expect(septiembre).toContainText(/último avance: 13 oct 2027, 2\d:34/);
+  await expect(page.getByText('próximo intento'), 'esa hora ya ha pasado').toHaveCount(0);
+
+  // Act: sin tocar nada
+  bytes = 260 * MB;
+  await page.clock.fastForward(30_000);
+
+  // Assert
+  await expect(septiembre).toContainText('Descargando: 260 MB de 400 MB');
+});
+
+test('should_warn_of_the_days_a_source_brought_almost_nothing', async ({ page }) => {
+  // Arrange: dos días flojos en una fuente, ninguno en la otra, y su recuperación ya pedida
+  await servirFixture(page, 'casoE');
+  const { body: cuerpo } = leerDatos('casoE')['GET /api/licitaciones/estado'];
+  const revisado = { desde: '2027-07-15', hasta: '2027-10-10', revisada_en: '2027-10-13T05:00:00.000Z' };
+  const dias = [
+    { dia: '2027-09-14', entradas: 0, habitual: 410 },
+    { dia: '2027-09-15', entradas: 31, habitual: 398 },
+  ];
+  const intervalo = { id: 1, fuente: 'perfiles', desde: '2027-09-01', hasta: '2027-09-30', motivo: 'hueco' };
+  await page.route('**/api/licitaciones/estado', (r) =>
+    r.fulfill(
+      json({
+        ...cuerpo,
+        huecos_ingesta: [
+          { fuente: 'perfiles', ...revisado, dias },
+          { fuente: 'agregadas', ...revisado, dias: [] },
+        ],
+        recuperaciones_intervalos: [{ ...intervalo, estado: 'pendiente', piezas: [] }],
+      }),
+    ),
+  );
+
+  // Act
+  await page.goto('/#/ajustes/fuentes');
+
+  // Assert
+  const perfiles = page.getByTestId('huecos-perfiles');
+  await expect(perfiles).toHaveAttribute('data-tono', 'aviso');
+  await expect(perfiles).toContainText('PLACSP (Estado y adheridos)');
+  await expect(perfiles).toContainText(
+    'mié 15 sept (31; lo normal son unas 398), mar 14 sept (ninguna; lo normal son unas 410).',
+  );
+  await expect(page.getByTestId('huecos-agregadas')).toContainText(
+    'Sin días sospechosos entre el jue 15 jul y el dom 10 oct.',
+  );
+  await expect(page.getByText('2027-09-01 — 2027-09-30 · días sospechosos')).toBeVisible();
+});

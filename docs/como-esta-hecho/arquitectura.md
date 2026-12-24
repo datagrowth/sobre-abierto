@@ -118,6 +118,12 @@ flowchart TD
   reinicios del proceso; los eventos del núcleo se
   escriben en otra base adjunta y SQLite en modo WAL no garantiza confirmación física atómica entre ambos
   archivos ante una caída del host.
+  Lo que ningún bloqueo registró lo busca `huecosIngesta.ts`, una vez al día en el hilo de ingesta: compara las licitaciones
+  por día de publicación con la mediana de ese día de la semana y pide el tramo con el mismo mecanismo (motivos `hueco` y
+  `relectura`, que solo pone la aplicación). No mira más allá de la marca confirmada ni la mueve, y ni un hueco ni una
+  relectura sin leer restan días a un bloqueo posterior. Del mes en curso hace como mucho una lectura por semana, solo si
+  siguen faltando días, y un archivo que falla siempre se deja tras diez intentos (`SIN_MAS_INTENTOS`). La última revisión de
+  cada fuente se guarda en `huecos_ingesta`.
 - **Una licitación se reconoce por su clave de origen.** El enlace a la ficha en la plataforma que publica es el mismo en
   todas las fuentes que la citan: de él sale una clave exacta (`licitacion_claves`), y sin enlace reconocible no hay
   clave. El expediente, el título y el importe no identifican. Las parejas guardadas antes de reconocer la clave se
@@ -130,6 +136,12 @@ flowchart TD
   no cierra, anula ni retira lo que el original da en plazo, y un anuncio del BOE puede ampliar el plazo, no acortarlo.
   Si el original está parado (`relevo.ts`), manda la copia agregada en lo que haya cambiado después de su última lectura
   buena; cada vuelta de esa fuente vuelve a componer las licitaciones afectadas, al darla por parada y al recuperarse.
+- **Lo que añade una persona es otra fuente, la que menos manda** (`altaManual.ts`, fuente `manual`, ids `x-…`). Se guarda
+  por el mismo camino que las demás, así que cuando llega la oficial con la misma clave se funden sin tocar el id. Solo rellena
+  huecos: no adelanta la fase, no cambia el título ni presta su enlace. El servidor no visita un enlace escrito por una
+  persona: solo admite el de una ficha de las plataformas conocidas y, mientras nadie más traiga la licitación (`SOLO_A_MANO`),
+  queda fuera de la revisión de la página del expediente. Su expediente puede cambiar, al corregirlo o al llegar el oficial: lo
+  que genere la oferta sigue en la carpeta donde ya se escribió.
 - **Cada fuente, su lector.** El hilo de ingesta reparte las vueltas y cada fuente tiene su ritmo, sus reintentos y su
   marca: si una falla, las demás siguen. El BOE (`boe/`) no se convierte a Atom: apunta cada anuncio del sumario en
   `anuncios_boe` antes de leerlo, para reanudar un corte, y lee solo los apartados que el formulario del boletín escribe

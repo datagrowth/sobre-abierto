@@ -1,12 +1,13 @@
 // Mover una tarjeta del Pipeline a otra columna (arrastrándola o con «Mover»): cada movimiento
 // es la acción real que ya existe, para que el tablero nunca contradiga a la propuesta registrada.
 // Presentada registra la presentación, Resuelta anota el resultado de cada lote y volver a En
-// preparación deshace una presentación hecha por error.
+// preparación deshace una presentación hecha por error. Una con el plazo vencido se puede además descartar.
 import { useState } from 'react';
 import useCarga from '../../hooks/useCarga';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import { RESULTADOS } from '../../lib/propuestasFormato';
 import { Aviso, Boton, Campo, Dialogo, Esqueleto, Selector } from '../ui';
+import DescarteTipificado from './DescarteTipificado';
 import { FormPresentacion } from './PropuestaRegistro';
 
 const DECIDIDOS = RESULTADOS.filter((r) => r.key !== 'pendiente').map((r) => ({ valor: r.key, texto: r.label }));
@@ -117,11 +118,13 @@ const TITULOS = {
   registrar: 'Registrar la presentación',
   resultado: 'Anotar el resultado',
   deshacer: '¿Deshacer la presentación?',
+  descartar: 'Descartar la oferta',
 };
+const CON_PROPUESTA = ['registrar', 'resultado'];
 
 function Movimiento({ tarjeta, tipo, onHecho, onCerrar }) {
   const propuesta = useCarga(
-    () => (tipo === 'deshacer' ? Promise.resolve(null) : licitacionesApi.propuesta(tarjeta.id)),
+    () => (CON_PROPUESTA.includes(tipo) ? licitacionesApi.propuesta(tarjeta.id) : Promise.resolve(null)),
     [tarjeta.id, tipo],
   );
   const hecho = () => {
@@ -141,6 +144,7 @@ function Movimiento({ tarjeta, tipo, onHecho, onCerrar }) {
       )}
       {tipo === 'resultado' && <Resultado propuesta={propuesta} onHecho={hecho} />}
       {tipo === 'deshacer' && <Deshacer tarjeta={tarjeta} onHecho={hecho} />}
+      {tipo === 'descartar' && <DescarteTipificado id={tarjeta.id} onHecho={hecho} onCancelar={onCerrar} />}
     </Dialogo>
   );
 }

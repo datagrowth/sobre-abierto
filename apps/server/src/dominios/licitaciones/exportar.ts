@@ -27,6 +27,7 @@ const DEL_PIPELINE: Columna<TarjetaPipeline>[] = [
   { titulo: 'Responsable', valor: (t) => t.responsable?.nombre },
   { titulo: 'Importe (€ sin IVA)', valor: (t) => t.importe, tipo: 'numero' },
   { titulo: 'Cierre (hora peninsular)', valor: (t) => plazo(t.fecha_limite) },
+  { titulo: 'Solicitud de participación', valor: (t) => plazo(t.fecha_solicitud) },
   { titulo: 'Resultado', valor: (t) => (t.resultado ? RESULTADO[t.resultado] : null) },
 ];
 
