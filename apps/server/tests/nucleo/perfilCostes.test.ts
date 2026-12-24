@@ -176,7 +176,8 @@ test('should_not_expose_costs_in_plataforma_empresa_output', async () => {
   // Arrange: perfil de empresa y de costes guardados.
   const db = nucleo().db;
   assert.equal(guardarPerfilEmpresa(db, { nif: NIF_EJEMPLO, nombre: 'EMPRESA DE PRUEBA, S.L.' }).error, null);
-  assert.equal(guardarPerfilCostes(db, { euros_hora: 41.5, euros_envio_por_persona: 9 }).error, null);
+  // Por encima de 60: la respuesta lleva la hora, y un coste como 41.5 coincidiría con los segundos.
+  assert.equal(guardarPerfilCostes(db, { euros_hora: 87.5, euros_envio_por_persona: 9 }).error, null);
   const client = new Client({ name: 'test', version: '1.0.0' });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
@@ -191,7 +192,7 @@ test('should_not_expose_costs_in_plataforma_empresa_output', async () => {
     assert.equal(r.isError, undefined);
     assert.match(texto, /EMPRESA DE PRUEBA/);
     for (const campo of CAMPOS_COSTES) assert.ok(!texto.includes(campo), `plataforma_empresa no lleva ${campo}`);
-    assert.ok(!texto.includes('41.5') && !texto.includes('41,5'));
+    assert.ok(!texto.includes('87.5') && !texto.includes('87,5'));
   } finally {
     await client.close();
   }
