@@ -12,7 +12,12 @@ import { pedirPermitida } from './placsp/descarga.js';
 import { MAX_ZIP_RECUPERACION, recorrerAtomsVerificados } from './placsp/zip.js';
 import { leerPaginaAtom, instanteAtomValido, idAtomValido, type Borrada } from './placsp/atom.js';
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
-import { siguientePiezaRecuperacion, type PiezaPendiente } from './recuperacionIntervalos.js';
+import {
+  porSiAcaso,
+  siguientePiezaRecuperacion,
+  SIN_MAS_INTENTOS,
+  type PiezaPendiente,
+} from './recuperacionIntervalos.js';
 import { idCanonico, versionConocida } from './observaciones.js';
 import { aplicarPagina } from './sincronizar.js';
 import { encolarEfectoIngesta } from './efectosIngesta.js';
@@ -20,8 +25,13 @@ import { marcarSemanaCoberturaPendiente } from './cobertura.js';
 import type { Db } from './store.js';
 
 const DIA_MS = 86_400_000;
+// Unos tres días de reintentos: de sobra para una caída de la PLACSP. Un ZIP de cientos de MB no se baja cada día sin fin
+// si nadie lo ha pedido.
+const MAX_INTENTOS_POR_SI_ACASO = 10;
 const TIMEOUT_MS = 4 * 60 * 60_000;
+// El avance se apunta cada 8 MB o, con la línea lenta, cada 15 s: su hora dice si la descarga sigue viva.
 const AVISO_BYTES = 8 * 1024 * 1024;
+const AVISO_MS = 15_000;
 const MAX_TEMPORALES = 2 * MAX_ZIP_RECUPERACION;
 const RESERVA_DISCO = 512 * 1024 * 1024;
 const MAX_FECHA_MS = Date.parse('9999-12-31T23:59:59.999Z');
@@ -30,7 +40,7 @@ type ResDescarga = { data: { bytes: number }; error: null } | { data: null; erro
 export type DescargarZipRecuperacion = (
   url: string,
   destino: string,
-  progreso: (bytes: number) => void,
+  progreso: (bytes: number, total: number | null) => void,
 ) => Promise<ResDescarga>;
 
 function reintentarDespues(res: Response): number | undefined {
@@ -38,6 +48,12 @@ function reintentarDespues(res: Response): number | undefined {
   if (!raw) return undefined;
   const ms = /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - Date.now();
   return Number.isFinite(ms) && ms > 0 && ms < 8e15 ? ms : undefined;
+}
+
+/** Lo que pesará el archivo según el servidor. Con `content-encoding` la cabecera mide lo comprimido, no el archivo. */
+function tamanoAnunciado(res: Response): number | null {
+  const bytes = Number(res.headers.get('content-length'));
+  return Number.isSafeInteger(bytes) && bytes > 0 && !res.headers.get('content-encoding') ? bytes : null;
 }
 
 const descargarZip: DescargarZipRecuperacion = async (url, destino, progreso) => {
@@ -86,18 +102,23 @@ const descargarZip: DescargarZipRecuperacion = async (url, destino, progreso) =>
       await res.body.cancel();
       return fail<{ bytes: number }>('demasiado_grande', 'El ZIP supera el límite de recuperación.');
     }
+    const total = tamanoAnunciado(res);
     let bytes = 0;
     let avisado = 0;
+    let avisadoMs = 0;
     const contar = new Transform({
       transform(trozo: Buffer, _codificacion, done) {
         bytes += trozo.length;
         if (bytes > MAX_ZIP_RECUPERACION) return done(new Error('ZIP demasiado grande.'));
-        if (bytes - avisado >= AVISO_BYTES) {
+        const ahora = Date.now();
+        if (bytes - avisado >= AVISO_BYTES || ahora - avisadoMs >= AVISO_MS) {
           avisado = bytes;
+          avisadoMs = ahora;
           try {
-            progreso(bytes);
+            progreso(bytes, total);
           } catch {
-            return done(new Error('No se pudo registrar la descarga.'));
+            // El avance es informativo, y cortar aquí obliga a bajar el ZIP desde el principio. Si la base falla de
+            // verdad, lo dirá la escritura del final.
           }
         }
         done(null, trozo);
@@ -208,6 +229,9 @@ function completarFallo(
     : Object.hasOwn(mensajes, error.code)
       ? mensajes[error.code]
       : 'No se pudo procesar el archivo de recuperación.';
+  // Con entradas rechazadas el archivo ya se ha leído entero y lo válido está guardado: bajarlo otra vez no aporta nada.
+  const dejarlo =
+    porSiAcaso(p.motivo) && (error.code === 'entradas_rechazadas' || p.intentos + 1 >= MAX_INTENTOS_POR_SI_ACASO);
   const demora = Math.max(Math.min(DIA_MS, 15 * 60_000 * 2 ** Math.min(p.intentos, 7)), error.retryAfter ?? 0);
   db.prepare(
     `UPDATE recuperacion_piezas SET estado='error', intentos=intentos+1, error=?,
@@ -216,7 +240,7 @@ function completarFallo(
   ).run(
     mensaje,
     hoy.toISOString(),
-    new Date(Math.min(MAX_FECHA_MS, hoy.getTime() + demora)).toISOString(),
+    dejarlo ? SIN_MAS_INTENTOS : new Date(Math.min(MAX_FECHA_MS, hoy.getTime() + demora)).toISOString(),
     Number(conservar),
     Number(conservar),
     ...clave(p),
@@ -239,14 +263,16 @@ async function obtenerArchivo(db: Db, p: PiezaPendiente, ruta: string, o: Opcion
   fs.rmSync(`${ruta}.part`, { force: true });
   db.prepare(
     `UPDATE recuperacion_piezas SET estado='descargando', atoms_hechos=0, entradas=0, guardadas=0,
-     bajas=0, errores=0, bytes=0, huella_zip=NULL, descargado_en=NULL, actualizado_en=?
-     WHERE intervalo=? AND mes=?`,
+     bajas=0, errores=0, bytes=0, bytes_total=NULL, huella_zip=NULL, descargado_en=NULL, error=NULL,
+     actualizado_en=? WHERE intervalo=? AND mes=?`,
   ).run(hoy.toISOString(), ...clave(p));
   if (!espacioDisponible(db, o.dataDir))
     return fail<{ bytes: number }>('espacio_insuficiente', 'No hay espacio para otra descarga.');
-  const progreso = db.prepare('UPDATE recuperacion_piezas SET bytes=? WHERE intervalo=? AND mes=?');
-  const r = await (o.descargar ?? descargarZip)(urlPieza(p), `${ruta}.part`, (bytes) =>
-    progreso.run(bytes, ...clave(p)),
+  const progreso = db.prepare(
+    'UPDATE recuperacion_piezas SET bytes=?, bytes_total=?, actualizado_en=? WHERE intervalo=? AND mes=?',
+  );
+  const r = await (o.descargar ?? descargarZip)(urlPieza(p), `${ruta}.part`, (bytes, total) =>
+    progreso.run(bytes, total, (o.hoy ?? new Date()).toISOString(), ...clave(p)),
   );
   if (r.error) return r;
   const stat = regular(`${ruta}.part`);
@@ -256,7 +282,7 @@ async function obtenerArchivo(db: Db, p: PiezaPendiente, ruta: string, o: Opcion
   db.prepare(
     `UPDATE recuperacion_piezas SET estado='procesando', huella_zip=?, descargado_en=?, bytes=?,
       actualizado_en=? WHERE intervalo=? AND mes=?`,
-  ).run(hash, hoy.toISOString(), stat.size, hoy.toISOString(), ...clave(p));
+  ).run(hash, hoy.toISOString(), stat.size, (o.hoy ?? new Date()).toISOString(), ...clave(p));
   p.atoms_hechos = 0;
   p.descargado_en = hoy.toISOString();
   return r;
@@ -334,8 +360,9 @@ function finalizarPieza(db: Db, p: PiezaPendiente, hoy: Date, ruta: string): voi
     completarFallo(db, p, hoy, { code: 'entradas_rechazadas', message: '' }, ruta, false);
     return;
   }
-  // Un archivo del mes en curso es mutable. Incluso la revisión cerrada conserva el hueco visible.
-  const esperando = (p.descargado_en ?? hoy.toISOString()).slice(0, p.mes.length) <= p.mes;
+  // Un archivo del mes en curso es mutable. Incluso la revisión cerrada conserva el hueco visible. Un hueco no espera: si
+  // hace falta leer el mes otra vez, lo decide la revisión de huecos (huecosIngesta.ts).
+  const esperando = p.motivo !== 'hueco' && (p.descargado_en ?? hoy.toISOString()).slice(0, p.mes.length) <= p.mes;
   db.prepare(
     `UPDATE recuperacion_piezas SET estado=?, intentos=0, error=NULL, huella_zip=NULL, descargado_en=NULL,
       actualizado_en=?, proximo_intento=? WHERE intervalo=? AND mes=?`,
@@ -348,28 +375,36 @@ function finalizarPieza(db: Db, p: PiezaPendiente, hoy: Date, ruta: string): voi
   fs.rmSync(ruta, { force: true });
 }
 
-export async function cargarIntervaloPendiente(db: Db, o: Opciones): Promise<Result<{ procesadas: number }>> {
+/** `terminada`: con esta tanda se ha acabado de leer el archivo de un mes. */
+export async function cargarIntervaloPendiente(
+  db: Db,
+  o: Opciones,
+): Promise<Result<{ procesadas: number; terminada: boolean }>> {
   const hoy = o.hoy ?? new Date();
   let p: PiezaPendiente | undefined;
   let ruta: string | undefined;
   try {
     limpiarTemporalesRecuperacion(db, o.dataDir);
     p = siguientePiezaRecuperacion(db, hoy);
-    if (!p) return ok({ procesadas: 0 });
+    if (!p) return ok({ procesadas: 0, terminada: false });
+    let terminada = false;
     ruta = rutaZip(o.dataDir, p);
     const bajada = await obtenerArchivo(db, p, ruta, o, hoy);
     if (bajada.error) completarFallo(db, p, o.hoy ?? new Date(), bajada.error, ruta, false);
     else {
       db.prepare(
         "UPDATE recuperacion_piezas SET estado='procesando', actualizado_en=? WHERE intervalo=? AND mes=?",
-      ).run(hoy.toISOString(), ...clave(p));
+      ).run((o.hoy ?? new Date()).toISOString(), ...clave(p));
       const r = await recorrerAtomsVerificados(ruta, p.atoms_hechos, o.maxAtoms ?? 16, (xml, indice) =>
         confirmarAtom(db, p!, o.hoy ?? new Date(), xml, indice),
       );
       if (r.error) completarFallo(db, p, o.hoy ?? new Date(), r.error, ruta, r.error.code === 'recuperacion_procesado');
-      else if (r.data.siguiente === r.data.atoms) finalizarPieza(db, p, o.hoy ?? new Date(), ruta);
+      else if (r.data.siguiente === r.data.atoms) {
+        finalizarPieza(db, p, o.hoy ?? new Date(), ruta);
+        terminada = true;
+      }
     }
-    return ok({ procesadas: 1 });
+    return ok({ procesadas: 1, terminada });
   } catch {
     try {
       if (p && ruta)

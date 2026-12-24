@@ -31,6 +31,50 @@ cumplan; cada persona ve las suyas en **Ajustes › Avisos** (con cuántas nueva
 pausar, borrar y «Ver en Oportunidades», que abre la lista con esa búsqueda). Una fila abre la ficha
 en su página.
 
+### Si lo que buscas no sale
+
+Con texto escrito y sin resultados, la lista busca lo mismo entre todo lo guardado y dice qué ha pasado con cada licitación,
+con el enlace a su ficha:
+
+- **Está en otra pestaña, en el Pipeline o en Presentadas** (lo ganado y lo perdido), con un botón para ir. La búsqueda sigue
+  escrita al cambiar de pestaña.
+- **La esconden los filtros de esta pantalla**: es de esa pestaña y dice qué filtro no cumple. Se arregla a la izquierda.
+- **Los filtros de Ajustes la dejan fuera**: no llegó a entrar en Oportunidades, y dice por qué (CPV y palabras, importe,
+  comunidad, tipo de contrato, idioma o una palabra que descarta). Su ficha tiene **Seguir esta licitación** para meterla
+  igualmente.
+- **Ya cerró o se retiró**, con la fecha.
+- **No hay ninguna guardada con ese texto**: puede que esté escrita de otra forma o que no se haya recibido. Desde ahí se va a
+  la recuperación de intervalos ([El radar](radar.md#recuperar-un-periodo-de-interrupción)), por si se perdió al leerla, o a
+  **Añadir a mano**.
+
+Enseña hasta cinco, por delante las que aún se pueden mover: las abiertas, las que están en Desiertas y las ofertas en curso.
+Los motivos salen de las mismas reglas que filtran, con los filtros de ahora: si se cambiaron después, el motivo puede no ser el
+que la dejó fuera en su día.
+
+### Añadir una licitación a mano
+
+Para lo que ninguna fuente trae, **Añadir a mano** pide el enlace a su ficha o el número de expediente y busca si ya está
+guardada:
+
+- **Con el mismo enlace**, abre su ficha.
+- **Con el mismo expediente**, enseña cuáles son, porque varios órganos usan el mismo número. Se abre la que sea o se dice que
+  no es ninguna.
+- **Si no está**, un formulario corto: expediente, título y órgano, que son obligatorios, y enlace, plazo, importe y CPV. Al
+  guardarla se vuelve a mirar si hay otra con ese expediente y un órgano parecido.
+
+Entra en **Por revisar** con la marca «añadida a mano», aunque no pase los filtros, y sirve para la ficha, el Pipeline y la
+oferta como cualquier otra. Con el plazo vencido se guarda, pero no sale en la lista. Tampoco sale al filtrar por comunidad o
+por lo que puntúa, porque eso no se sabe hasta que llegue de una fuente. La puede añadir quien tenga permiso de edición.
+
+- **Los pliegos se suben a mano**, en su ficha, porque la aplicación no baja nada de un enlace escrito por una persona. Con
+  ellos ya se puede generar la ficha.
+- **El enlace sirve para reconocerla.** Tiene que ser el de su ficha en la PLACSP (el que lleva «idEvl») o en las plataformas de
+  Madrid, Cataluña o Euskadi. Si no lo hay, se deja vacío.
+- **Si después llega por una fuente oficial con ese enlace, queda una sola**: valen los datos oficiales, lo escrito a mano solo
+  completa lo que no traigan, y se conservan las decisiones, los pliegos y la oferta. Desde entonces sus documentos se bajan
+  como los de las demás. Sin enlace no se puede reconocer y saldrán las dos.
+- **Corregir los datos**, en su ficha, cambia lo que se escribió, también el enlace, mientras no la traiga ninguna fuente.
+
 ## Qué puntúa
 
 Cada fila puede llevar una etiqueta con lo que puntúa el contrato: **Solo precio** (todo puntúa con fórmulas y todo es
@@ -130,7 +174,8 @@ barra lavanda), **solvencia y medios** 0,20 (requisitos cumplidos 1, por confirm
 cumplidos 0), **competencia** 0,15 (ofertas esperadas por las adjudicaciones de CPV parecido; menos
 si el órgano lo gana casi siempre otra empresa), **economía** 0,15 (el importe frente al de las
 que ganamos), **capacidad** 0,10 (ofertas en preparación que cierran a ±7 días) e **historial**
-0,10 (lo que ganamos con ese órgano, acercado a la tasa global si son pocas). Un excluyente que no
+0,10 (lo que ganamos con ese órgano, acercado a la tasa global si son pocas; hacen falta 5
+licitaciones con resultado, ganada, perdida o excluida, y los lotes de una misma cuentan como una). Un excluyente que no
 cumplimos deja el encaje en 20 como mucho («no elegible»). Lo que no tiene datos no cuenta (su peso
 se reparte) y lo dice. `GET /api/licitaciones/encaje/calibracion` da su AUC frente a lo que decidimos (cada oferta, sin contar su propia propuesta, y con 20
 preparadas y 20 descartadas como mínimo): hasta 0,75 no ordena. Hermes no ve el

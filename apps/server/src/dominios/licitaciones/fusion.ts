@@ -255,19 +255,21 @@ export function fusionar(versiones: Version[], lotesGuardados: string[] = [], pa
   const codigo = codigosDeLote(orden, lotesGuardados);
   const vs = orden.map((v) => conCodigos(v, codigo));
   const [base, ...copias] = vs as [Version, ...Version[]];
+  // Lo escrito a mano solo rellena huecos: no adelanta la fase, ni cambia el título, ni pone un enlace que se vaya a abrir.
+  const deFuente = copias.filter((v) => v.l.fuente !== 'manual');
   return {
     baja: retirada(base, copias),
     mapper: vs.find((v) => v.mapper !== null)?.mapper ?? null,
     l: {
       ...base.l,
       actualizada_en: vs.reduce((a, b) => (ms(b) > ms(a) ? b : a)).l.actualizada_en,
-      estado: estado(base, copias),
+      estado: estado(base, deFuente),
       titulo: enCastellano(
         base.l.titulo,
-        copias.map((v) => v.l.titulo),
+        deFuente.map((v) => v.l.titulo),
       ),
       expediente: primero(vs, (l) => l.expediente) ?? '',
-      url: primero(vs, (l) => l.url),
+      url: primero([base, ...deFuente], (l) => l.url),
       organo: organo(vs),
       tipo_contrato: primero(vs, (l) => l.tipo_contrato),
       procedimiento: primero(vs, (l) => l.procedimiento),

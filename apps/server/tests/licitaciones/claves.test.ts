@@ -153,11 +153,19 @@ function pedir(id: string): number {
 }
 
 test('should_accept_the_ids_of_every_planned_source_in_routes_and_folders', () => {
-  for (const id of ['p-1', 'a-1', 'm-1', 'c-1k2j3h4g5f6d7s8a9q0w1e2r3', 'k-ek_guk24920', 'b-2026-41918']) {
+  for (const id of [
+    'p-1',
+    'a-1',
+    'm-1',
+    'c-1k2j3h4g5f6d7s8a9q0w1e2r3',
+    'k-ek_guk24920',
+    'b-2026-41918',
+    'x-1a2b3c4d5e6f',
+  ]) {
     assert.equal(pedir(id), 200, id);
     assert.ok(ID_EN_CARPETA.test(`EXP-1 (${id})`), id);
   }
-  for (const id of ['x-1', 'p1', 'p-', `p-${'1'.repeat(31)}`, 'p-1/..', 'P-1']) {
+  for (const id of ['z-1', 'e-learning', 'p1', 'p-', `p-${'1'.repeat(31)}`, 'p-1/..', 'P-1']) {
     assert.equal(pedir(id), 400, id);
     assert.ok(!ID_EN_CARPETA.test(`EXP-1 (${id})`), id);
   }
