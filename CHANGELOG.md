@@ -8,6 +8,10 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ### Corregido
 
+- El Pipeline marca las ofertas que se han quedado sin presentar: con el plazo pasado, la tarjeta de «En preparación» o «Lista para
+  firmar» dice «Plazo vencido» con la fecha y ofrece registrar la presentación o descartarla. Antes seguía ahí como si nada.
+- En un procedimiento en dos fases, el cierre que enseñan y ordenan las tarjetas y la Lista del Pipeline es el de la solicitud de
+  participación mientras siga abierta, como en Oportunidades. Su CSV la trae en una columna aparte.
 - Los filtros de Oportunidades ya no se meten en la tabla: con un CPV o una palabra larga, toda la columna se ensanchaba. Ahora
   el texto que no cabe se corta con «…», se lee entero al pasar el ratón y la «X» para quitarlo sigue a la vista.
 
