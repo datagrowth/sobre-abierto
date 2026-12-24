@@ -11,6 +11,7 @@ import {
   segundaHora,
   textoVeredicto,
 } from './formato.js';
+import { plazoQueManda } from './oportunidadesFormato.js';
 
 const URGENTE_DIAS = 3;
 
@@ -28,6 +29,20 @@ export function cierreDeTarjeta(fechaLimite, ahora = Date.now()) {
     canarias: segundaHora(hora) ? `${segundaHora(hora)} en Canarias` : null,
     urgente: instante > ahora && dias <= URGENTE_DIAS,
   };
+}
+
+// Las columnas de lo que aún no se ha presentado: solo ahí un plazo pasado pide hacer algo.
+const PREPARANDO = new Set(['en_preparacion', 'lista_para_firmar']);
+
+/**
+ * El cierre de una oferta del tablero, o null sin fecha: lo de cierreDeTarjeta con el plazo que manda (en dos fases,
+ * la solicitud de participación mientras siga abierta), `solicitud` si es ese y `vencida` si se pasó sin presentarla.
+ */
+export function cierreDeOferta(t, ahora = Date.now()) {
+  const { fecha, solicitud } = plazoQueManda(t, ahora);
+  const cierre = cierreDeTarjeta(fecha, ahora);
+  const vencida = PREPARANDO.has(t.columna) && !solicitud && instanteLocal(fecha) <= ahora;
+  return cierre && { ...cierre, solicitud, vencida };
 }
 
 /** Lo que sustituye a la fecha en Resuelta. */
@@ -59,7 +74,6 @@ const SOLAS = {
   lista_para_firmar: '«Lista para firmar» la ponen las comprobaciones cuando la oferta está completa.',
   en_evaluacion: '«En evaluación» llega sola al cerrar el plazo o cuando la PLACSP la pasa a evaluación.',
 };
-const PREPARANDO = new Set(['en_preparacion', 'lista_para_firmar']);
 const PRESENTADA = new Set(['presentada', 'en_evaluacion']);
 
 /**

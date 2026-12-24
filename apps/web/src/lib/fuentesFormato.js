@@ -43,6 +43,37 @@ const esManual = (p) => p.fuente === 'manual';
 /** ¿La añadió una persona y aún no la ha traído ninguna fuente? */
 export const soloAMano = (f) => procedenciaDe(f).every(esManual);
 
+const DIAS_A_LA_VISTA = 8;
+const cifra = (n) => Math.round(n).toLocaleString('es-ES');
+const textoDia = ({ dia, entradas, habitual }, ahora) => {
+  const normal = habitual ? `; lo normal son unas ${cifra(habitual)}` : '';
+  return `${fechaCorta(dia, ahora)} (${entradas ? cifra(entradas) : 'ninguna'}${normal})`;
+};
+
+/** Los días de una fuente con muchas menos licitaciones de lo normal, el más reciente primero: { hay, texto }. */
+export function textoHuecos({ desde, hasta, dias }, ahora = Date.now()) {
+  if (dias.length) {
+    const vistos = [...dias].reverse().slice(0, DIAS_A_LA_VISTA);
+    const resto = dias.length - vistos.length;
+    const lista = vistos.map((d) => textoDia(d, ahora)).join(', ');
+    return { hay: true, texto: `${lista}${resto ? ` y ${resto} más` : ''}.` };
+  }
+  if (hasta < desde)
+    return { hay: false, texto: 'Sin revisar todavía: lo leído de esta fuente no llega a los últimos 90 días.' };
+  return {
+    hay: false,
+    texto: `Sin días sospechosos entre el ${fechaCorta(desde, ahora)} y el ${fechaCorta(hasta, ahora)}.`,
+  };
+}
+
+const MOTIVOS = {
+  bloqueo_feed: 'bloqueo automático',
+  hueco: 'días sospechosos',
+  relectura: 'relectura mensual',
+};
+/** Por qué se recupera un intervalo. Lo que pide una persona, sea cual sea su motivo, va con el mismo nombre. */
+export const textoMotivo = (motivo) => MOTIVOS[motivo] ?? 'reconciliación solicitada';
+
 /** Lo que dice la ficha de su procedencia: [{ texto, enlaces: [{ texto, url }] }]. Vacío si la publica la PLACSP y nadie más. */
 export function lineasProcedencia(f) {
   const todas = procedenciaDe(f);

@@ -6,17 +6,19 @@ import { FolderSync, History } from 'lucide-react';
 import { TINTA, TINTA_2, RIESGO, BORDE, IMPIDE } from '../../lib/tema';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import {
+  avancePieza,
   duracion,
   etiquetaEstado,
   etiquetaModelo,
   etiquetaReorganizacion,
   resumenRecuperacionIntervalo,
   textoIngesta,
+  textoIntento,
   tonoReorganizacion,
 } from '../../lib/licitacionesFormato';
 import { fechaHora } from '../../lib/formato';
 import { textoRecuperacion } from '../../lib/alertas';
-import { FUENTES_PLACSP, fuentesDelEstado, NOMBRE_FUENTE } from '../../lib/fuentesFormato';
+import { FUENTES_PLACSP, fuentesDelEstado, NOMBRE_FUENTE, textoHuecos, textoMotivo } from '../../lib/fuentesFormato';
 import { ESTADOS_HISTORICO, progresoHistorico } from '../../lib/preciosFormato';
 import { KPI, SectionCard } from '../Biblioteca/bibliotecaUi';
 import { Aviso, Boton, Chip } from '../ui';
@@ -294,6 +296,37 @@ function PedirIntervalo({ onPedido }) {
   );
 }
 
+/** Días en que una fuente de la PLACSP trajo muchas menos licitaciones de lo normal, y qué hace la aplicación con ellos. */
+function HuecosIngesta({ filas }) {
+  if (!filas?.length) return null;
+  const huecos = filas.map((h) => ({ ...h, ...textoHuecos(h) }));
+  return (
+    <SectionCard title="DÍAS SOSPECHOSOS">
+      <div style={{ fontSize: 12.5, color: TINTA_2, marginBottom: 8 }}>
+        Laborables de los últimos 90 días sin licitaciones, o con muchas menos de lo normal para ese día de la semana.
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {huecos.map(({ fuente, hay, texto }) => (
+          <Aviso
+            key={fuente}
+            tono={hay ? 'aviso' : 'info'}
+            titulo={NOMBRE_FUENTE[fuente] ?? fuente}
+            testid={`huecos-${fuente}`}
+          >
+            {texto}
+          </Aviso>
+        ))}
+      </div>
+      {huecos.some((h) => h.hay) && (
+        <div style={{ fontSize: 12.5, color: TINTA_2, marginTop: 8 }}>
+          La aplicación pide sola su recuperación, que se ve aquí debajo. Un día sigue señalado hasta que se lee el
+          archivo de su mes entero, ya cerrado; si tampoco ahí hay nada, se da por revisado.
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
 function IntervalosRecuperacion({ filas, onPedido }) {
   const admin = esAdmin(useUsuario());
   if (!Array.isArray(filas)) return null;
@@ -317,8 +350,7 @@ function IntervalosRecuperacion({ filas, onPedido }) {
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
               <strong>{NOMBRE_FUENTE[r.fuente] ?? r.fuente}</strong>
               <span>
-                {r.desde} — {r.hasta} ·{' '}
-                {r.motivo === 'bloqueo_feed' ? 'bloqueo automático' : 'reconciliación solicitada'}
+                {r.desde} — {r.hasta} · {textoMotivo(r.motivo)}
               </span>
               <Chip tono={resumen.tono} punto={false}>
                 {resumen.texto}
@@ -329,11 +361,10 @@ function IntervalosRecuperacion({ filas, onPedido }) {
               errores
             </div>
             {(r.piezas ?? []).map((p) => (
-              <div key={p.mes} style={{ color: TINTA_2, marginTop: 3 }}>
-                {p.mes}: {resumenRecuperacionIntervalo(p).texto} · {p.atoms_hechos ?? 0} Atom
-                {p.proximo_intento && p.estado !== 'parcial'
-                  ? ` · próximo intento: ${fechaHora(p.proximo_intento)}`
-                  : ''}
+              <div key={p.mes} data-testid={`recuperacion-${r.id}-${p.mes}`} style={{ color: TINTA_2, marginTop: 3 }}>
+                {p.mes}: {avancePieza(p)}
+                {p.estado === 'descargando' ? ` · último avance: ${fechaHora(p.actualizado_en)}` : ''}
+                {textoIntento(p) ? ` · ${textoIntento(p)}` : ''}
                 {p.error ? ` · ${p.error}` : ''}
               </div>
             ))}
@@ -598,6 +629,7 @@ export function EstadoFuentes({ estado, onRecargar = () => {} }) {
           <Fuente key={id} id={id} f={f} activa={estado.ingesta.activa} plan={ing?.planificacion?.[id]} />
         ))}
       </div>
+      <HuecosIngesta filas={estado.huecos_ingesta} />
       <IntervalosRecuperacion filas={estado.recuperaciones_intervalos} onPedido={onRecargar} />
       <Historico h={estado.historico} onPedido={onRecargar} />
       <PliegosIlegibles filas={estado.pliegos_ilegibles} />

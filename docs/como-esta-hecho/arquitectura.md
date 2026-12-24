@@ -118,6 +118,12 @@ flowchart TD
   reinicios del proceso; los eventos del núcleo se
   escriben en otra base adjunta y SQLite en modo WAL no garantiza confirmación física atómica entre ambos
   archivos ante una caída del host.
+  Lo que ningún bloqueo registró lo busca `huecosIngesta.ts`, una vez al día en el hilo de ingesta: compara las licitaciones
+  por día de publicación con la mediana de ese día de la semana y pide el tramo con el mismo mecanismo (motivos `hueco` y
+  `relectura`, que solo pone la aplicación). No mira más allá de la marca confirmada ni la mueve, y ni un hueco ni una
+  relectura sin leer restan días a un bloqueo posterior. Del mes en curso hace como mucho una lectura por semana, solo si
+  siguen faltando días, y un archivo que falla siempre se deja tras diez intentos (`SIN_MAS_INTENTOS`). La última revisión de
+  cada fuente se guarda en `huecos_ingesta`.
 - **Una licitación se reconoce por su clave de origen.** El enlace a la ficha en la plataforma que publica es el mismo en
   todas las fuentes que la citan: de él sale una clave exacta (`licitacion_claves`), y sin enlace reconocible no hay
   clave. El expediente, el título y el importe no identifican. Las parejas guardadas antes de reconocer la clave se

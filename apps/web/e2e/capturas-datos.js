@@ -160,8 +160,8 @@ const encaje = (valor, tematica, solvencia) => ({
   valor,
   elegible: true,
   componentes: [
-    { etiqueta: 'Temática', valor: tematica },
-    { etiqueta: 'Solvencia y medios', valor: solvencia },
+    { etiqueta: 'Temática', peso: 0.3, valor: tematica },
+    { etiqueta: 'Solvencia y medios', peso: 0.2, valor: solvencia },
   ],
 });
 
