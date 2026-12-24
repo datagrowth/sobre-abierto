@@ -2,7 +2,7 @@
 import type { Db } from './store.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 import { resumenDeComprobaciones } from './oferta/preparacion.js';
-import { plazoDeEntrada, SQL_PLAZO_DE_ENTRADA } from './plazoEntrada.js';
+import { plazoDeEntrada, proximoPlazo, SQL_PLAZO_DE_ENTRADA } from './plazoEntrada.js';
 import { tituloCorto } from './tituloCorto.js';
 import { responsablesDe, type Responsable } from './responsable.js';
 
@@ -30,6 +30,7 @@ export type TarjetaPipeline = {
   organo: string;
   importe: number | null;
   fecha_limite: string | null;
+  fecha_solicitud: string | null;
   columna: ColumnaPipeline;
   resultado: 'ganada' | 'perdida' | null;
   responsable: Responsable | null;
@@ -95,8 +96,7 @@ const MAX_RESUELTAS = 20;
 /** El título de la tarjeta: el corto que propuso Hermes en la ficha o, si no hay, el recorte por código. */
 export const corto = (f: Pick<Fila, 'titulo' | 'titulo_ficha'>) =>
   f.titulo_ficha?.trim() ? f.titulo_ficha.trim() : tituloCorto(f.titulo);
-const porCierre = (a: TarjetaPipeline, b: TarjetaPipeline) =>
-  (a.fecha_limite ?? '9999').localeCompare(b.fecha_limite ?? '9999');
+const cierre = (t: TarjetaPipeline, hoy: string) => proximoPlazo(t, hoy).plazo ?? '9999';
 
 function tarjeta(db: Db, f: Fila, hoy: string, ahoraMs: number): Omit<TarjetaPipeline, 'responsable'> {
   const veredicto =
@@ -113,6 +113,7 @@ function tarjeta(db: Db, f: Fila, hoy: string, ahoraMs: number): Omit<TarjetaPip
     organo: f.organo_nombre,
     importe: f.presupuesto_sin_iva,
     fecha_limite: f.fecha_limite,
+    fecha_solicitud: f.fecha_solicitud,
     columna,
     resultado: f.op_estado === 'ganada' || f.op_estado === 'perdida' ? f.op_estado : null,
   };
@@ -168,7 +169,9 @@ export function pipeline(db: Db, ahoraMs = Date.now()): Pipeline {
   );
   const tarjetas = filas.map((f) => ({ ...tarjeta(db, f, hoy, ahoraMs), responsable: responsables.get(f.id) ?? null }));
   const columnas = COLUMNAS.map((c) => {
-    const deLaColumna = tarjetas.filter((t) => t.columna === c.clave).sort(porCierre);
+    const deLaColumna = tarjetas
+      .filter((t) => t.columna === c.clave)
+      .sort((a, b) => cierre(a, hoy).localeCompare(cierre(b, hoy)));
     // Lo resuelto, lo más reciente primero y solo lo último.
     return { ...c, tarjetas: c.clave === 'resuelta' ? deLaColumna.reverse().slice(0, MAX_RESUELTAS) : deLaColumna };
   });

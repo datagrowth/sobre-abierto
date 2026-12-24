@@ -158,6 +158,35 @@ test('should_build_the_board_by_closing_date_and_warn_of_what_is_pending_review'
   assert.equal(p.por_revisar.proximas[0]!.id, porRevisar);
 });
 
+test('should_order_by_the_participation_request_while_it_is_open_and_send_it_with_the_card', () => {
+  // Arrange: tres en preparación en dos fases (solicitud y oferta) y ahora son las 10:00 del 22 en la península.
+  const db = dbLicitaciones();
+  const conPlazos = (titulo: string, solicitud: string, oferta: string | null) => {
+    const id = conOportunidad(titulo, 'en_preparacion');
+    db.prepare('UPDATE licitaciones SET fecha_solicitud = ?, fecha_limite = ? WHERE id = ?').run(solicitud, oferta, id);
+    return id;
+  };
+  const sinPlazoDeOferta = conPlazos('Pedida, sin plazo de oferta', '2026-10-15T14:00:00', null);
+  const oferta = conPlazos('Pedida, con plazo de oferta', '2026-10-15T14:00:00', '2026-10-25T14:00:00');
+  const pedir = conPlazos('Aún se puede pedir', '2026-10-24T14:00:00', null);
+
+  // Act
+  const p = pipeline(db, Date.parse('2026-10-22T08:00:00Z'));
+
+  // Assert
+  const tarjetas = p.columnas
+    .find((c) => c.clave === 'en_preparacion')!
+    .tarjetas.filter((t) => [sinPlazoDeOferta, oferta, pedir].includes(t.id));
+  assert.deepEqual(
+    tarjetas.map((t) => [t.id, t.fecha_solicitud]),
+    [
+      [pedir, '2026-10-24T14:00:00'],
+      [oferta, '2026-10-15T14:00:00'],
+      [sinPlazoDeOferta, '2026-10-15T14:00:00'],
+    ],
+  );
+});
+
 test('should_put_an_offer_ready_to_sign_in_its_column_from_the_comprobaciones_verdict', () => {
   // Arrange: CASO_E tal como estaba el 14/10, en preparación con lo que impide presentar.
   const db = dbLicitaciones();

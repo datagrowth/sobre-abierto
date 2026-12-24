@@ -13,10 +13,15 @@ con la licitación pendiente de adjudicación, resuelta al adjudicarse o al sabe
 tarjeta lleva solo el expediente, el cierre en hora peninsular (con la de Canarias debajo si la empresa está allí; en ámbar
 a 3 días o menos), el título corto, el importe y el botón de la carpeta de Drive (la de la oferta o,
 si aún no existe, la de los pliegos), con el avatar de quien la lleva; en Resuelta, «Ganada» o
-«Perdida» en lugar de la fecha. Lo resuelto se queda un año. El título corto lo propone Hermes en la ficha (`titulo_corto`) y, si
+«Perdida» en lugar de la fecha. En un procedimiento en dos fases, el cierre es el de la solicitud de participación mientras
+siga abierta. Lo resuelto se queda un año. El título corto lo propone Hermes en la ficha (`titulo_corto`) y, si
 no, se recorta por código. Al pie, «N oportunidades pueden encajar y están pendientes de
 revisión» con las cuatro más próximas a cerrar y **Revisarlas**. La vista **Lista** enseña lo
 mismo con la columna como estado y se exporta a **CSV**.
+**Plazo vencido**: si el plazo pasa sin registrar la presentación, la tarjeta (y su fila en la Lista) lo dice con la fecha y
+ofrece los dos pasos que quedan, **Registrar la presentación** o **Descartar** con su motivo. No se mueve ni se descarta sola.
+Una vez descartada sale del Pipeline y, como la pestaña Descartadas de Oportunidades solo enseña lo que sigue en plazo, se
+vuelve a ella por su ficha.
 **Mover una tarjeta** (arrastrándola o con su botón **Mover**, para teclado y móvil) hace la acción
 real, para que el tablero no contradiga lo registrado: a Presentada abre el registro de la
 presentación; de Presentada o En evaluación a Resuelta pide el resultado de cada lote; y de vuelta

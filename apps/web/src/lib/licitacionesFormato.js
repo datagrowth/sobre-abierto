@@ -11,6 +11,7 @@ import {
   segundaHora,
   textoVeredicto,
 } from './formato.js';
+import { soloAMano } from './fuentesFormato.js';
 import { bloqueosAbiertos, DESCARTE_NO_GO, ETIQUETA_NO_GO, motivoDeHermes } from './comprobacionesFormato.js';
 
 const ESTADOS = [
@@ -98,6 +99,12 @@ const ESPERANDO_PLIEGOS = {
 function sinPliegos(f) {
   const filas = f.pliegos ?? [];
   if (filas.some((p) => p.estado !== 'error')) return ESPERANDO_PLIEGOS;
+  if (!filas.length && soloAMano(f))
+    return {
+      clave: 'esperar',
+      texto: 'Faltan los pliegos',
+      espera: 'Se añadió a mano y la aplicación no baja sus documentos. Súbelos en Pliegos y podrás generar la ficha.',
+    };
   const ver = 'Ábrelos desde su página (enlace de arriba) y decide: Preparar la oferta o Descartar.';
   if (filas.length)
     return {
@@ -644,7 +651,7 @@ export function avisoPliegos(c) {
   const fallo = c.expediente?.error
     ? [`La última revisión de la página del expediente falló (${c.expediente.error}).`]
     : [];
-  const sinComprobar = c.sin_comprobar ? [SIN_COMPROBAR, ...fallo] : [];
+  const sinComprobar = c.sin_comprobar ? (c.a_mano ? [A_MANO] : [SIN_COMPROBAR, ...fallo]) : [];
   if (!faltan.length && !citados.length && !sinComprobar.length) return null;
   const titulo = faltan.length
     ? `Faltan ${plural(faltan.length, 'documento publicado', 'documentos publicados')} en Drive (${c.descargados} de ${c.publicados} bajados)`
@@ -654,6 +661,8 @@ export function avisoPliegos(c) {
   return { titulo, lineas: [...faltan, ...citados, ...sinComprobar] };
 }
 
+const A_MANO =
+  'Se añadió a mano: la aplicación no sabe qué documentos se han publicado ni los baja. Descárgalos de la plataforma del órgano, incluidas las rectificaciones, y súbelos aquí.';
 const SIN_COMPROBAR =
   'Puede haber más documentos publicados («Otros documentos», como una nota de rectificación): los datos son anteriores a que la plataforma los leyera y la página del expediente aún no se ha podido revisar (se revisa sola cada pocas horas). Revísalo en la PLACSP.';
 
@@ -981,6 +990,29 @@ export function textoIngesta(estado) {
   if (!conCobertura) return { valor: 'cobertura sin verificar', pista };
   return { valor: pista ? 'al día' : 'sin cobertura común', pista };
 }
+const enMB = (bytes) => `${Math.round((bytes ?? 0) / 1_048_576)} MB`;
+
+/**
+ * Por dónde va un mes de la recuperación: «Descargando: 120 MB de 400 MB», «120 MB descargados» si el servidor no
+ * anunció el tamaño, o su estado con los Atom leídos. Mientras baja no hay nada leído: esos ceros parecerían un fallo.
+ */
+export function avancePieza(p) {
+  const { texto } = resumenRecuperacionIntervalo(p);
+  if (p.estado !== 'descargando') return `${texto} · ${p.atoms_hechos ?? 0} Atom`;
+  if (p.bytes_total) return `${texto}: ${enMB(p.bytes)} de ${enMB(p.bytes_total)}`;
+  return p.bytes ? `${enMB(p.bytes)} descargados` : texto;
+}
+
+/** Cuándo se vuelve a intentar un mes que falló o que espera al cierre. Null si se está intentando o no hace falta. */
+export function textoIntento(p, ahora = Date.now()) {
+  if (p.estado !== 'error' && p.estado !== 'esperando') return null;
+  if (p.proximo_intento === null) return 'no se vuelve a intentar solo: pídelo con «Repetir»';
+  // Con la hora ya pasada le toca, pero se baja un archivo cada vez y puede haber otro delante.
+  return Date.parse(p.proximo_intento) > ahora
+    ? `próximo intento: ${fechaHora(p.proximo_intento)}`
+    : 'en cola para reintentar';
+}
+
 /** Una descarga íntegra de un ZIP no prueba todas las publicaciones y bajas de su intervalo. */
 export function resumenRecuperacionIntervalo(r) {
   const estados = {

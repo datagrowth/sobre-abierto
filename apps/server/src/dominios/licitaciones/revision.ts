@@ -14,9 +14,17 @@ import { logger } from '../../nucleo/log.js';
 import { errorMessage } from '../../nucleo/result.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 import { ESTADOS, PROCEDIMIENTOS, nombreDe } from './placsp/codigos.js';
-import { abiertaOSinPlazo, evaluarConLotes, pasaSinTema, type FiltrosData } from './prefiltro.js';
+import {
+  abiertaOSinPlazo,
+  evaluarConLotes,
+  motivosFuera,
+  pasaSinTema,
+  type FiltrosData,
+  type MotivoFuera,
+} from './prefiltro.js';
 import { leerLotesInteres, lotesDeFila, sqlReglaFicha } from './lotes.js';
 import { SQL_CON_ERROR, tituloCorto } from './pipeline.js';
+import { conPosibleDuplicada } from './duplicadas.js';
 import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion } from './valoracion.js';
 
 // Por fecha de cierre, la más cercana primero, si nadie pide otro orden. Lo que descartó Hermes (criba «descartar» o ficha «No go») va a
@@ -26,7 +34,7 @@ import { cumpleValoracion, lectorValoracion, TIPOS_VALORACION, type Valoracion }
 const log = logger('licitaciones');
 
 const PESTANAS_REVISION = ['por_revisar', 'sin_cribar', 'errores', 'descartadas'] as const;
-type PestanaRevision = (typeof PESTANAS_REVISION)[number];
+export type PestanaRevision = (typeof PESTANAS_REVISION)[number];
 const OPINIONES = ['interesa', 'revisar', 'descartar'] as const;
 type Opinion = (typeof OPINIONES)[number];
 
@@ -112,6 +120,10 @@ export type ItemRevision = {
   renovacion_de: string | null;
   // La desierta que alguien seguía (Oportunidades › Desiertas) y a la que se parece: «quedó desierta antes».
   desierta_de: string | null;
+  // La añadió una persona porque no la traía ninguna fuente, aunque después haya llegado.
+  a_mano: boolean;
+  // Puede ser la misma que otra guardada (duplicadas.ts).
+  posible_duplicada: boolean;
 };
 export type ListaRevision = {
   total: number;
@@ -138,6 +150,7 @@ const ULTIMA_FICHA = (campo: string) => `(SELECT json_extract(fi.datos, '${campo
 type Fila = {
   rowid: number;
   id: string;
+  fuente: string;
   expediente: string;
   titulo: string;
   organo_nombre: string;
@@ -204,9 +217,10 @@ function pasaFiltros(f: FiltrosData, l: Parameters<typeof evaluarConLotes>[1], a
   return evaluarConLotes(f, l, ahoraMs) !== null;
 }
 
-// Lo que alguien pidió que le avisaran (una renovación o una desierta que vuelve a salir), mientras se pueda ir.
+// Lo que alguien pidió: que le avisaran (una renovación o una desierta que vuelve a salir) o que estuviera (la añadió a
+// mano). Mientras se pueda ir.
 const pedidaYAbierta = (r: Fila, ahora: string): boolean =>
-  (r.renovacion_de !== null || r.desierta_de !== null) && abiertaOSinPlazo(r, ahora);
+  (r.renovacion_de !== null || r.desierta_de !== null || r.fuente === 'manual') && abiertaOSinPlazo(r, ahora);
 
 // Lo que se compara con el plazo cuando no lo hay: detrás de cualquier fecha.
 const SIN_PLAZO = '9999';
@@ -214,7 +228,7 @@ const SIN_PLAZO = '9999';
 const opinionDe = (r: Fila): Opinion =>
   opinionQueManda({ de_hermes: Boolean(r.de_hermes), decision_ficha: r.decision_ficha, veredicto_ia: r.veredicto_ia });
 
-type Calculado = Pick<ItemRevision, 'en_pliego' | 'encaje' | 'afinidad' | 'valoracion'>;
+type Calculado = Pick<ItemRevision, 'en_pliego' | 'encaje' | 'afinidad' | 'valoracion' | 'posible_duplicada'>;
 
 function aItem(r: Fila, calculado: Calculado): ItemRevision {
   const opinion = opinionDe(r);
@@ -243,6 +257,7 @@ function aItem(r: Fila, calculado: Calculado): ItemRevision {
     ...calculado,
     renovacion_de: r.renovacion_de,
     desierta_de: r.desierta_de,
+    a_mano: r.fuente === 'manual',
   };
 }
 
@@ -251,7 +266,11 @@ function proximoPlazo(r: Fila, ahora: string): string | null {
   return r.fecha_solicitud && r.fecha_solicitud >= ahora ? r.fecha_solicitud : r.fecha_limite;
 }
 
-function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
+function filasCandidatas(
+  db: Db,
+  f: Pick<FiltroRevisionData, 'comunidad' | 'valoracion' | 'creada_desde'>,
+  ids: string[] = [],
+): Fila[] {
   const comunidades = f.comunidad ?? [];
   // Con `valoracion`, una que ya estaba en la lista puede ser nueva por la etiqueta que trajo su ficha o una versión de
   // la PLACSP: aquí se dejan pasar todas las que tienen algo de eso desde entonces, y valoracionesDe mira la fecha.
@@ -270,11 +289,12 @@ function filasCandidatas(db: Db, f: FiltroRevisionData): Fila[] {
     `(${PESTANA_SQL}) IS NOT NULL`,
     comunidades.length ? `(${comunidades.map(() => 'l.nuts LIKE ?').join(' OR ')})` : null,
     creadaDesde ? `(${llegada.join(' OR ')})` : null,
+    ids.length ? `l.id IN (${ids.map(() => '?').join(',')})` : null,
   ].filter(Boolean);
-  const args = [...comunidades.map((c) => `${c}%`), ...(creadaDesde ? llegada.map(() => creadaDesde) : [])];
+  const args = [...comunidades.map((c) => `${c}%`), ...(creadaDesde ? llegada.map(() => creadaDesde) : []), ...ids];
   return db
     .prepare(
-      `SELECT l.rowid, l.id, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.organo_norm, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
+      `SELECT l.rowid, l.id, l.fuente, l.organo_nif, l.valor_estimado, l.max_lotes_adjudicacion, o.lotes_prefiltro, l.expediente, l.titulo, l.organo_nombre, l.organo_norm, l.procedimiento, l.estado, l.presupuesto_sin_iva, l.fecha_limite,
       l.fecha_solicitud, l.cpvs, l.tipo_contrato, l.nuts, l.borrada_en, l.datos, l.presentacion_lotes, l.max_lotes_oferta,
       o.estado AS op_estado, o.veredicto_ia, o.motivo_ia, o.motivo_descarte, o.lotes_interes, o.error_proceso, o.renovacion_de, o.desierta_de,
       o.solo_precio_en, o.sin_memoria_en,
@@ -377,6 +397,7 @@ export function listaRevision(
   const valor = (r: Fila) => (campo === 'encaje' ? (encaje(r)?.valor ?? null) : afinidad(r).valor);
   const vistas = campo === 'cierre' ? porPlazo : ordenadas(porPlazo, valor, sentido);
   const pagina = vistas.slice(desde, desde + f.limite);
+  const duplicadas = conPosibleDuplicada(db);
   return {
     total: vistas.length,
     items: pagina.map((r) =>
@@ -385,12 +406,46 @@ export function listaRevision(
         encaje: encaje(r),
         afinidad: afinidad(r),
         valoracion: valoraciones.de(r),
+        posible_duplicada: duplicadas.has(r.id),
       }),
     ),
     cuentas,
     opiniones,
     orden: campo === 'cierre' ? 'plazo' : campo,
   };
+}
+
+/** Lo que esconde una oportunidad en la lista: una regla del prefiltro o un filtro que solo tiene la pantalla. */
+export type MotivoOculta = MotivoFuera | { codigo: 'opinion' | 'valoracion'; valor: string | null };
+
+/**
+ * De las oportunidades de `ids` que tienen pestaña (las demás están en el Pipeline), cuál es y qué filtros de la pantalla
+ * la esconden. Sin motivos, listaRevision la enseña en esa pestaña.
+ */
+export function motivosOcultas(
+  db: Db,
+  f: FiltroRevisionData,
+  ids: string[],
+  ahoraMs: number,
+): Map<string, { pestana: PestanaRevision; motivos: MotivoOculta[] }> {
+  if (!ids.length) return new Map();
+  const filtros = filtrosDe(f);
+  const valoraciones = valoracionesDe(db, f);
+  const motivosDe = (r: Fila): MotivoOculta[] => {
+    const opinion = opinionDe(r);
+    return [
+      ...(pedidaYAbierta(r, horaLocalEspana(ahoraMs)) ? [] : motivosFuera(filtros, r, ahoraMs, false)),
+      ...(f.comunidad?.length && !f.comunidad.some((c) => r.nuts?.startsWith(c))
+        ? [{ codigo: 'comunidad' as const, valor: r.nuts }]
+        : []),
+      // La opinión solo se elige en «Por revisar», aunque se busque desde otra: no esconde lo de las demás pestañas.
+      ...(f.opinion && r.pestana === 'por_revisar' && !f.opinion.includes(opinion)
+        ? [{ codigo: 'opinion' as const, valor: opinion }]
+        : []),
+      ...(valoraciones.pasa(r) ? [] : [{ codigo: 'valoracion' as const, valor: null }]),
+    ];
+  };
+  return new Map(filasCandidatas(db, {}, ids).map((r) => [r.id, { pestana: r.pestana, motivos: motivosDe(r) }]));
 }
 
 // El encaje de las filas que se pidan (con el go/no-go de cada una, como la lista de antes): el

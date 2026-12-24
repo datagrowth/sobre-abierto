@@ -97,6 +97,17 @@ export function consultaRevision({
 }
 
 /**
+ * La misma búsqueda para preguntar por qué no sale. La lista solo manda la opinión en «Por revisar»; aquí va siempre, o
+ * se diría que está en esa pestaña cuando allí tampoco se ve.
+ */
+export function consultaPorQueNoSale(busqueda) {
+  const q = new URLSearchParams(consultaRevision(busqueda));
+  const { opinion } = busqueda.filtros;
+  if (opinion.length < OPINIONES.length) q.set('opinion', opinion.join(','));
+  return q.toString();
+}
+
+/**
  * La consulta de GET /desiertas: los filtros de Oportunidades que valen para algo ya resuelto. No llevan ni la
  * pestaña, ni la opinión de Hermes, ni qué puntúa, ni la búsqueda en los pliegos.
  */

@@ -36,6 +36,11 @@ export function indexarTexto(
   ).run(f.rowid, l.titulo, l.organo.nombre, l.expediente, lotes);
 }
 
+/** Saca del índice una licitación que se va a borrar. Va antes de borrarla, en la misma transacción. */
+export function quitarTexto(db: Db, id: string): void {
+  db.prepare('DELETE FROM busca_texto WHERE rowid = (SELECT rowid FROM licitaciones WHERE id = ?)').run(id);
+}
+
 /** Relleno de una vez con lo que ya había (arreglo de store.ts, después del de los lotes). */
 export function rellenarBuscador(db: Db): void {
   db.exec(`INSERT OR REPLACE INTO busca_texto (rowid, titulo, organo, expediente, lotes)
@@ -150,6 +155,8 @@ export const Busqueda = z.object({
   ambito: z.enum(['oportunidades', 'todas']).default('oportunidades'),
   pliegos: Bandera,
   abiertas: Bandera,
+  // También las que su plataforma retiró.
+  retiradas: Bandera,
   cpv: lista(z.string().regex(/^\d{2,8}$/)),
   comunidad: lista(z.string().regex(/^ES[0-9A-Z]{2}$/)),
   tipos: lista(z.string().regex(/^\d{1,3}$/)),
@@ -196,7 +203,7 @@ export function rangoPrefijo(p: string): [string, string] {
 }
 
 function condiciones(b: BusquedaData, ahora: string): { donde: string[]; args: unknown[] } {
-  const donde = ['l.borrada_en IS NULL'];
+  const donde = b.retiradas ? ['1 = 1'] : ['l.borrada_en IS NULL'];
   const args: unknown[] = [];
   if (b.ambito === 'oportunidades') donde.push('o.licitacion_id IS NOT NULL');
   if (b.abiertas) {
