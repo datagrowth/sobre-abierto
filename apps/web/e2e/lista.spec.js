@@ -237,6 +237,95 @@ test('should_send_the_prefilter_filters_and_refine_them_without_saving', async (
   expect(page.__escrituras).toEqual([], 'afinar la lista no toca el prefiltro');
 });
 
+// Un prefiltro con lo más ancho que admiten los filtros: CPV con descripción larga y palabras de una pieza.
+const CPV_LARGOS = {
+  72: 'Servicios TI: consultoría, desarrollo de software, Internet y apoyo',
+  79330: 'Servicios estadísticos y de tratamiento de encuestas',
+};
+const PALABRA_LARGA = 'administraciónelectrónicaymodernizacióndelosserviciospúblicos';
+
+async function servirFiltrosLargos(page) {
+  await servirLista(page);
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/filtros',
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          cpv_prefijos: Object.keys(CPV_LARGOS),
+          palabras: ['analítica', PALABRA_LARGA],
+          excluir_palabras: [PALABRA_LARGA],
+          importe_min: 1000000,
+          importe_max: 25000000,
+          tipos_contrato: ['2'],
+          nuts_prefijos: [],
+          excluir_idiomas: [],
+          de_ejemplo: false,
+        }),
+      }),
+  );
+  await page.route(
+    (url) => url.pathname === '/api/licitaciones/cpv',
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          cpv: Object.entries(CPV_LARGOS).map(([prefijo, descripcion]) => ({ prefijo, descripcion })),
+        }),
+      }),
+  );
+}
+
+/** Lo que se sale por la derecha del hueco de los filtros (la columna de la rejilla, no lo que ellos midan). */
+const fueraDeLosFiltros = (page) =>
+  page.getByRole('group', { name: 'Filtros' }).evaluate((filtros) => {
+    const rejilla = filtros.closest('[data-testid="lista-oportunidades"] > div');
+    const hueco = getComputedStyle(rejilla).gridTemplateColumns.split(' ')[0];
+    const borde = rejilla.getBoundingClientRect().left + parseFloat(hueco);
+    return [...filtros.querySelectorAll('*')]
+      .filter((e) => e.getClientRects().length && !e.closest('.sr-only') && e.getBoundingClientRect().right > borde + 1)
+      .map((e) => `${e.tagName.toLowerCase()} «${(e.textContent || e.getAttribute('aria-label') || '').slice(0, 40)}»`);
+  });
+
+test('should_keep_every_filter_inside_its_column_with_long_labels @movil', async ({ page, isMobile }) => {
+  // Arrange
+  await servirFiltrosLargos(page);
+
+  // Act
+  await page.goto(LISTA);
+  if (isMobile) await page.getByText('Filtros', { exact: true }).click();
+  await expect(page.getByText(/^72 · Servicios TI/)).toBeVisible();
+
+  // Assert
+  expect(await fueraDeLosFiltros(page)).toEqual([]);
+});
+
+test('should_keep_the_remove_button_of_a_long_label_within_reach', async ({ page }) => {
+  // Arrange
+  await servirFiltrosLargos(page);
+  await page.goto(LISTA);
+  const quitar = page.getByRole('button', { name: `Quitar «${PALABRA_LARGA}» de las palabras clave` });
+
+  // Assert: lo que no cabe se corta con «…» y se lee entero al pasar el ratón
+  const texto = page
+    .getByRole('group', { name: 'Palabras clave en el título' })
+    .getByTitle(PALABRA_LARGA)
+    .locator('span')
+    .first();
+  await expect(texto).toBeVisible();
+  expect(await texto.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+  await expect(texto).toHaveCSS('overflow', 'hidden');
+  await expect(texto).toHaveCSS('text-overflow', 'ellipsis');
+
+  // Act
+  await quitar.click();
+
+  // Assert
+  await expect(quitar).toHaveCount(0);
+});
+
 test('should_open_the_ficha_in_its_own_page_and_go_back_with_the_breadcrumb', async ({ page }) => {
   // Arrange: la ficha ya no va al lado de la lista; tiene su página con migas.
   await servirLista(page);

@@ -18,8 +18,8 @@ import {
 import {
   cargarIntervaloPendiente,
   limpiarTemporalesRecuperacion,
+  type DescargarZipRecuperacion,
 } from '../../src/dominios/licitaciones/recuperacionCarga.js';
-import type { DescargarZip } from '../../src/dominios/licitaciones/historicoCarga.js';
 import { procesarPagina } from '../../src/dominios/licitaciones/sincronizar.js';
 
 const HOY = new Date('2026-10-10T12:00:00Z');
@@ -57,7 +57,7 @@ function base(t: TestContext) {
     lista() {
       return listarRecuperaciones(db);
     },
-    cargar(descargar: DescargarZip, hoy = HOY, maxAtoms = 16) {
+    cargar(descargar: DescargarZipRecuperacion, hoy = HOY, maxAtoms = 16) {
       return cargarIntervaloPendiente(db, { dataDir: dir, descargar, hoy, maxAtoms });
     },
     ids() {
@@ -69,7 +69,7 @@ function base(t: TestContext) {
   };
 }
 
-function descarga(contenido: Uint8Array, pedidas: string[] = []): DescargarZip {
+function descarga(contenido: Uint8Array, pedidas: string[] = []): DescargarZipRecuperacion {
   return async (url, destino) => {
     pedidas.push(url);
     fs.writeFileSync(destino, contenido);
@@ -187,7 +187,7 @@ test('should_keep_current_month_waiting_and_fetch_it_again_after_month_end', asy
 test('should_not_claim_a_missing_or_truncated_archive_and_retry_without_hiding_the_interval', async (t) => {
   const b = base(t);
   b.pedir('2026-09-20', '2026-09-21');
-  const missing: DescargarZip = async () => fail('placsp_sin_zip', 'No disponible');
+  const missing: DescargarZipRecuperacion = async () => fail<{ bytes: number }>('placsp_sin_zip', 'No disponible');
   assert.equal((await b.cargar(missing)).error, null);
   assert.equal(b.lista()[0]?.estado, 'error');
   assert.equal(hayRecuperacionPendiente(b.db, HOY), false);
@@ -295,6 +295,170 @@ test('should_preserve_retry_after_and_clamp_extreme_dates', async (t) => {
   );
   await cargarIntervaloPendiente(b.db, { dataDir: b.dir, hoy: new Date(HOY.getTime() + 3_600_000) });
   assert.equal(b.lista()[0]?.piezas[0]?.proximo_intento, '9999-12-31T23:59:59.999Z');
+});
+
+// Un ZIP que llega a trozos: el reloj avanza `segundos` antes de cada uno y se apunta lo que se ve en la lista.
+function conRed(t: TestContext, b: ReturnType<typeof base>, cabeceras: Record<string, string>, segundos: number) {
+  const contenido = zip(atom(alta(101, '2026-09-20T00:00:00Z')));
+  const corte = Math.floor(contenido.length / 2);
+  const trozos = [contenido.slice(0, corte), contenido.slice(corte)];
+  const vistas: unknown[] = [];
+  const mirar = () => {
+    const { estado, bytes, bytes_total, actualizado_en } = b.lista()[0]!.piezas[0]!;
+    vistas.push({ estado, bytes, bytes_total, actualizado_en });
+  };
+  t.mock.timers.enable({ apis: ['Date'], now: HOY });
+  t.mock.method(globalThis, 'fetch', async () => {
+    const cuerpo = new ReadableStream<Uint8Array>(
+      {
+        async pull(control) {
+          // Deja que el trozo anterior llegue al contador antes de mirar.
+          await new Promise((listo) => setImmediate(listo));
+          mirar();
+          const trozo = trozos.shift();
+          if (!trozo) return control.close();
+          t.mock.timers.tick(segundos * 1000);
+          control.enqueue(trozo);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(cuerpo, { headers: { 'Content-Type': 'application/zip', ...cabeceras } });
+  });
+  return { contenido, corte, vistas };
+}
+const trasSegundos = (s: number) => new Date(HOY.getTime() + s * 1000).toISOString();
+
+test('should_show_the_downloaded_bytes_the_announced_size_and_the_time_of_the_last_progress', async (t) => {
+  // Arrange
+  const b = base(t);
+  b.pedir('2026-09-20', '2026-09-21');
+  const total = zip(atom(alta(101, '2026-09-20T00:00:00Z'))).length;
+  const red = conRed(t, b, { 'Content-Length': String(total) }, 20);
+
+  // Act
+  const r = await cargarIntervaloPendiente(b.db, { dataDir: b.dir });
+
+  // Assert: con la línea lenta avisa por tiempo, aunque no lleguen 8 MB.
+  assert.equal(r.error, null);
+  assert.deepEqual(red.vistas, [
+    { estado: 'descargando', bytes: 0, bytes_total: null, actualizado_en: trasSegundos(0) },
+    { estado: 'descargando', bytes: red.corte, bytes_total: total, actualizado_en: trasSegundos(20) },
+    { estado: 'descargando', bytes: total, bytes_total: total, actualizado_en: trasSegundos(40) },
+  ]);
+  assert.equal(b.lista()[0]?.estado, 'parcial');
+});
+
+test('should_not_write_the_progress_of_every_chunk', async (t) => {
+  // Arrange
+  const b = base(t);
+  b.pedir('2026-09-20', '2026-09-21');
+  const red = conRed(t, b, {}, 5);
+
+  // Act
+  await cargarIntervaloPendiente(b.db, { dataDir: b.dir });
+
+  // Assert: el primero sí, y el siguiente llega a los 5 s con unos pocos bytes.
+  assert.deepEqual(
+    red.vistas.map((v) => (v as { bytes: number }).bytes),
+    [0, red.corte, red.corte],
+  );
+});
+
+test('should_leave_the_size_unknown_when_the_header_does_not_measure_the_file', async (t) => {
+  const comprimido = { 'Content-Length': '99', 'Content-Encoding': 'gzip' };
+  const casos: Record<string, string>[] = [{}, { 'Content-Length': '0' }, { 'Content-Length': '12,5' }, comprimido];
+  for (const cabeceras of casos) {
+    // Arrange
+    const b = base(t);
+    b.pedir('2026-09-20', '2026-09-21');
+    const red = conRed(t, b, cabeceras, 20);
+
+    // Act
+    await cargarIntervaloPendiente(b.db, { dataDir: b.dir });
+    t.mock.reset();
+
+    // Assert
+    const totales = red.vistas.map((v) => (v as { bytes_total: number | null }).bytes_total);
+    assert.deepEqual(totales, [null, null, null], JSON.stringify(cabeceras));
+  }
+});
+
+test('should_drop_the_previous_error_as_soon_as_the_retry_starts_downloading', async (t) => {
+  // Arrange
+  const b = base(t);
+  b.pedir('2026-09-20', '2026-09-21');
+  await b.cargar(async () => fail<{ bytes: number }>('placsp_http_503', 'x'));
+  const pieza = () => b.lista()[0]!.piezas[0]!;
+  assert.equal(pieza().error, 'Archivo no disponible (HTTP 503).');
+
+  // Act
+  let mientras: unknown = 'sin mirar';
+  await b.cargar(
+    async () => {
+      mientras = [pieza().estado, pieza().error];
+      return fail<{ bytes: number }>('placsp_http_503', 'x');
+    },
+    new Date(HOY.getTime() + 86_400_000),
+  );
+
+  // Assert
+  assert.deepEqual(mientras, ['descargando', null]);
+  assert.equal(pieza().error, 'Archivo no disponible (HTTP 503).', 'si vuelve a fallar, lo dice otra vez');
+});
+
+test('should_finish_the_download_even_if_its_progress_cannot_be_written', async (t) => {
+  // Arrange: el avance no se puede guardar; un ZIP a medias no se retoma y costaría otra hora.
+  const b = base(t);
+  b.pedir('2026-09-20', '2026-09-21');
+  b.db.exec(`CREATE TRIGGER sin_avance BEFORE UPDATE OF bytes ON recuperacion_piezas
+    WHEN NEW.estado = 'descargando' AND NEW.bytes > 0 BEGIN SELECT RAISE(ABORT, 'base ocupada'); END`);
+  conRed(t, b, {}, 20);
+
+  // Act
+  const r = await cargarIntervaloPendiente(b.db, { dataDir: b.dir });
+
+  // Assert
+  assert.equal(r.error, null);
+  assert.equal(b.lista()[0]?.estado, 'parcial');
+  assert.deepEqual(b.ids(), ['p-101']);
+});
+
+test('should_never_move_the_time_of_the_last_change_backwards', async (t) => {
+  // Arrange
+  const b = base(t);
+  b.pedir('2026-09-20', '2026-09-21');
+  b.db.exec(`CREATE TABLE horas (en TEXT);
+    CREATE TRIGGER apuntar AFTER UPDATE ON recuperacion_piezas BEGIN INSERT INTO horas VALUES (NEW.actualizado_en); END`);
+  conRed(t, b, {}, 1800);
+
+  // Act
+  await cargarIntervaloPendiente(b.db, { dataDir: b.dir });
+
+  // Assert
+  const horas = b.db.prepare('SELECT en FROM horas ORDER BY rowid').pluck().all() as string[];
+  assert.ok(horas.length > 3);
+  assert.deepEqual(horas, [...horas].sort());
+});
+
+test('should_forget_the_size_of_the_previous_download_when_it_is_requested_again', async (t) => {
+  // Arrange
+  const b = base(t);
+  b.pedir('2026-09-20', '2026-09-21');
+  const contenido = zip(atom(alta(101, '2026-09-20T00:00:00Z')));
+  await b.cargar(async (_url, destino, progreso) => {
+    progreso(contenido.length, contenido.length);
+    fs.writeFileSync(destino, contenido);
+    return ok({ bytes: contenido.length });
+  });
+  assert.equal(b.lista()[0]?.piezas[0]?.bytes_total, contenido.length);
+
+  // Act
+  b.pedir('2026-09-20', '2026-09-21', HOY, true);
+
+  // Assert
+  const pieza = b.lista()[0]!.piezas[0]!;
+  assert.deepEqual([pieza.estado, pieza.bytes, pieza.bytes_total], ['pendiente', 0, null]);
 });
 
 test('should_recover_the_december_incident_with_effective_events_only_without_certifying_the_open_month', async (t) => {

@@ -5,6 +5,7 @@ import { errorMessage, fail, ok, type Result } from '../../nucleo/result.js';
 import { logger } from '../../nucleo/log.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 import { USER_AGENT } from '../../nucleo/http.js';
+import { SOLO_A_MANO } from './fuentes.js';
 import { esUrlDePlataforma } from './placsp/fuentes.js';
 import { leerConTope, pedirPermitida } from './placsp/descarga.js';
 import { documentosDelExpediente, esPaginaDeExpediente, type DocumentoExpediente } from './placsp/expediente.js';
@@ -111,6 +112,7 @@ let revisando = false;
  * más de seis horas, los de plazo más cercano primero y unos pocos por vuelta (la PLACSP es
  * lenta). Después, una vez al día, los de lo presentado y ya resuelto sin acta leída: si la
  * PLACSP publica el acta o el informe de valoración, se baja con los pliegos y se aprende de ella.
+ * Un enlace que escribió una persona no se abre hasta que una fuente trae la licitación.
  * Devuelve cuántos documentos nuevos entraron en la cola.
  */
 export async function revisarExpedientes(db: Db, ahoraMs = Date.now()): Promise<number> {
@@ -121,7 +123,7 @@ export async function revisarExpedientes(db: Db, ahoraMs = Date.now()): Promise<
       .prepare(
         `SELECT l.id FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id
       LEFT JOIN expedientes_placsp e ON e.licitacion_id = l.id
-      WHERE l.borrada_en IS NULL AND (
+      WHERE l.borrada_en IS NULL AND NOT ${SOLO_A_MANO} AND (
           (o.estado = 'en_preparacion' AND (l.fecha_limite IS NULL OR l.fecha_limite > @hoy) AND (e.revisado_en IS NULL OR e.revisado_en <= @antes))
           OR (${SQL_RESUELTAS_SIN_ACTA} AND (e.revisado_en IS NULL OR e.revisado_en <= @antesDia)))
       ORDER BY o.estado <> 'en_preparacion', e.revisado_en IS NOT NULL, COALESCE(l.fecha_limite, '9999') LIMIT @max`,

@@ -193,11 +193,39 @@ Cada ZIP admite hasta 1 GiB; se reservan al menos 512 MiB de espacio libre tras 
 y los temporales de recuperación se limitan a 2 GiB. La cola admite hasta 64 intervalos activos; si se satura,
 la fuente sigue observando la cabecera sin confirmar el hueco, hasta poder registrarlo. Los archivos que superen
 los límites quedan en error para revisar, no se marcan como recuperados.
+Un mes puede tardar de media hora a una hora en bajar. Mientras tanto su fila dice cuánto lleva y cuánto pesa («Descargando:
+120 MB de 400 MB», o «120 MB descargados» si el servidor no anuncia el tamaño) con la hora del último avance, y se refresca
+sola: si esa hora se queda atrás, la descarga está parada. Los contadores de versiones empiezan al terminar de bajar.
 Un archivo ausente, incompleto o aún abierto sigue visible con su próximo intento; se recuperan las versiones
 disponibles, pero una instantánea del proveedor no demuestra que haya conservado todas las publicaciones
 y retiradas. Por eso se muestra **Instantánea recuperada (cobertura no acreditada)**, sin adelantar por
 ella la marca confirmada del feed. Si la incidencia continúa, el hueco sigue explícito. Repetir solicita
 otra lectura sin duplicar licitaciones ni retirar decisiones previas.
+
+### Días sospechosos
+
+La PLACSP puede perder un tramo sin que la ingesta lo registre como bloqueo. Por eso, una vez al día, la aplicación cuenta las
+licitaciones guardadas por día de publicación en los últimos 90 días de cada fuente de la PLACSP y señala los laborables sin
+ninguna, o con menos del 25 % de lo normal para ese día de la semana (la mediana). Los festivos nacionales no cuentan, ni los
+tres últimos días, que aún pueden estar llegando. **Ajustes > Fuentes y filtros > Días sospechosos** dice de qué fuente y qué
+fechas son.
+
+No hay que hacer nada: la aplicación pide sola la recuperación, un tramo por fuente y mes.
+
+- **Mes ya cerrado**: se lee su archivo entero. Si después sigue sin haber nada, el día se da por revisado y deja de salir; un
+  festivo autonómico o un parón de la PLACSP acaban así.
+- **Mes en curso**: se lee lo que haya publicado y, si aún falta algún día, se vuelve a leer pasada una semana. El día sigue a
+  la vista hasta que aparece o hasta que el mes cierra y se lee entero.
+
+Además, **cada mes se relee una vez al cerrar**, tres días después de acabar, aunque no tenga días sospechosos: unas horas sin
+leer no se notan en la cuenta. Al empezar a usarlo se releen los meses cerrados de los últimos 90 días, así que en una
+instalación nueva es normal ver muchos días sospechosos hasta que terminan. La relectura va detrás de las demás recuperaciones
+y delante del histórico, no retrasa la ingesta normal y deja siempre sitio en la cola para un bloqueo o para lo que pida una
+persona. Como cualquier recuperación, no acredita cobertura completa.
+
+Si el archivo de un mes falla, la aplicación lo intenta diez veces, unos tres días, y lo deja en error. Si lo lee entero pero
+trae alguna entrada no válida, guarda lo demás y no lo vuelve a bajar. En los dos casos se puede pedir otra vez con **Repetir**,
+con esa fuente y esas fechas.
 
 Las fuentes tienen sus propias vueltas y reintentos; una conexión lenta no obliga a esperar a la otra.
 La acción de sincronizar durante una vuelta deja una solicitud pendiente, respetando los plazos de reintento.

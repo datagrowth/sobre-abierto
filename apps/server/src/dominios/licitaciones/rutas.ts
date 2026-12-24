@@ -32,10 +32,18 @@ import {
   guardarFiltros,
   leerFiltros,
 } from './prefiltro.js';
+import { marcarDistintas } from './duplicadas.js';
+import { unir } from './unir.js';
+import { AltaManual, anadirAMano, buscarParaAlta, BusquedaAlta, corregirAMano } from './altaManual.js';
 import { buscarCpv, describirCpvs } from './clasificacion.js';
 import { pedirCargaHistorico, pedirPrefiltro, pedirSync, pedirRecuperacionIntervalos } from './ingesta.js';
 import { PedidoHistorico, pedirHistorico, resumenHistorico } from './historico.js';
-import { PedidoRecuperacion, pedirRecuperacion, listarRecuperaciones } from './recuperacionIntervalos.js';
+import {
+  MOTIVOS_A_MANO,
+  PedidoRecuperacion,
+  pedirRecuperacion,
+  listarRecuperaciones,
+} from './recuperacionIntervalos.js';
 import { comparablesDeLicitacion, OpcionesPrecios, preciosDeLicitacion } from './precios/index.js';
 import { pedirFicha } from './ficha.js';
 import { reintentarProceso } from './errores.js';
@@ -63,6 +71,7 @@ import { ORIGINALES } from './fuentes.js';
 import { ensayoCarpetaUnica } from './carpetaUnica.js';
 import { asegurarCarpetaUnica, leerMigracion, migrarCarpetaUnica } from './migracionCarpetaUnica.js';
 import { pipeline } from './pipeline.js';
+import { ConsultaPorQueNoSale, porQueNoSale } from './porQueNoSale.js';
 import { csvOportunidades, csvPipeline, csvPresentadas } from './exportar.js';
 import { FiltroPropuestas } from './propuestas/registro.js';
 import { enviarCsv } from '../../nucleo/csv.js';
@@ -92,6 +101,7 @@ const ConsultaLista = z.object({
     .optional(),
 });
 
+const OtraLicitacion = z.object({ otra: z.string().regex(ES_ID_LICITACION) });
 const IdAnuncioBoe = z.string().regex(/^BOE-B-\d{4}-\d{1,6}$/);
 const ConsultaBarreras = z.object({ meses: z.coerce.number().int().min(0).max(120).optional() });
 
@@ -261,8 +271,8 @@ function cargarHistorico(req: Request, res: Response): void {
 function recuperarIntervalo(req: Request, res: Response): void {
   const p = PedidoRecuperacion.safeParse(req.body);
   if (!p.success) return invalido(res, p.error);
-  if (p.data.motivo === 'bloqueo_feed')
-    return responder(res, fail('invalid_input', 'El motivo de bloqueo se registra automáticamente.'));
+  if (!MOTIVOS_A_MANO.includes(p.data.motivo))
+    return responder(res, fail('invalid_input', 'Ese motivo lo pone la aplicación cuando toca.'));
   const r = pedirRecuperacion(dbLicitaciones(), p.data);
   if (r.error) return responder(res, r);
   res.status(202).json({ ...r.data, en_marcha: pedirRecuperacionIntervalos() });
@@ -425,6 +435,48 @@ export function rutasLicitaciones(): Router {
     }
     res.json(listaRevision(dbLicitaciones(), f.data, Date.now(), f.data.pliegos ? abrirIndiceLectura() : null));
   });
+  // La misma consulta, cuando con texto escrito no sale nada: dónde está o qué la dejó fuera.
+  r.get('/revision/por-que-no-sale', (req, res) => {
+    const f = ConsultaPorQueNoSale.safeParse(req.query);
+    if (!f.success) {
+      invalido(res, f.error);
+      return;
+    }
+    res.json(porQueNoSale(dbLicitaciones(), f.data, f.data.pliegos ? abrirIndiceLectura() : null));
+  });
+  // «Añadir a mano»: primero si ya está guardada; después, el alta, que vuelve a mirarlo.
+  r.get('/alta-manual', (req, res) => {
+    const b = BusquedaAlta.safeParse(req.query);
+    if (!b.success) return invalido(res, b.error);
+    res.json(buscarParaAlta(dbLicitaciones(), b.data));
+  });
+  r.post('/alta-manual', (req, res) => {
+    const e = AltaManual.safeParse(req.body);
+    if (!e.success) return invalido(res, e.error);
+    const alta = anadirAMano(dbLicitaciones(), e.data);
+    res.status(alta.nueva ? 201 : 200).json(alta);
+  });
+  r.put(
+    '/alta-manual/:id',
+    conId((id, req, res) => {
+      const e = AltaManual.safeParse(req.body);
+      if (!e.success) return invalido(res, e.error);
+      responder(res, corregirAMano(dbLicitaciones(), id, e.data));
+    }),
+  );
+  // Lo que decide una persona sobre dos que parecen la misma: dejar una sola o no volver a avisar.
+  for (const [accion, hacer] of [
+    ['unir', unir],
+    ['distinta', marcarDistintas],
+  ] as const)
+    r.post(
+      `/licitaciones/:id/${accion}`,
+      conId((id, req, res) => {
+        const e = OtraLicitacion.safeParse(req.body);
+        if (!e.success) return invalido(res, e.error);
+        responder(res, hacer(dbLicitaciones(), id, e.data.otra, quienDe(req)));
+      }),
+    );
   // Búsquedas guardadas de quien entra: cada persona, las suyas.
   r.get('/busquedas', (req, res) => {
     const d = DiasNuevas.safeParse(req.query['dias'] ?? '7');
