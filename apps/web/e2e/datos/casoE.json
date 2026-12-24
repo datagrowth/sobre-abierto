@@ -1673,6 +1673,7 @@
         "faltan": [],
         "citados_sin_pliego": [],
         "sin_comprobar": false,
+        "a_mano": false,
         "expediente": null
       },
       "cambiada_a_mano": false,
@@ -2216,10 +2217,15 @@
         "valor": 58,
         "elegible": true,
         "etiqueta": null,
+        "semaforo": {
+          "color": "ambar",
+          "motivo": "9 por confirmar."
+        },
+        "tope": null,
         "componentes": [
           {
             "clave": "tematica",
-            "etiqueta": "Temática",
+            "etiqueta": "Tema y opinión de Hermes",
             "peso": 0.3,
             "valor": 38,
             "detalle": "Hermes: revisar · CPV parecido a lo nuestro: 20 %",
@@ -2430,7 +2436,8 @@
         ]
       },
       "carpeta_unica": null,
-      "responsable": null
+      "responsable": null,
+      "posibles_duplicadas": []
     }
   },
   "GET /api/licitaciones/licitaciones/p-91000080/oferta": {

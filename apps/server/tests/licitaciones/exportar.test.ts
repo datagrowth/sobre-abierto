@@ -152,7 +152,7 @@ test('should_export_what_scores_in_the_last_column', () => {
   const lineas = filas(csvOportunidades(db, FiltroRevision.parse({}), AHORA));
 
   // Assert
-  assert.match(lineas[0]!, /;Encaje \(0-100\);Qué puntúa$/);
+  assert.match(lineas[0]!, /;Encaje \(0-100\);Temática \(0-100\);Qué puntúa$/);
   assert.match(
     lineas.find((l) => l.includes('Suministro de monitores'))!,
     /;Solo precio$/,

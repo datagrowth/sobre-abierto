@@ -21,10 +21,10 @@ export function ordenarFilas(filas, valor, sentido = 'asc') {
     .map((x) => x.f);
 }
 
-/** El orden tras pulsar la cabecera `clave`: la misma columna cambia de sentido; otra empieza ascendente. */
-export function siguienteOrden(actual, clave) {
+/** El orden tras pulsar la cabecera `clave`: la misma columna cambia de sentido; otra empieza por `primero`. */
+export function siguienteOrden(actual, clave, primero = 'asc') {
   if (actual?.clave === clave) return { clave, sentido: actual.sentido === 'asc' ? 'desc' : 'asc' };
-  return { clave, sentido: 'asc' };
+  return { clave, sentido: primero };
 }
 
 /** aria-sort de una cabecera. */

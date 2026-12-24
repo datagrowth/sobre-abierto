@@ -45,6 +45,7 @@ const req = (resultado: Evaluacion['resultado']): Evaluacion => ({
 const ctx = (x: Partial<Ctx> = {}): Ctx => ({
   perfilCpvs: ['80500000'],
   nuestras: [],
+  resueltas: 0,
   ganadas: [],
   enPreparacion: [],
   nifPropio: 'B00000000',
@@ -83,7 +84,9 @@ test('should_mix_hermes_opinion_and_cpv_in_the_topic_and_mark_it_as_hermes', () 
   // 0,6 × 1 (interesa) + 0,4 × 1 (mismo CPV) = 100; revisar: 0,6 × 0,5 + 0,4 × 0,2 = 38.
   const e = enc.encajeDe(ctx(), entrada());
   assert.equal(valorDe(e, 'tematica'), 100);
-  assert.equal(e.componentes.find((c) => c.clave === 'tematica')!.de_hermes, true);
+  const tema = e.componentes.find((c) => c.clave === 'tematica')!;
+  assert.equal(tema.de_hermes, true);
+  assert.equal(tema.etiqueta, 'Tema y opinión de Hermes', 'la columna «Temática» es otra medida, sin la opinión');
   assert.equal(valorDe(enc.encajeDe(ctx(), entrada({ opinion: 'revisar', cpvs: ['80100000'] })), 'tematica'), 38);
   assert.equal(enc.encajeDe(ctx(), entrada({ opinion: null })).componentes[0]!.de_hermes, false);
 });
@@ -148,15 +151,63 @@ test('should_lower_capacity_with_offers_in_preparation_closing_the_same_week', (
 });
 
 test('should_shrink_the_win_rate_with_an_organ_towards_the_global_one', () => {
-  // Global 2 de 4 = 0,5; con el órgano 1 de 1: (1 + 3 × 0,5) / (1 + 3) = 0,625.
+  // Global 2 de 5 = 0,4; con el órgano 1 de 1: (1 + 3 × 0,4) / (1 + 3) = 0,55.
   const nuestras = [
     { licitacion_id: 'a', resultado: 'ganada', organo_nif: 'S0000000A', cpvs: '', presupuesto: 1 },
     { licitacion_id: 'b', resultado: 'ganada', organo_nif: 'X', cpvs: '', presupuesto: 1 },
     { licitacion_id: 'c', resultado: 'perdida', organo_nif: 'X', cpvs: '', presupuesto: 1 },
     { licitacion_id: 'd', resultado: 'excluida', organo_nif: 'Y', cpvs: '', presupuesto: 1 },
-    { licitacion_id: 'e', resultado: 'pendiente', organo_nif: 'S0000000A', cpvs: '', presupuesto: 1 },
+    { licitacion_id: 'e', resultado: 'perdida', organo_nif: 'Y', cpvs: '', presupuesto: 1 },
+    { licitacion_id: 'f', resultado: 'pendiente', organo_nif: 'S0000000A', cpvs: '', presupuesto: 1 },
   ];
-  assert.equal(valorDe(enc.encajeDe(ctx({ nuestras }), entrada()), 'historial'), 63);
+  assert.equal(valorDe(enc.encajeDe(ctx({ nuestras, resueltas: 5 }), entrada()), 'historial'), 55);
+});
+
+/** Un contexto con estas ofertas resueltas, todas a otro órgano. */
+const conResueltas = (...resultados: string[]): Ctx =>
+  ctx({
+    nuestras: resultados.map((resultado, i) => ({
+      licitacion_id: `r-${i}`,
+      resultado,
+      organo_nif: 'X',
+      cpvs: '',
+      presupuesto: 1,
+    })),
+    resueltas: resultados.length,
+  });
+
+test('should_leave_the_history_without_data_until_there_are_five_decided_offers', () => {
+  const historialCon = (...resultados: string[]) => {
+    const { valor, detalle } = enc
+      .encajeDe(conResueltas(...resultados), entrada())
+      .componentes.find((c) => c.clave === 'historial')!;
+    return { valor, detalle };
+  };
+  assert.deepEqual(historialCon(), { valor: null, detalle: 'Aún no hay ofertas resueltas.' });
+  assert.deepEqual(historialCon('ganada', 'perdida', 'excluida', 'perdida'), {
+    valor: null,
+    detalle: 'Pocas ofertas resueltas: 4 de 5.',
+  });
+  assert.deepEqual(historialCon('ganada', 'perdida', 'excluida', 'perdida', 'perdida'), {
+    valor: 20,
+    detalle: 'Sin ofertas a este órgano; tasa global 20 %',
+  });
+});
+
+test('should_share_out_the_weight_of_the_history_while_it_has_too_few_offers', () => {
+  // Solo quedan temática (100, peso 0,30) e historial (0, peso 0,10).
+  const sinPlazo = entrada({ plazo: null });
+  const cuatro = enc.encajeDe(conResueltas('perdida', 'perdida', 'excluida', 'perdida'), sinPlazo);
+  const cinco = enc.encajeDe(conResueltas('perdida', 'perdida', 'excluida', 'perdida', 'perdida'), sinPlazo);
+  assert.deepEqual([valorDe(cuatro, 'historial'), cuatro.valor], [null, 100], 'cuatro perdidas no restan');
+  assert.deepEqual([valorDe(cinco, 'historial'), cinco.valor], [0, 75], 'con cinco sí: 30 / 0,40');
+});
+
+test('should_say_what_the_semaphore_says_about_eligibility', () => {
+  const semaforo = { color: 'ambar' as const, motivo: '2 por confirmar.', bloqueos: [] };
+  const dudosa = enc.encajeDe(ctx(), entrada({ semaforo }));
+  assert.deepEqual([dudosa.elegible, dudosa.semaforo], [true, { color: 'ambar', motivo: '2 por confirmar.' }]);
+  assert.equal(enc.encajeDe(ctx(), entrada({ semaforo: null })).semaforo, null);
 });
 
 test('should_weigh_only_the_components_with_data_and_cap_at_20_when_not_eligible', () => {
@@ -172,6 +223,7 @@ test('should_weigh_only_the_components_with_data_and_cap_at_20_when_not_eligible
     }),
   );
   assert.deepEqual([rojo.valor, rojo.elegible, rojo.etiqueta], [20, false, 'no elegible']);
+  assert.deepEqual([rojo.tope, e.tope], [20, null], 'el tope que se ha puesto');
   assert.equal(
     enc.encajeDe(ctx({ perfilCpvs: [] }), entrada({ opinion: null, plazo: null, importe: null })).valor,
     null,
@@ -315,11 +367,11 @@ test('should_give_no_auc_and_not_order_with_too_few_decisions', async () => {
   assert.ok(c.componentes.every((x) => x.auc === null));
 });
 
-test('should_score_each_decision_without_its_own_proposal_so_no_signal_gives_half', async () => {
-  // Arrange: 20 presentadas (con su propuesta, ganada) y 20 descartadas a mano, la misma opinión de
-  // Hermes, cada una con su órgano y un CPV que no se parece a ningún otro. Sin señal de verdad: si
-  // cada presentada se comparase con su propia propuesta (su CPV, su órgano), saldría AUC 1.
-  const { calibrarEncaje } = await import('../../src/dominios/licitaciones/encajeCalibracion.js');
+/**
+ * 20 presentadas y 20 descartadas a mano, la misma opinión de Hermes, cada una con su órgano y un CPV que no se parece
+ * a ningún otro: sin señal de verdad, el AUC tiene que salir 0,5.
+ */
+function sembrarSinSenal(resultadoDe: (i: number) => string) {
   db.exec('DELETE FROM descartes_historial; DELETE FROM propuestas; DELETE FROM oportunidades;');
   const ts = new Date(AHORA).toISOString();
   for (let i = 0; i < 40; i++) {
@@ -338,13 +390,19 @@ test('should_score_each_decision_without_its_own_proposal_so_no_signal_gives_hal
     ).run(id, positiva ? 'presentada' : 'descartada', ts, ts);
     if (positiva)
       db.prepare(
-        "INSERT INTO propuestas (licitacion_id, lote, presentada_en, importe_ofertado, resultado, creada_en, actualizada_en) VALUES (?, '', '2025-07-01', 1000, 'ganada', ?, ?)",
-      ).run(id, ts, ts);
+        "INSERT INTO propuestas (licitacion_id, lote, presentada_en, importe_ofertado, resultado, creada_en, actualizada_en) VALUES (?, '', '2025-07-01', 1000, ?, ?, ?)",
+      ).run(id, resultadoDe(i), ts, ts);
     else
       db.prepare(
         "INSERT INTO descartes_historial (licitacion_id, accion, categoria, motivo, automatico, quien, en) VALUES (?, 'descartada', 'sector', 'No', 0, 'Elisa', ?)",
       ).run(id, ts);
   }
+}
+
+test('should_score_each_decision_without_its_own_proposal_so_no_signal_gives_half', async () => {
+  // Arrange: si cada presentada se comparase con su propia propuesta (su CPV, su órgano), saldría AUC 1.
+  const { calibrarEncaje } = await import('../../src/dominios/licitaciones/encajeCalibracion.js');
+  sembrarSinSenal(() => 'ganada');
   // Act
   const c = calibrarEncaje(db, AHORA);
   // Assert
@@ -356,6 +414,35 @@ test('should_score_each_decision_without_its_own_proposal_so_no_signal_gives_hal
     0.5,
     'la temática no se compara con su propio CPV',
   );
+});
+
+test('should_count_the_lots_of_one_licitacion_as_a_single_decided_offer', () => {
+  // Arrange: cinco lotes perdidos, todos de la misma licitación.
+  sembrarSinSenal(() => 'pendiente');
+  const lote = db.prepare(
+    "INSERT INTO propuestas (licitacion_id, lote, presentada_en, resultado, creada_en, actualizada_en) VALUES ('p-73000', ?, '2025-07-01', 'perdida', 'x', 'x')",
+  );
+  for (const n of ['1', '2', '3', '4', '5']) lote.run(n);
+  // Act
+  const e = enc.encajeDe(enc.contextoEncaje(db, null, AHORA), entrada());
+  // Assert
+  assert.equal(e.componentes.find((c) => c.clave === 'historial')!.detalle, 'Pocas ofertas resueltas: 1 de 5.');
+});
+
+test('should_count_the_history_in_every_decision_or_in_none_when_the_offers_are_just_enough', async () => {
+  // Arrange: cinco perdidas justas. Sin contarse a sí misma, a cada una le quedan cuatro: si ahí Historial dejara de
+  // contar, las perdidas saldrían por encima de las descartadas, que sí lo llevan, y el AUC subiría sin señal.
+  const { calibrarEncaje } = await import('../../src/dominios/licitaciones/encajeCalibracion.js');
+  const conDatos = (c: ReturnType<typeof calibrarEncaje>) =>
+    c.componentes.find((x) => x.clave === 'historial')?.con_datos;
+  // Act
+  sembrarSinSenal((i) => (i < 5 ? 'perdida' : 'pendiente'));
+  const cinco = calibrarEncaje(db, AHORA);
+  sembrarSinSenal((i) => (i < 4 ? 'perdida' : 'pendiente'));
+  const cuatro = calibrarEncaje(db, AHORA);
+  // Assert
+  assert.deepEqual([conDatos(cinco), cinco.auc], [40, 0.5]);
+  assert.deepEqual([conDatos(cuatro), cuatro.auc], [0, 0.5]);
 });
 
 test('should_serve_the_previous_calibration_while_the_new_one_is_prepared_without_blocking', async (t) => {

@@ -20,7 +20,7 @@ const log = logger('licitaciones-calibracion');
 
 // Positivas, las que una persona pasó a preparar (y las presentadas); negativas, las que una persona descartó.
 // El AUC dice la probabilidad de que una preparada tenga más encaje que una descartada. Hasta llegar a 0,75 el
-// encaje no ordena Oportunidades (se ordena por plazo y se enseñan los componentes). Sin un mínimo de decididas
+// encaje no ordena Oportunidades por su cuenta (va por plazo, salvo que una persona elija otro orden). Sin un mínimo de decididas
 // de cada clase no hay AUC.
 export const AUC_PARA_ORDENAR = 0.75;
 export const MIN_POR_CLASE = 20;
@@ -174,5 +174,5 @@ export function calibracionVigente(db: Db, ahoraMs = Date.now()): Calibracion {
   return c;
 }
 
-/** La puerta: el encaje solo ordena (Oportunidades y el resumen por correo) si la calibración lo dice. */
+/** La puerta: sin que lo pida nadie, el encaje solo ordena (Oportunidades y el resumen por correo) si la calibración lo dice. */
 export const encajeOrdena = (db: Db, ahoraMs = Date.now()): boolean => calibracionVigente(db, ahoraMs).ordena;

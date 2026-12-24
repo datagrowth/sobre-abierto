@@ -23,6 +23,8 @@ process.env.NODE_ENV = 'test';
 const { iniciarNucleo, cerrarNucleo } = await import('../../src/nucleo/contexto.js');
 const { dbLicitaciones, cerrarDbLicitaciones } = await import('../../src/dominios/licitaciones/db.js');
 const { guardarLicitacion } = await import('../../src/dominios/licitaciones/store.js');
+const { guardarDeFuente } = await import('../../src/dominios/licitaciones/observaciones.js');
+const { anadirAMano } = await import('../../src/dominios/licitaciones/altaManual.js');
 const { descargarPendientes } = await import('../../src/dominios/licitaciones/pliegos.js');
 const { completitudPliegos } = await import('../../src/dominios/licitaciones/pliegosCompletitud.js');
 const { revisarExpedientes, revisionExpediente } = await import('../../src/dominios/licitaciones/pliegosExpediente.js');
@@ -380,4 +382,32 @@ test('should_not_trust_a_stale_check_when_later_reviews_keep_failing', async () 
     'Hoy dice el código y el motivo real',
   );
   assert.doesNotMatch(hoy?.detalle ?? '', /anteriores a leer/);
+});
+
+test('should_never_open_a_link_typed_by_a_person_until_a_source_confirms_it', async () => {
+  // Arrange: añadida a mano, en preparación
+  const oficial = licitacion({ titulo: 'Panel de datos', publicada: '2026-09-24', limite: '2026-10-15T08:00:00' });
+  const url =
+    'https://contrataciondelestado.es/wps/poc?uri=deeplink:detalle_licitacion&idEvl=Cd%2B%2FefGHijKLmnOPqrSTuv%3D%3D';
+  const alta = anadirAMano(db, {
+    expediente: 'EJ 7/2026',
+    titulo: 'Panel de datos',
+    organo: 'Ayuntamiento de Villaejemplo',
+    enlace: url,
+    fecha_limite: '2026-10-15T08:00:00',
+    importe: null,
+    cpvs: [],
+    vistas: [],
+  });
+  assert.ok(alta.nueva);
+  db.prepare("UPDATE oportunidades SET estado = 'en_preparacion' WHERE licitacion_id = ?").run(alta.id);
+  const pedidas = red({ [url]: html(PAGINA) });
+
+  // Act y Assert
+  await revisarExpedientes(db, AHORA);
+  assert.deepEqual(pedidas, []);
+
+  guardarDeFuente(db, { ...oficial, url });
+  await revisarExpedientes(db, AHORA);
+  assert.deepEqual(pedidas, [url], 'el enlace ya es el de la PLACSP');
 });

@@ -1479,6 +1479,7 @@
         "faltan": [],
         "citados_sin_pliego": [],
         "sin_comprobar": false,
+        "a_mano": false,
         "expediente": null
       },
       "cambiada_a_mano": false,
@@ -2046,10 +2047,15 @@
         "valor": 45,
         "elegible": true,
         "etiqueta": null,
+        "semaforo": {
+          "color": "ambar",
+          "motivo": "5 por confirmar y 1 sin cumplir pero no excluyentes o en algún lote."
+        },
+        "tope": null,
         "componentes": [
           {
             "clave": "tematica",
-            "etiqueta": "Temática",
+            "etiqueta": "Tema y opinión de Hermes",
             "peso": 0.3,
             "valor": 30,
             "detalle": "Hermes: revisar · CPV parecido a lo nuestro: 0 %",
@@ -2140,7 +2146,8 @@
         "memorias_por_lote": null
       },
       "carpeta_unica": null,
-      "responsable": null
+      "responsable": null,
+      "posibles_duplicadas": []
     }
   },
   "GET /api/licitaciones/licitaciones/p-91000780/oferta": {
