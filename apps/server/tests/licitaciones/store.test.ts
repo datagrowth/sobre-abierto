@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { abrirLicitaciones, ARREGLOS_TOTALES, licitacionesFile } from '../../src/dominios/licitaciones/store.js';
+import { listarRecuperaciones } from '../../src/dominios/licitaciones/recuperacionIntervalos.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'store-lic-'));
 
@@ -620,6 +621,25 @@ test('should_add_lote_column_to_memorias_idempotently', () => {
   assert.equal(columnas.filter((c) => c === 'lote').length, 1);
   assert.deepEqual(antigua, { version: 1, lote: null }, 'la memoria de antes es la común');
   assert.match(falla?.message ?? '', /UNIQUE/, 'la versión sigue siendo de la licitación, no del lote');
+});
+
+test('should_add_the_announced_size_to_a_recovery_that_was_already_queued', () => {
+  // Arrange: una base de antes del avance de las descargas, con un mes a medio bajar.
+  const dir = fs.mkdtempSync(path.join(tmp, 'recuperacion-'));
+  const previa = abrirLicitaciones(dir);
+  previa.exec(`ALTER TABLE recuperacion_piezas DROP COLUMN bytes_total;
+    INSERT INTO recuperacion_intervalos VALUES (1, 'perfiles', '2026-09-01', '2026-09-30', 'manual', 'x');
+    INSERT INTO recuperacion_piezas (intervalo, mes, desde, hasta, estado, bytes, proximo_intento, actualizado_en)
+      VALUES (1, '2026-09', '2026-09-01', '2026-09-30', 'descargando', 5, 'x', 'x');`);
+  previa.close();
+
+  // Act
+  const db = abrirLicitaciones(dir);
+  const pieza = listarRecuperaciones(db)[0]!.piezas[0]!;
+  db.close();
+
+  // Assert
+  assert.deepEqual([pieza.bytes, pieza.bytes_total], [5, null]);
 });
 
 // El guion de CASO_E (pide una memoria por lote) y las decisiones de los lotes 2 y 4: de ahí sale qué

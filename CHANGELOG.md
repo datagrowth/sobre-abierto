@@ -10,6 +10,20 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 - **Ordenar Oportunidades por encaje o por cierre** pulsando la cabecera. Ordena toda la lista, no solo las 50 primeras, y el
   CSV sale en el mismo orden. Las cabeceras que ordenan llevan una flecha antes de pulsarlas, también en las demás listas.
+- **El buscador de Oportunidades explica por qué no sale algo**: si está en otra pestaña o en el Pipeline, qué filtro la dejó
+  fuera (los de la pantalla y los de Ajustes, por separado), si ya cerró o si no hay ninguna guardada. Antes solo decía que no
+  había nada.
+- **Añadir a mano una licitación que no trae ninguna fuente**, desde Oportunidades. Primero busca si ya está guardada, por su
+  enlace o su expediente. Entra en Por revisar con la marca «añadida a mano» y, si después llega por una fuente oficial con el
+  mismo enlace, queda una sola con los datos oficiales y el trabajo hecho. Hasta entonces, lo escrito se corrige en su ficha.
+- **Aviso de posible duplicada** cuando la añadida a mano y una oficial tienen el mismo expediente y un órgano parecido, pero no
+  el mismo enlace. Una persona las une en una sola, sin perder el trabajo hecho, o dice que son distintas.
+- **Días sospechosos, en Ajustes › Fuentes y filtros**: los laborables de los últimos 90 días en que una fuente de la PLACSP trajo
+  muchas menos licitaciones de lo normal. La aplicación pide sola su recuperación y, además, relee cada mes una vez al cerrar.
+  Hasta ahora, un hueco que la ingesta no hubiera registrado solo se descubría buscando a mano. Al actualizar se releen los
+  meses cerrados de los últimos 90 días, unos seis archivos.
+- La recuperación de intervalos dice por dónde va cada descarga («Descargando: 120 MB de 400 MB») con la hora del último avance.
+  Antes, mientras bajaba el archivo de un mes, todos los contadores estaban a 0 y parecía un fallo.
 
 ### Cambiado
 
@@ -19,9 +33,17 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ### Corregido
 
+- En la recuperación de intervalos ya no sale «próximo intento» con una hora que ya ha pasado: dice que está en cola. Al reintentar
+  un mes tampoco sigue saliendo el error del intento anterior, y un fallo al apuntar el avance ya no tira la descarga.
 - Con menos de 5 ofertas resueltas, el historial ya no cuenta en el encaje. Antes contaba desde la primera, y si las pocas que
   había eran perdidas o excluidas restaba en todas las licitaciones, también en las de órganos a los que nunca se ha ofertado.
   Ahora sale «sin datos», con las que hay («3 de 5»), y su peso se reparte. Los lotes de una licitación cuentan como una.
+- El Pipeline marca las ofertas que se han quedado sin presentar: con el plazo pasado, la tarjeta de «En preparación» o «Lista para
+  firmar» dice «Plazo vencido» con la fecha y ofrece registrar la presentación o descartarla. Antes seguía ahí como si nada.
+- En un procedimiento en dos fases, el cierre que enseñan y ordenan las tarjetas y la Lista del Pipeline es el de la solicitud de
+  participación mientras siga abierta, como en Oportunidades. Su CSV la trae en una columna aparte.
+- Los filtros de Oportunidades ya no se meten en la tabla: con un CPV o una palabra larga, toda la columna se ensanchaba. Ahora
+  el texto que no cabe se corta con «…», se lee entero al pasar el ratón y la «X» para quitarlo sigue a la vista.
 
 ## [0.4.0] - 2026-12-22
 

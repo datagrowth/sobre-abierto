@@ -288,3 +288,16 @@ test('should_send_only_the_nine_keys_of_the_brief_with_an_opinion_and_only_price
     'tipos',
   ]);
 });
+
+test('should_always_send_the_chosen_opinion_when_asking_why_nothing_shows', async () => {
+  const { consultaPorQueNoSale } = await import('./oportunidadesFormato.js');
+  const filtros = { ...filtrosIniciales(null), opinion: ['interesa'] };
+  const pedida = (pestana, f = filtros) =>
+    new URLSearchParams(consultaPorQueNoSale({ pestana, texto: 'faros', filtros: f }));
+
+  // En la lista solo viaja en «Por revisar»; aquí hace falta en todas, para no mandar a una lista donde tampoco sale.
+  assert.equal(pedida('descartadas').get('opinion'), 'interesa');
+  assert.equal(pedida('por_revisar').get('opinion'), 'interesa');
+  assert.equal(pedida('descartadas').get('texto'), 'faros');
+  assert.equal(pedida('descartadas', filtrosIniciales(null)).get('opinion'), null, 'con todas marcadas no filtra');
+});

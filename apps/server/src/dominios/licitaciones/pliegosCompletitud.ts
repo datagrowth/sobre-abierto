@@ -1,6 +1,7 @@
 // ¿Está en Drive todo lo que publicó la PLACSP? Compara lo publicado con los pliegos bajados.
 import path from 'node:path';
 import type { Db } from './store.js';
+import { SOLO_A_MANO } from './fuentes.js';
 import { esUrlDePliego } from './placsp/fuentes.js';
 import { descargaCompleta, documentosDelFeed } from './pliegos.js';
 import { VERSION_MAPPER } from './placsp/mapper.js';
@@ -40,14 +41,20 @@ export type CompletitudPliegos = {
   faltan: DocumentoQueFalta[];
   citados_sin_pliego: CitaSinPliego[];
   sin_comprobar: boolean;
+  // La añadió una persona y no la ha traído ninguna fuente: no hay de dónde saber qué se publicó.
+  a_mano: boolean;
   expediente: RevisionExpediente | null;
 };
 
 const AVISO_SIN_COMPROBAR =
   'No se ha comprobado si la PLACSP publica más documentos («Otros documentos», como una nota de rectificación, o los de los anuncios): los datos de esta licitación son anteriores a que la plataforma los leyera y la página del expediente aún no se ha podido revisar. Hasta entonces no se puede dar por completo lo que hay en Drive: revísalo en la PLACSP y deja lo que falte en la carpeta de los pliegos. Mientras esté en preparación, la página se revisa sola cada pocas horas.';
 
+const AVISO_A_MANO =
+  'Esta licitación se añadió a mano y aún no ha llegado por ninguna fuente: la aplicación no sabe qué documentos se han publicado ni los baja. Descárgalos de la plataforma del órgano, incluidas las rectificaciones, y súbelos en Pliegos.';
+
 /** El aviso de lo no comprobado, con el fallo de la última revisión de la página si lo hubo. */
-export function avisoSinComprobar(c: Pick<CompletitudPliegos, 'expediente'>): string {
+export function avisoSinComprobar(c: Pick<CompletitudPliegos, 'expediente' | 'a_mano'>): string {
+  if (c.a_mano) return AVISO_A_MANO;
   const fallo = c.expediente?.error ? ` La última revisión de la página falló (${c.expediente.error}).` : '';
   return `${AVISO_SIN_COMPROBAR}${fallo}`;
 }
@@ -134,7 +141,8 @@ function revisionVigente(e: RevisionExpediente | null, ahoraMs: number): boolean
  * licitación, null.
  */
 export function completitudPliegos(db: Db, id: string, ahoraMs = Date.now()): CompletitudPliegos | null {
-  const l = db.prepare('SELECT datos FROM licitaciones WHERE id = ?').get(id) as { datos: string } | undefined;
+  const l = db.prepare(`SELECT l.datos, ${SOLO_A_MANO} AS a_mano FROM licitaciones l WHERE l.id = ?`).get(id) as
+    { datos: string; a_mano: number } | undefined;
   if (!l) return null;
   const filas = db
     .prepare('SELECT url, clase, nombre, ruta, estado, error, intentos, origen FROM pliegos WHERE licitacion_id = ?')
@@ -180,6 +188,7 @@ export function completitudPliegos(db: Db, id: string, ahoraMs = Date.now()): Co
     faltan,
     citados_sin_pliego,
     sin_comprobar,
+    a_mano: Boolean(l.a_mano),
     expediente,
   };
 }

@@ -16,8 +16,10 @@ import { aplicarEfectosIngesta, causaFalloPrefiltro } from './efectosIngesta.js'
 import { cargarHistorico } from './historicoCarga.js';
 import { siguienteHistorico } from './historico.js';
 import { registrarBloqueo, hayRecuperacionPendiente } from './recuperacionIntervalos.js';
+import { revisarHuecos } from './huecosIngesta.js';
 import { cargarIntervaloPendiente, limpiarTemporalesRecuperacion } from './recuperacionCarga.js';
 import { PlanificadorIngesta, agendaSqlite } from './planificadorIngesta.js';
+import { horaLocalEspana } from '../../nucleo/fechas.js';
 import { logger } from '../../nucleo/log.js';
 import type { DatosIngesta, DesdeIngesta, EstadoIngesta, HaciaIngesta, ResumenVuelta } from './protocolo.js';
 
@@ -28,6 +30,8 @@ abrirNucleo(datos.dataDir).close();
 const db = abrirLicitaciones(datos.dataDir);
 const ultimas: Partial<Record<FuenteActiva, ResumenVuelta>> = {};
 const PLAZO_VUELTA_MS = 10 * 60_000;
+const DE_PLACSP = Object.keys(FUENTES) as FuenteId[];
+const huecosRevisados = new Map<FuenteId, string>();
 let archivosEnCurso = false;
 let archivosSolicitados = false;
 let temporizadorArchivos: ReturnType<typeof setTimeout> | null = null;
@@ -190,22 +194,51 @@ function lanzarArchivos(ms = 0): void {
   }, ms);
 }
 
+// Cada fuente, una vez al día desde su primera carga, y otra vez al acabar un archivo, que puede haber traído lo que faltaba.
+// Si falla no para lo que se esté cargando: se vuelve a mirar al día siguiente.
+function vigilarHuecos(): void {
+  try {
+    revisarHuecosDelDia();
+  } catch {
+    log.error('no se pudieron revisar los huecos de la ingesta');
+  }
+}
+
+function revisarHuecosDelDia(): void {
+  const hoy = horaLocalEspana().slice(0, 10);
+  const fuentes = DE_PLACSP.filter(
+    (f) => datos.fuentes.includes(f) && huecosRevisados.get(f) !== hoy && syncEstado(db, f).hasta,
+  );
+  if (!fuentes.length) return;
+  for (const f of fuentes) huecosRevisados.set(f, hoy);
+  const r = revisarHuecos(db, fuentes);
+  if (r.error) log.warn('huecos de la ingesta sin pedir hasta la próxima revisión', { codigo: r.error.code });
+}
+
 async function procesarArchivos(): Promise<void> {
   archivosEnCurso = true;
   archivosSolicitados = false;
   let avance = false;
   try {
+    vigilarHuecos();
     if (hayRecuperacionPendiente(db)) {
       const r = await cargarIntervaloPendiente(db, { dataDir: datos.dataDir });
       if (r.error) log.error('recuperación del intervalo fallida');
-      else avance = r.data.procesadas > 0;
+      else {
+        avance = r.data.procesadas > 0;
+        if (r.data.terminada) huecosRevisados.clear();
+      }
       await solicitarDespacho();
     } else if (siguienteHistorico(db)) {
       const r = await cargarHistorico(db, {
         dataDir: datos.dataDir,
         todo: datos.historicoTodo,
         alCandidatas: (nuevas) => post({ type: 'candidatas', nuevas }),
-        ceder: () => hayRecuperacionPendiente(db),
+        // El histórico puede durar días, y sin mirar aquí los huecos nadie los pediría hasta el final.
+        ceder: () => {
+          vigilarHuecos();
+          return hayRecuperacionPendiente(db);
+        },
       });
       if (r.error) log.error('carga del histórico fallida');
       else avance = hayRecuperacionPendiente(db);

@@ -4,6 +4,7 @@ import { citasDeRequisitos, type Comprobacion } from './citasPliego.js';
 import type * as indice from '../../biblioteca/motor/documentos/almacen.js';
 import { carpetaUnicaEnDb } from './carpetasUnicas.js';
 import { procedencia, type Procedencia } from './observaciones.js';
+import { posiblesDuplicadas, type PosibleDuplicada } from './duplicadas.js';
 import { responsableDe, type Responsable } from './responsable.js';
 import path from 'node:path';
 import { z } from 'zod';
@@ -547,6 +548,8 @@ export type Detalle = Resumen & {
   // Quién lleva la oferta, solo el nombre; null si nadie.
   responsable: Responsable | null;
   procedencia: Procedencia[];
+  // Las que pueden ser la misma, a falta de que lo diga una persona (duplicadas.ts).
+  posibles_duplicadas: PosibleDuplicada[];
 };
 
 // Cada lote con si encajó en el prefiltro y si la criba lo eligió (y por qué).
@@ -692,6 +695,7 @@ export function detalle(
     carpeta_unica: carpetaUnicaEnDb(db, id),
     responsable: responsableDe(db, id),
     procedencia: procedencia(db, id),
+    posibles_duplicadas: posiblesDuplicadas(db, id),
   });
 }
 
@@ -723,7 +727,9 @@ function datosParaAgente(datos: Record<string, unknown>): Record<string, unknown
  */
 export function detalleParaAgente(d: Detalle, antecedentes: unknown, zona: ZonaHoraria): Record<string, unknown> {
   // El encaje no va: su temática sale de la opinión de Hermes y se la daría de vuelta.
-  const { go_no_go, lotes, pliegos, datos, adjudicaciones: adj, encaje: _e, ...resto } = resumenParaAgente(d, zona);
+  // Las posibles duplicadas, tampoco: decide una persona.
+  const { posibles_duplicadas: _p, ...visto } = resumenParaAgente(d, zona);
+  const { go_no_go, lotes, pliegos, datos, adjudicaciones: adj, encaje: _e, ...resto } = visto;
   const { id, titulo, organo, expediente, estado, fecha_limite, plazo_texto, importe, idioma, ...demas } = resto;
   return {
     id,

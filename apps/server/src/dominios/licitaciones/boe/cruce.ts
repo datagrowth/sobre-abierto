@@ -2,6 +2,7 @@
 import { horaLocalEspana } from '../../../nucleo/fechas.js';
 import { sumarDias } from '../../../nucleo/festivos.js';
 import { fail, ok, type Result } from '../../../nucleo/result.js';
+import { expedienteComparable } from '../claves.js';
 import type { Db } from '../store.js';
 
 // Se calcula al pedirlo, con la clave de cada anuncio, así que vale igual cuando la fuente solo compara. El órgano y el
@@ -37,9 +38,8 @@ const EN_PLACSP = `(l.fuente IN ('perfiles', 'agregadas') OR EXISTS (SELECT 1 FR
   WHERE x.licitacion_id = l.id AND x.fuente IN ('perfiles', 'agregadas')))`;
 const POR_CLAVE = `EXISTS (SELECT 1 FROM licitacion_claves c JOIN licitaciones l ON l.id = c.licitacion_id
   WHERE c.clave = b.clave AND ${EN_PLACSP})`;
-const sinEspacios = (campo: string) => `UPPER(REPLACE(${campo}, ' ', ''))`;
 const PARECIDA = `EXISTS (SELECT 1 FROM licitaciones l WHERE l.organo_nif = b.organo_nif
-  AND ${sinEspacios('l.expediente')} = ${sinEspacios('b.expediente')} AND ${EN_PLACSP})`;
+  AND ${expedienteComparable('l.expediente')} = ${expedienteComparable('b.expediente')} AND ${EN_PLACSP})`;
 
 export function cruceBoe(db: Db, ahora = Date.now()): CruceBoe {
   const desde = sumarDias(horaLocalEspana(ahora).slice(0, 10), -DIAS);

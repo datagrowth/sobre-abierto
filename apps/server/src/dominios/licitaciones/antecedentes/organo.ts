@@ -45,6 +45,21 @@ export function esDelOrgano(c: ClaveOrgano | null, f: FilaOrgano): boolean {
   return (c.dir3 !== null && f.organo_dir3 === c.dir3) || (c.nombre !== null && f.organo_norm === c.nombre);
 }
 
+const MIN_PALABRAS = 2;
+
+/**
+ * ¿Pueden ser el mismo órgano dos nombres normalizados, uno de ellos escrito por una persona? Si son iguales o a uno solo le
+ * faltan palabras del otro, como el cargo o el organismo del que depende. No identifica: sirve para preguntar.
+ */
+export function organoParecido(a: string | null, b: string | null): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [corto, largo] = [a, b]
+    .map((nombre) => new Set(nombre.split(/[\s|]+/).filter(Boolean)))
+    .sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
+  return corto.size >= MIN_PALABRAS && [...corto].every((palabra) => largo.has(palabra));
+}
+
 export const COMO_SE_RECONOCE: Record<ClaveOrgano['por'], string> = {
   nif: 'mismo NIF del órgano',
   dir3_nombre: 'mismo código DIR3 o mismo nombre de órgano (la plataforma no publica su NIF)',
