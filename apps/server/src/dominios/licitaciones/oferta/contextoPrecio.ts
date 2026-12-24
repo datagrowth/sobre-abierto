@@ -15,8 +15,11 @@ import { obtenerLicitacion, type Db, type FilaLicitacion } from '../store.js';
 import { textoComparable } from '../temas.js';
 import type { EntradasComprobaciones } from './comprobacionesEntradas.js';
 import { MINUTOS_POR_ACCION, huellaDe, type Bloqueo } from './comprobacionesTipos.js';
+import { totalPendiente } from './desglosePrecio.js';
+import { contraLaMejor, puntosDeLaFormula } from './formulaPrecio.js';
 import { guionVigente } from './guion.js';
 import { ofertaDeLote } from './guionLotes.js';
+import { conAjustes } from './partesPrecio.js';
 import { importeDeLote } from './preciosOferta.js';
 
 type UltimaDelOrgano = { anio: number; ganador: string; baja: number | null; ofertas: number | null };
@@ -88,32 +91,15 @@ function resumenOrgano(adjudicaciones: FilaAdjudicacion[]): ContextoPrecio['orga
   };
 }
 
-// La fórmula se mide contra la mejor oferta (la más baja o la de mayor baja): con una sola, esa
-// es la de la empresa y saca el máximo. Una fórmula contra el presupuesto o con saciedad no se puede
-// resolver así, y entonces no se dice nada (mejor callar que recomendar mal).
-const CONTRA_LA_MEJOR: readonly RegExp[] = [
-  /\b(?:o|of|p|pr)\s?_?min\b/,
-  /\bb\s?_?max\b/,
-  /\bmejor oferta\b/,
-  /\bmenor (?:precio|oferta|importe)\b/,
-  /\b(?:oferta|precio|importe)s? (?:mas (?:baja|barata|economica)|minim[oa])\b/,
-  /\b(?:mayor|maxima) baja (?:ofertada|presentada)\b/,
-  /\bbaja (?:mas alta|mayor)\b/,
-  /\bmayor baja\b/,
-];
+// Con una sola oferta, la mejor es la de la empresa y saca el máximo. Una fórmula contra el presupuesto o con
+// saciedad no se puede resolver así, y entonces no se dice nada (mejor callar que recomendar mal).
 const NO_RESOLUBLE = /\bsaciedad\b|\bumbral de puntuacion\b/;
-
-function puntosDe(formula: string): number | null {
-  const m = /=\s*(\d+(?:[.,]\d+)?)\s*(?:×|x|\*|·)/i.exec(formula) ?? /(\d+(?:[.,]\d+)?)\s*puntos/i.exec(formula);
-  return m ? Number(m[1]!.replace(',', '.')) : null;
-}
 
 /** Con un único licitador, ¿cualquier baja da el máximo de puntos? null si la fórmula no lo deja saber. */
 export function escenarioUnLicitador(formula: string | null | undefined): ContextoPrecio['un_licitador'] {
   if (!formula) return null;
-  const t = textoComparable(formula).replace(/\s+/g, ' ');
-  if (NO_RESOLUBLE.test(t) || !CONTRA_LA_MEJOR.some((r) => r.test(t))) return null;
-  const p = puntosDe(formula);
+  if (NO_RESOLUBLE.test(textoComparable(formula)) || !contraLaMejor(formula)) return null;
+  const p = puntosDeLaFormula(formula);
   const puntos = p === null ? 'la puntuación máxima' : `los ${String(p).replace('.', ',')} puntos`;
   return { texto: `Con un solo licitador cualquier baja da ${puntos}: no hace falta bajar`, baja_recomendada: 0 };
 }
@@ -146,7 +132,8 @@ export function contextoPrecio(dbLic: Db, id: string, lote: string | null): Resu
   const oe = guion ? ofertaDeLote(guion.datos, lote) : null;
   return ok({
     organo: resumenOrgano(adjudicacionesDelOrgano(dbLic, fila)),
-    un_licitador: escenarioUnLicitador(oe?.formula),
+    // Habla de bajas: en una oferta en porcentaje no las hay.
+    un_licitador: oe?.porcentaje ? null : escenarioUnLicitador(oe?.formula),
     indicios: indiciosDe(dbLic, id, lote),
     nota: NOTA_CONTEXTO,
   });
@@ -185,13 +172,18 @@ function filaMargen(lote: string | null): Bloqueo {
 }
 
 /** Regla de las comprobaciones: una fila riesgo por lote cuyo precio decidido queda por debajo de su coste estimado. */
-export function reglaMargenPrecio(e: Pick<EntradasComprobaciones, 'guion' | 'decisiones'>): Bloqueo[] {
+export function reglaMargenPrecio(
+  e: Pick<EntradasComprobaciones, 'guion' | 'decisiones'> & Partial<Pick<EntradasComprobaciones, 'guardados'>>,
+): Bloqueo[] {
   if (!e.guion || !e.decisiones) return [];
-  const g = e.guion.datos;
+  const g = conAjustes(e.guion.datos, e.decisiones.datos.ofertas);
   // El mismo importe que la hoja y el paquete (importeDeLote): el margen no puede salir de otra cuenta.
   return e.decisiones.datos.ofertas
     .filter(
-      (o) => !o.pendiente && margenDe(importeDeLote(o, ofertaDeLote(g, o.lote)), o.coste_estimado)?.negativo === true,
+      (o) =>
+        !o.pendiente &&
+        !totalPendiente(g, o.lote, e.guardados ?? new Map()) &&
+        margenDe(importeDeLote(o, ofertaDeLote(g, o.lote)), o.coste_estimado)?.negativo === true,
     )
     .map((o) => filaMargen(o.lote));
 }

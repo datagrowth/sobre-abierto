@@ -676,6 +676,7 @@
               "organo": "Gerencia de Servicios Sanitarios de Ejemplo, S.A.",
               "importe": 29688.75,
               "fecha_limite": "2027-10-14T08:00:00",
+              "fecha_solicitud": null,
               "columna": "en_preparacion",
               "resultado": null,
               "responsable": null
@@ -688,6 +689,7 @@
               "organo": "Junta de Gobierno de la Diputación Provincial de Villaejemplo",
               "importe": 127281,
               "fecha_limite": "2027-10-14T23:59:00",
+              "fecha_solicitud": null,
               "columna": "en_preparacion",
               "resultado": null,
               "responsable": null
@@ -700,6 +702,7 @@
               "organo": "Consejero Delegado de Ingeniería Pública de Ejemplo, S.A.",
               "importe": 97216,
               "fecha_limite": "2027-10-18T14:00:00",
+              "fecha_solicitud": null,
               "columna": "en_preparacion",
               "resultado": null,
               "responsable": null
@@ -712,6 +715,7 @@
               "organo": "Consorcio Insular de Archivos y Patrimonio de Isla Muestra, S.A.",
               "importe": 42610.86,
               "fecha_limite": "2027-10-25T23:59:00",
+              "fecha_solicitud": null,
               "columna": "en_preparacion",
               "resultado": null,
               "responsable": null
@@ -1723,6 +1727,7 @@
           }
         ],
         "sin_comprobar": false,
+        "a_mano": false,
         "expediente": null
       },
       "cambiada_a_mano": false,
@@ -2254,10 +2259,15 @@
         "valor": 53,
         "elegible": true,
         "etiqueta": null,
+        "semaforo": {
+          "color": "ambar",
+          "motivo": "6 por confirmar."
+        },
+        "tope": null,
         "componentes": [
           {
             "clave": "tematica",
-            "etiqueta": "Temática",
+            "etiqueta": "Tema y opinión de Hermes",
             "peso": 0.3,
             "valor": 38,
             "detalle": "Hermes: revisar · CPV parecido a lo nuestro: 20 %",
@@ -2412,7 +2422,8 @@
         "memorias_por_lote": null
       },
       "carpeta_unica": null,
-      "responsable": null
+      "responsable": null,
+      "posibles_duplicadas": []
     }
   },
   "GET /api/licitaciones/licitaciones/p-91000740/oferta": {
@@ -3948,7 +3959,7 @@
       "avisos": [
         "Faltan datos de la empresa en Ajustes › Empresa: domicilio, correo electrónico, teléfono.",
         "El domicilio de la empresa no trae código postal y municipio (Ajustes › Empresa): el lugar de la firma queda en blanco.",
-        "El precio está sin decidir: los huecos del importe quedan vacíos.",
+        "El precio está sin decidir: los huecos del precio quedan vacíos.",
         "IVA al 21 % (tipo general): confirma el tipo en el pliego antes de presentar.",
         "El precio se oferta por edición: el importe de las decisiones es el precio unitario."
       ]

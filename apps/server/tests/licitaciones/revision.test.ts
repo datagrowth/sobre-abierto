@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { abrirNucleo } from '../../src/nucleo/db.js';
 import { abrirLicitaciones, guardarLicitacion, type Db } from '../../src/dominios/licitaciones/store.js';
+import { csvOportunidades } from '../../src/dominios/licitaciones/exportar.js';
 import { FiltroRevision, listaRevision } from '../../src/dominios/licitaciones/revision.js';
 import { licitacion, type Sintetica } from '../helpers/sinteticas.js';
 
@@ -345,4 +346,262 @@ test('should_open_a_database_from_before_the_label_dates_and_count_from_the_entr
   // Assert: entró el 1 de octubre a las 10:00.
   assert.deepEqual(desde('2026-10-01T09:00:00Z'), ids);
   assert.deepEqual(desde('2026-10-02T00:00:00Z'), []);
+});
+
+// Sin perfil ni presentadas, el encaje sale de lo que opina Hermes. Las que más encajan son las que cierran más tarde.
+const OPINION_POR_TRAMO = ['descartar', 'revisar', 'interesa'];
+function sesentaAbiertas() {
+  const casos = Array.from({ length: 60 }, (_, i) => ({
+    titulo: `Analítica ${i}`,
+    publicada: '2026-10-01',
+    limite: `2026-${i < 30 ? '11' : '12'}-${String((i % 30) + 1).padStart(2, '0')}T14:00:00`,
+    estado: 'nueva',
+    veredicto: OPINION_POR_TRAMO[Math.floor(i / 20)]!,
+    aMano: true,
+  }));
+  return conOportunidades(casos);
+}
+/** Las páginas de 50 una detrás de otra, como las pide «Ver más». */
+const todas = (db: Db, q: Record<string, string>) =>
+  ['1', '2'].flatMap((pagina) => listaRevision(db, filtro({ ...q, pagina }), AHORA).items);
+
+test('should_put_the_best_fit_of_the_whole_list_first_and_keep_the_order_in_the_next_page', () => {
+  // Arrange
+  const { db, ids } = sesentaAbiertas();
+
+  // Act
+  const mejores = todas(db, { orden: 'encaje.desc' });
+  const peores = todas(db, { orden: 'encaje.asc' });
+
+  // Assert: a igual encaje, la que cierra antes
+  const tramo = (n: number) => ids.slice(n * 20, (n + 1) * 20);
+  assert.deepEqual(
+    mejores.map((x) => x.id),
+    [...tramo(2), ...tramo(1), ...tramo(0)],
+  );
+  assert.deepEqual(
+    peores.map((x) => x.id),
+    [...tramo(0), ...tramo(1), ...tramo(2)],
+  );
+  assert.ok(mejores[0]!.encaje!.valor! > mejores[59]!.encaje!.valor!);
+  assert.equal(listaRevision(db, filtro({ orden: 'encaje.desc' }), AHORA).orden, 'encaje');
+});
+
+test('should_order_by_closing_date_in_both_directions_with_the_ones_without_date_last', () => {
+  // Arrange: con la calibración a favor del encaje, pero la persona ha pulsado «Cierre»
+  const { db, ids } = conOportunidades([
+    { titulo: 'Analítica sin plazo', publicada: '2026-10-01', limite: null, estado: 'nueva' },
+    { titulo: 'Analítica tardía', publicada: '2026-10-01', limite: '2026-11-20T14:00:00', estado: 'nueva' },
+    { titulo: 'Analítica temprana', publicada: '2026-10-01', limite: '2026-10-28T14:00:00', estado: 'nueva' },
+  ]);
+  db.prepare("UPDATE oportunidades SET desierta_de = 'p-1' WHERE licitacion_id = ?").run(ids[0]);
+  const ordenadas = (orden: string) => {
+    const r = listaRevision(db, filtro({ orden }), AHORA, null, true);
+    return [r.orden, ...r.items.map((x) => ids.indexOf(x.id))];
+  };
+
+  // Act y Assert
+  assert.deepEqual(ordenadas('cierre.asc'), ['plazo', 2, 1, 0]);
+  assert.deepEqual(ordenadas('cierre.desc'), ['plazo', 1, 2, 0]);
+});
+
+test('should_export_the_rows_in_the_order_on_screen', () => {
+  const { db } = sesentaAbiertas();
+  const filas = csvOportunidades(db, filtro({ orden: 'encaje.desc' }), AHORA)
+    .trim()
+    .split('\r\n')
+    .slice(1);
+  assert.equal(filas.length, 60);
+  assert.match(filas[0]!, /Analítica 40/);
+  assert.match(filas.at(-1)!, /Analítica 19/);
+});
+
+test('should_only_accept_the_orders_of_the_list', () => {
+  for (const orden of ['encaje', 'importe.asc', 'encaje.desc,cierre.asc', ''])
+    assert.equal(FiltroRevision.safeParse({ orden }).success, false, orden);
+  assert.equal(filtro().orden, undefined, 'sin pedirlo, lo que diga la calibración');
+});
+
+test('should_give_up_to_a_thousand_rows_in_one_request', () => {
+  assert.equal(filtro({ limite: '1000' }).limite, 1000);
+  assert.equal(FiltroRevision.safeParse({ limite: '1001' }).success, false);
+});
+
+// Seis temas, del más parecido a lo presentado al que menos; en cada uno, diez que cierran un día detrás de otro. Hermes
+// opina al revés, para que la temática y el encaje no puedan dar el mismo orden.
+const TEMAS = [
+  'Encuestas de satisfacción a turistas',
+  'Encuestas de satisfacción a visitantes',
+  'Encuestas a visitantes y estudio de precios',
+  'Estudio de mercado',
+  'Poda del arbolado',
+  'Suministro de vehículos',
+];
+function sesentaPorTema() {
+  const r = conOportunidades([
+    { titulo: 'Encuestas de satisfacción a turistas', publicada: '2026-03-01', estado: 'presentada', cpv: '79310000' },
+    ...Array.from({ length: 60 }, (_, i) => ({
+      titulo: TEMAS[Math.floor(i / 10)]!,
+      publicada: '2026-10-01',
+      limite: `2026-${i < 30 ? '12' : '11'}-${String((i % 30) + 1).padStart(2, '0')}T14:00:00`,
+      cpv: '45000000',
+      estado: 'nueva',
+      veredicto: i < 30 ? 'descartar' : 'interesa',
+      aMano: true,
+    })),
+  ]);
+  r.db
+    .prepare(
+      "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+    )
+    .run(r.ids[0]);
+  return { db: r.db, ids: r.ids.slice(1) };
+}
+
+test('should_put_the_closest_subject_of_the_whole_list_first_and_keep_the_order_in_the_next_page', () => {
+  // Arrange
+  const { db, ids } = sesentaPorTema();
+
+  // Act
+  const mejores = todas(db, { orden: 'tematica.desc' });
+  const peores = todas(db, { orden: 'tematica.asc' });
+
+  // Assert: a igual temática, la que cierra antes
+  assert.deepEqual(
+    mejores.slice(0, 40).map((x) => x.id),
+    ids.slice(0, 40),
+  );
+  assert.equal(mejores[0]!.afinidad.valor, 60, 'el mismo título y otro CPV');
+  assert.equal(mejores[59]!.afinidad.valor, 0);
+  const valores = mejores.map((x) => x.afinidad.valor!);
+  assert.deepEqual(
+    peores.map((x) => x.afinidad.valor),
+    [...valores].reverse(),
+  );
+  assert.equal(new Set(mejores.map((x) => x.id)).size, 60, 'ninguna repetida entre páginas');
+  assert.equal(listaRevision(db, filtro({ orden: 'tematica.desc' }), AHORA).orden, 'tematica');
+});
+
+test('should_keep_the_fit_of_every_row_whatever_the_order', () => {
+  // Arrange
+  const { db } = sesentaPorTema();
+  const encajes = (orden: string) => Object.fromEntries(todas(db, { orden }).map((x) => [x.id, x.encaje]));
+
+  // Act y Assert
+  assert.deepEqual(encajes('tematica.desc'), encajes('encaje.desc'));
+  assert.deepEqual(encajes('tematica.desc'), encajes('cierre.asc'));
+});
+
+test('should_leave_the_rows_without_subject_data_last_in_both_directions', () => {
+  // Arrange: sin nada presentado ni perfil, nada tiene temática
+  const { db, ids } = conOportunidades([
+    { titulo: 'Analítica', publicada: '2026-10-01', limite: '2026-11-20T14:00:00', estado: 'nueva' },
+    { titulo: 'Analítica', publicada: '2026-10-01', limite: '2026-11-10T14:00:00', estado: 'nueva' },
+  ]);
+
+  // Act y Assert: por fecha de cierre, y se dice por qué no hay dato
+  for (const orden of ['tematica.desc', 'tematica.asc']) {
+    const { items } = listaRevision(db, filtro({ orden }), AHORA);
+    assert.deepEqual(
+      items.map((x) => x.id),
+      [...ids].reverse(),
+    );
+    assert.equal(items[0]!.afinidad.valor, null);
+    assert.match(items[0]!.afinidad.detalle, /aún no hemos presentado ninguna oferta/);
+  }
+});
+
+test('should_measure_the_subject_of_the_lots_we_would_go_to', () => {
+  // Arrange: el contrato es de todo un poco y solo un lote es de lo nuestro
+  const lotes = [
+    { id: '1', nombre: 'Suministro de carpas y escenarios', importe: 10_000 },
+    { id: '2', nombre: 'Encuestas de satisfacción a turistas', importe: 10_000 },
+  ];
+  const { db, ids } = conOportunidades([
+    { titulo: 'Encuestas de satisfacción a turistas', publicada: '2026-03-01', estado: 'presentada' },
+    { titulo: 'Asistencia para la feria', publicada: '2026-10-01', estado: 'nueva', lotes },
+  ]);
+  db.prepare(
+    "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+  ).run(ids[0]);
+  const titulo = () => listaRevision(db, filtro(), AHORA).items[0]!.afinidad.detalle.split(',')[0];
+  const irAlLote = (id: string) =>
+    db
+      .prepare('UPDATE oportunidades SET lotes_interes = ? WHERE licitacion_id = ?')
+      .run(JSON.stringify([{ id, motivo: 'x' }]), ids[1]);
+
+  // Act y Assert: sin elegir lote cuentan todos; elegido uno, solo ese
+  assert.equal(titulo(), 'Título: 60 de 60');
+  irAlLote('1');
+  assert.equal(titulo(), 'Título: 0 de 60');
+  irAlLote('2');
+  assert.equal(titulo(), 'Título: 60 de 60');
+});
+
+test('should_measure_the_whole_contract_when_the_ficha_says_we_must_go_to_every_lot', () => {
+  // Arrange: la PLACSP no publica la regla, el prefiltro eligió un lote y la ficha dice que hay que ir a todos
+  const lotes = [
+    { id: '1', nombre: 'Encuestas de satisfacción a turistas', importe: 10_000 },
+    { id: '2', nombre: 'Suministro de carpas y escenarios', importe: 10_000 },
+  ];
+  const { db, ids } = conOportunidades([
+    { titulo: 'Encuestas de satisfacción a turistas', publicada: '2026-03-01', estado: 'presentada' },
+    { titulo: 'Asistencia para la feria', publicada: '2026-10-01', estado: 'nueva', lotes },
+  ]);
+  db.exec('UPDATE licitaciones SET presentacion_lotes = NULL; UPDATE oportunidades SET lotes_prefiltro = \'["2"]\'');
+  db.prepare(
+    "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+  ).run(ids[0]);
+  const titulo = () => listaRevision(db, filtro(), AHORA).items[0]!.afinidad.detalle.split(',')[0];
+  assert.equal(titulo(), 'Título: 0 de 60', 'sin ficha, solo el lote del prefiltro');
+
+  // Act
+  db.prepare(
+    "INSERT INTO fichas (licitacion_id, estado, datos, agente, creada_en, actualizada_en, revisada_en) VALUES (?, 'aprobada', ?, 'x', 'x', 'x', 'x')",
+  ).run(ids[1], JSON.stringify({ presentacion_lotes: { regla: 'todos_los_lotes' } }));
+
+  // Assert
+  assert.equal(titulo(), 'Título: 60 de 60');
+});
+
+test('should_measure_the_subject_with_the_cpv_of_the_lot_and_the_town_of_the_organ', () => {
+  // Arrange: el lote elegido lleva nuestro CPV y el contrato otro; el órgano es un cargo del ayuntamiento que da nombre
+  const nuestra = { titulo: 'Página web de Villaverde', publicada: '2026-03-01', cpv: '72413000' };
+  const { db, ids } = conOportunidades([
+    { ...nuestra, estado: 'presentada', organo: { nombre: 'Ayuntamiento de Villaverde', nif: 'P0000001A' } },
+    {
+      titulo: 'Limpieza de Villaverde',
+      publicada: '2026-10-01',
+      estado: 'nueva',
+      cpv: '90910000',
+      organo: { nombre: 'Alcaldía', nif: null, superior: 'Ayuntamiento de Villaverde' },
+      lotes: [{ id: '1', nombre: '', importe: 10_000 }],
+    },
+  ]);
+  db.prepare(
+    "UPDATE licitaciones SET datos = json_set(datos, '$.lotes[0].cpvs', json_array('72413000')) WHERE id = ?",
+  ).run(ids[1]);
+  db.prepare(`UPDATE oportunidades SET lotes_interes = '[{"id":"1","motivo":"x"}]' WHERE licitacion_id = ?`).run(
+    ids[1],
+  );
+  db.prepare(
+    "INSERT INTO propuestas (licitacion_id, lote, presentada_en, creada_en, actualizada_en) VALUES (?, '', '2026-04-01', 'x', 'x')",
+  ).run(ids[0]);
+
+  // Act
+  const { afinidad } = listaRevision(db, filtro(), AHORA).items[0]!;
+
+  // Assert
+  assert.equal(afinidad.detalle, 'Título: 0 de 60, no se parece a lo que hemos presentado · CPV: 40 de 40');
+});
+
+test('should_export_the_subject_next_to_the_fit', () => {
+  const { db } = sesentaPorTema();
+  const [cabecera, primera] = csvOportunidades(db, filtro({ orden: 'tematica.desc' }), AHORA)
+    .trim()
+    .split('\r\n')
+    .map((l) => l.replace(/^\uFEFF/, '').split(';'));
+  const columna = cabecera!.indexOf('Temática (0-100)');
+  assert.equal(columna, cabecera!.indexOf('Encaje (0-100)') + 1);
+  assert.equal(primera![columna], '60');
 });

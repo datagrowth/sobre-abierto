@@ -27,6 +27,7 @@ const DEL_PIPELINE: Columna<TarjetaPipeline>[] = [
   { titulo: 'Responsable', valor: (t) => t.responsable?.nombre },
   { titulo: 'Importe (€ sin IVA)', valor: (t) => t.importe, tipo: 'numero' },
   { titulo: 'Cierre (hora peninsular)', valor: (t) => plazo(t.fecha_limite) },
+  { titulo: 'Solicitud de participación', valor: (t) => plazo(t.fecha_solicitud) },
   { titulo: 'Resultado', valor: (t) => (t.resultado ? RESULTADO[t.resultado] : null) },
 ];
 
@@ -49,6 +50,7 @@ const DE_OPORTUNIDADES: Columna<ItemRevision>[] = [
   { titulo: 'Opinión de Hermes', valor: (x) => OPINION[x.opinion] ?? x.opinion },
   { titulo: 'Motivo', valor: (x) => x.motivo },
   { titulo: 'Encaje (0-100)', valor: (x) => x.encaje?.valor, tipo: 'numero' },
+  { titulo: 'Temática (0-100)', valor: (x) => x.afinidad.valor, tipo: 'numero' },
   { titulo: 'Qué puntúa', valor: (x) => x.valoracion?.marcas.map((m) => m.texto).join(' / ') },
 ];
 

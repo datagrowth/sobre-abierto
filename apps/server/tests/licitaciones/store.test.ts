@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { abrirLicitaciones, ARREGLOS_TOTALES, licitacionesFile } from '../../src/dominios/licitaciones/store.js';
+import { listarRecuperaciones } from '../../src/dominios/licitaciones/recuperacionIntervalos.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'store-lic-'));
 
@@ -153,6 +154,28 @@ test('should_clean_double_encoded_entities_in_saved_titles_once', () => {
   assert.equal(fila.titulo, 'Servicios de Inteligencia Artificial');
   assert.equal(fila.organo_nombre, 'Ayto. de Argüell es');
   assert.doesNotMatch(fila.titulo_palabras ?? '', /nbsp/);
+});
+
+test('should_forget_once_the_request_deadlines_that_only_repeated_the_offer_deadline', () => {
+  const dir = path.join(tmp, 'solicitud-repetida');
+  abrirLicitaciones(dir).close();
+  const vieja = new Database(licitacionesFile(dir));
+  const poner =
+    vieja.prepare(`INSERT INTO licitaciones (id, atom_id, fuente, expediente, titulo, estado, actualizada_en,
+    organo_nombre, cpvs, datos, vista_en, procedimiento, fecha_limite, fecha_solicitud)
+    VALUES (?, ?, 'agregadas', 'E', 'T', 'PUB', 'x', 'O', '', '{}', 'x', ?, '2027-01-15T14:00:00', ?)`);
+  poner.run('a-abierto', '1', '1', '2027-01-15T14:00:00');
+  poner.run('a-restringido', '2', '2', '2027-01-15T14:00:00');
+  poner.run('a-de-la-ficha', '3', '1', '2027-01-08T14:00:00');
+  vieja.pragma('user_version = 24');
+  vieja.close();
+
+  const db = abrirLicitaciones(dir);
+  const conSolicitud = db.prepare('SELECT id FROM licitaciones WHERE fecha_solicitud IS NOT NULL ORDER BY id').pluck();
+  const quedan = conSolicitud.all();
+  db.close();
+
+  assert.deepEqual(quedan, ['a-de-la-ficha', 'a-restringido']);
 });
 
 test('should_move_opportunities_that_went_to_next_on_their_own_to_descartadas', () => {
@@ -600,6 +623,25 @@ test('should_add_lote_column_to_memorias_idempotently', () => {
   assert.match(falla?.message ?? '', /UNIQUE/, 'la versión sigue siendo de la licitación, no del lote');
 });
 
+test('should_add_the_announced_size_to_a_recovery_that_was_already_queued', () => {
+  // Arrange: una base de antes del avance de las descargas, con un mes a medio bajar.
+  const dir = fs.mkdtempSync(path.join(tmp, 'recuperacion-'));
+  const previa = abrirLicitaciones(dir);
+  previa.exec(`ALTER TABLE recuperacion_piezas DROP COLUMN bytes_total;
+    INSERT INTO recuperacion_intervalos VALUES (1, 'perfiles', '2026-09-01', '2026-09-30', 'manual', 'x');
+    INSERT INTO recuperacion_piezas (intervalo, mes, desde, hasta, estado, bytes, proximo_intento, actualizado_en)
+      VALUES (1, '2026-09', '2026-09-01', '2026-09-30', 'descargando', 5, 'x', 'x');`);
+  previa.close();
+
+  // Act
+  const db = abrirLicitaciones(dir);
+  const pieza = listarRecuperaciones(db)[0]!.piezas[0]!;
+  db.close();
+
+  // Assert
+  assert.deepEqual([pieza.bytes, pieza.bytes_total], [5, null]);
+});
+
 // El guion de CASO_E (pide una memoria por lote) y las decisiones de los lotes 2 y 4: de ahí sale qué
 // lotes llevan memoria propia al migrar.
 const GUION_POR_LOTE = JSON.stringify(
@@ -1000,7 +1042,7 @@ test('should_rename_the_live_memoria2_job_keys_in_nucleo_and_keep_the_completed_
     insertar.run(clave, estado);
   nucleo.close();
   const vieja = new Database(licitacionesFile(dir));
-  vieja.exec(`PRAGMA user_version = ${ARREGLOS_TOTALES - 2};`);
+  vieja.exec('PRAGMA user_version = 21;');
   vieja.close();
 
   // Act

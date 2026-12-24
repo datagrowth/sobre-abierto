@@ -31,8 +31,10 @@ import { MarcaHermes, Aviso, Boton, Chip } from '../ui';
 import Confirmacion from '../comun/Confirmacion';
 import FichaGoNoGo from './FichaGoNoGo';
 import LotesLicitacion from './LotesLicitacion';
+import { CorregirAMano } from './AnadirAMano';
 import SubirPliego from './SubirPliego';
 import { etiquetaOrigen, subidosSinIndexar } from '../../lib/pliegosFormato';
+import { lineasProcedencia, soloAMano } from '../../lib/fuentesFormato';
 import { carpetaDeOferta, rutaCarpetaBiblioteca } from '../../lib/bibliotecaCarpeta';
 import { rutaA } from '../../lib/rutas';
 
@@ -235,7 +237,14 @@ function ListaPliegos({ f, onCambio, pliegos = [], documentos = [], completitud 
       <FaltanPliegos key="faltan" completitud={completitud} f={f} onCambio={onCambio} />,
       ...pliegos.map((p, i) => <Pliego key={`${i}-${p.nombre}`} p={p} i={i} />),
     ];
-  if (!documentos.length) return <div style={{ fontSize: 12.5, color: TINTA_2 }}>Sin documentos publicados.</div>;
+  if (!documentos.length)
+    return (
+      <div style={{ fontSize: 12.5, color: TINTA_2 }}>
+        {soloAMano(f)
+          ? 'Se añadió a mano: la aplicación no baja sus documentos. Súbelos aquí.'
+          : 'Sin documentos publicados.'}
+      </div>
+    );
   return (
     <div style={{ fontSize: 12.5, color: TINTA_2 }}>
       {documentos.length} documentos en la PLACSP. Se descargan a Drive cuando la oportunidad pasa la criba.
@@ -306,7 +315,26 @@ function PorQuePrefiltro({ f }) {
   );
 }
 
-function Datos({ f }) {
+function Procedencia({ f }) {
+  return lineasProcedencia(f).map((l) => (
+    <div key={l.texto} data-testid="procedencia" style={{ fontSize: 12, color: TINTA_2, marginTop: 8 }}>
+      {l.texto}
+      {l.enlaces
+        .filter((e) => urlEnlazable(e.url))
+        .map((e) => (
+          <span key={e.texto}>
+            {' '}
+            <a href={urlEnlazable(e.url)} target="_blank" rel="noreferrer" style={{ color: TINTA }}>
+              {e.texto}
+            </a>
+            .
+          </span>
+        ))}
+    </div>
+  ));
+}
+
+function Datos({ f, onCambio }) {
   return (
     <Bloque titulo="DATOS">
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
@@ -321,9 +349,10 @@ function Datos({ f }) {
         {textoIdiomaTitulo(f.idioma) && <Dato label="Idioma del título">{IDIOMAS[f.idioma]}</Dato>}
       </div>
       <PorQuePrefiltro f={f} />
-      {f.fuente === 'agregadas' && (
-        <div style={{ fontSize: 12, color: TINTA_2, marginTop: 8 }}>
-          Publicada en una plataforma autonómica o local, agregada a la PLACSP.
+      <Procedencia f={f} />
+      {soloAMano(f) && (
+        <div style={{ marginTop: 8 }}>
+          <CorregirAMano f={f} onCambio={onCambio} />
         </div>
       )}
     </Bloque>
@@ -501,7 +530,7 @@ export function ResumenFicha({ f, onCambio }) {
       <DeQueVa resumen={f.go_no_go?.ficha?.aprobada?.datos?.resumen} />
       <Recomendacion f={f} />
       <EncajeDesglose encaje={f.encaje} />
-      <Datos f={f} />
+      <Datos f={f} onCambio={onCambio} />
       {/* Sin los lotes de interés en la key: al guardar, la recarga montaba otro componente y se perdía el aviso de qué rehace Hermes. */}
       <LotesLicitacion
         key={`lotes-${f.id}`}

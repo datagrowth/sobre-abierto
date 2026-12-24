@@ -188,6 +188,19 @@ test('should_save_everything_when_configured_and_update_tenders_already_in_the_b
   assert.deepEqual([f.guardadas, f.fuera_de_sector], [5, 0]);
 });
 
+test('should_yield_an_ongoing_manual_history_to_interval_recovery_at_a_committed_piece_boundary', async () => {
+  limpiar();
+  pedirHistorico(db, { desde: 2018, hasta: 2018, fuentes: ['perfiles'], repetir: false }, HOY);
+  const o = { dataDir: DATOS, todo: true, descargar: descargaOk, hoy: HOY };
+  assert.deepEqual((await cargarHistorico(db, { ...o, ceder: () => pedidas.length >= 1 })).data, { hechos: 0 });
+  assert.equal(fila('perfiles', 2018).estado, 'pendiente');
+  assert.equal(fila('perfiles', 2018).piezas_hechas, 1);
+  assert.deepEqual(pedidas, [FUENTES.perfiles.zipMensual(2018, 1)]);
+  assert.deepEqual((await cargarHistorico(db, { ...o, ceder: () => pedidas.length >= 2 })).data, { hechos: 0 });
+  assert.equal(fila('perfiles', 2018).piezas_hechas, 2);
+  assert.deepEqual(pedidas, [FUENTES.perfiles.zipMensual(2018, 1), FUENTES.perfiles.zipMensual(2018, 2)]);
+});
+
 test('should_resume_the_same_zip_from_the_next_atom_without_downloading_again', async () => {
   limpiar();
   pedirHistorico(db, { desde: 2017, hasta: 2017, fuentes: ['perfiles'], repetir: false }, HOY);

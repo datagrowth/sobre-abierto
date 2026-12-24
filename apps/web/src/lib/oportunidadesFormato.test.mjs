@@ -3,23 +3,24 @@ import assert from 'node:assert/strict';
 import {
   anadirEtiqueta,
   conFilasVistas,
-  conPagina,
   etiquetaCpv,
   textoEnPliego,
   consultaDesiertas,
   consultaRevision,
   contratoDesierta,
-  MAX_DESIERTAS,
+  MAX_FILAS,
   enlaceCorreo,
   enlaceTelefono,
+  etiquetaContacto,
   plazoQueManda,
   PESTANAS_OPORTUNIDADES,
-  unirPaginas,
   filtrosIniciales,
   leerImporte,
+  ordenALaVista,
   textoOpinion,
   textoPieDesiertas,
   textoPieOportunidades,
+  textoYaContactado,
   tituloValoracion,
 } from './oportunidadesFormato.js';
 
@@ -74,6 +75,66 @@ test('should_send_only_what_filters', () => {
   assert.deepEqual([...sinNada.keys()], ['pestana', 'pagina', 'limite']);
 });
 
+test('should_send_the_order_only_when_a_person_has_chosen_one', () => {
+  const orden = (o) =>
+    new URLSearchParams(consultaRevision({ filtros: filtrosIniciales(null), orden: o })).get('orden');
+  assert.equal(orden({ clave: 'encaje', sentido: 'desc' }), 'encaje.desc');
+  assert.equal(orden(null), null);
+});
+
+test('should_show_the_order_of_the_server_until_a_person_chooses_one', () => {
+  assert.deepEqual(ordenALaVista(null, 'plazo'), { clave: 'cierre', sentido: 'asc' });
+  assert.deepEqual(ordenALaVista(null, 'encaje'), { clave: 'encaje', sentido: 'desc' });
+  assert.deepEqual(ordenALaVista(null, 'tematica'), { clave: 'tematica', sentido: 'desc' });
+  assert.deepEqual(ordenALaVista(null, 'fecha'), { clave: 'fecha', sentido: 'desc' });
+  const elegido = { clave: 'fecha', sentido: 'asc' };
+  assert.equal(ordenALaVista(elegido, 'tematica'), elegido);
+});
+
+test('should_send_the_order_and_the_minimum_affinity_of_the_deserted_ones_only_when_chosen', () => {
+  // Arrange
+  const pedir = (cambios, orden = null) =>
+    new URLSearchParams(consultaDesiertas({ filtros: { ...filtrosIniciales(null), ...cambios }, orden }));
+
+  // Act y Assert
+  assert.equal(pedir({ afinidad_min: 40 }).get('afinidad_min'), '40');
+  assert.equal(pedir({}, { clave: 'fecha', sentido: 'desc' }).get('orden'), 'fecha.desc');
+  assert.deepEqual([...pedir({}).keys()], ['pagina', 'limite']);
+  assert.equal(pedir({ afinidad_min: null }).has('afinidad_min'), false, 'Cualquiera');
+  assert.equal(
+    new URLSearchParams(consultaRevision({ filtros: { ...filtrosIniciales(null), afinidad_min: 40 } })).has(
+      'afinidad_min',
+    ),
+    false,
+    'en las demás pestañas no filtra',
+  );
+});
+
+test('should_ask_for_how_the_contact_goes_only_in_the_deserted_ones', () => {
+  const filtros = { ...filtrosIniciales(null), contacto: ['sin_contactar', 'respondio'] };
+  const valor = (consulta) => new URLSearchParams(consulta).get('contacto');
+
+  assert.equal(valor(consultaDesiertas({ filtros })), 'sin_contactar,respondio');
+  assert.equal(valor(consultaDesiertas({ filtros: { ...filtros, contacto: [] } })), null);
+  assert.equal(valor(consultaRevision({ filtros })), null);
+});
+
+test('should_say_for_which_other_deserted_one_the_body_was_contacted', () => {
+  // Arrange
+  const otra = { titulo_corto: 'Curso de datos', organo: 'Ayuntamiento de Ejemplo', estado: 'invitados' };
+
+  // Act y Assert: el órgano solo se nombra si no está escrito igual
+  assert.equal(etiquetaContacto('sin_contactar'), 'Sin contactar');
+  assert.equal(
+    textoYaContactado(otra, 'Ayuntamiento de Ejemplo'),
+    'Ya se ha contactado con este órgano por «Curso de datos»: Invitados',
+  );
+  assert.equal(
+    textoYaContactado(otra, 'Alcaldía de Ejemplo'),
+    'Ya se ha contactado con este órgano por «Curso de datos» (Ayuntamiento de Ejemplo): Invitados',
+  );
+});
+
 test('should_read_amounts_written_in_spanish', () => {
   assert.equal(leerImporte('15.000 €'), 15000);
   assert.equal(leerImporte('15000'), 15000);
@@ -95,12 +156,9 @@ test('should_name_the_opinion_and_count_the_footer', () => {
   assert.equal(textoPieOportunidades(4, 4), '4 oportunidades');
   assert.equal(textoPieOportunidades(50, 120), '50 de 120 oportunidades');
   assert.equal(textoPieOportunidades(1, 1), '1 oportunidad');
-});
-
-test('should_ask_for_another_page_of_the_same_query', () => {
   assert.equal(
-    conPagina('pestana=por_revisar&pagina=1&limite=50&texto=ia', 3),
-    'pestana=por_revisar&pagina=3&limite=50&texto=ia',
+    textoPieOportunidades(MAX_FILAS, 1234),
+    '1000 de 1234 oportunidades. Afina los filtros para ver el resto.',
   );
 });
 
@@ -108,17 +166,7 @@ test('should_ask_for_all_the_rows_seen_in_one_request_up_to_the_most_the_server_
   const consulta = 'pagina=1&limite=50&texto=ia';
   assert.equal(conFilasVistas(consulta, 1), 'pagina=1&limite=50&texto=ia');
   assert.equal(conFilasVistas(consulta, 3), 'pagina=1&limite=150&texto=ia');
-  assert.equal(new URLSearchParams(conFilasVistas(consulta, 21)).get('limite'), String(MAX_DESIERTAS));
-});
-
-test('should_join_pages_without_repeating_rows', () => {
-  const p1 = { total: 3, cuentas: { a: 3 }, items: [{ id: 'p-1' }, { id: 'p-2' }] };
-  const p2 = { total: 3, cuentas: { a: 3 }, items: [{ id: 'p-2' }, { id: 'p-3' }] };
-  assert.deepEqual(
-    unirPaginas([p1, p2]).items.map((x) => x.id),
-    ['p-1', 'p-2', 'p-3'],
-  );
-  assert.equal(unirPaginas([p1]).total, 3);
+  assert.equal(new URLSearchParams(conFilasVistas(consulta, 21)).get('limite'), String(MAX_FILAS));
 });
 
 test('should_show_the_participation_request_while_it_is_open', () => {
@@ -295,4 +343,17 @@ test('should_send_only_the_nine_keys_of_the_brief_with_an_opinion_and_only_price
     'texto',
     'tipos',
   ]);
+});
+
+test('should_always_send_the_chosen_opinion_when_asking_why_nothing_shows', async () => {
+  const { consultaPorQueNoSale } = await import('./oportunidadesFormato.js');
+  const filtros = { ...filtrosIniciales(null), opinion: ['interesa'] };
+  const pedida = (pestana, f = filtros) =>
+    new URLSearchParams(consultaPorQueNoSale({ pestana, texto: 'faros', filtros: f }));
+
+  // En la lista solo viaja en «Por revisar»; aquí hace falta en todas, para no mandar a una lista donde tampoco sale.
+  assert.equal(pedida('descartadas').get('opinion'), 'interesa');
+  assert.equal(pedida('por_revisar').get('opinion'), 'interesa');
+  assert.equal(pedida('descartadas').get('texto'), 'faros');
+  assert.equal(pedida('descartadas', filtrosIniciales(null)).get('opinion'), null, 'con todas marcadas no filtra');
 });

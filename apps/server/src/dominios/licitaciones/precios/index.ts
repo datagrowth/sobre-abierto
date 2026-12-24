@@ -13,7 +13,7 @@ import { claveOrgano } from '../antecedentes/organo.js';
 import { palabrasObjeto } from '../antecedentes/texto.js';
 import { otroObjetoDelOrgano } from '../antecedentes/ediciones.js';
 import { guionVigente, type OfertaEconomicaLoteData } from '../oferta/guion.js';
-import { ofertaDeLote } from '../oferta/guionLotes.js';
+import { lineasOfertadas, ofertaDeLote } from '../oferta/guionLotes.js';
 
 // La estadística sale de lo adjudicado en el histórico. Todo es código sobre datos de la PLACSP; nada de IA.
 const NOTA_PRECIOS =
@@ -71,6 +71,7 @@ export type Precios = {
   segmento: Segmento;
   estadistica: Resumen;
   escenarios: Escenarios | null;
+  en_porcentaje?: boolean;
   nota: string;
   lote?: { id: string; nombre: string | null; importe: number | null } | null;
   lotes_interes?: string[];
@@ -111,9 +112,9 @@ export function ofertasEsperadas(o: OpcionesPreciosData, ofertas: (number | null
   return Math.max(1, Math.round(percentil(conDato, 0.5) ?? 3));
 }
 
-// Lo que el guion vigente dice del precio del lote: su umbral de anormalidad y la unidad en
-// que se oferta. Sin guion, nada (los escenarios van con el art. 85 y en importe total).
-export type PliegoPrecios = { umbral: UmbralPliego | null; unidad: UnidadEscenarios | null };
+// Lo que el guion vigente dice del precio del lote: su umbral de anormalidad, la unidad en que se oferta y si es
+// un porcentaje (entonces no hay baja que simular). Sin guion, nada (los escenarios van con el art. 85 y en importe total).
+export type PliegoPrecios = { umbral: UmbralPliego | null; unidad: UnidadEscenarios | null; en_porcentaje?: boolean };
 
 /** Estadística del segmento, escenarios (si hay presupuesto) y nota de uso. */
 export function calcularPrecios(
@@ -138,7 +139,7 @@ export function calcularPrecios(
     ofertas,
   };
   const esc =
-    c.presupuesto && observaciones.length
+    c.presupuesto && observaciones.length && !pliego?.en_porcentaje
       ? escenarios({ ...base, umbralPliego: pliego?.umbral, unidad: pliego?.unidad })
       : null;
   const consulta = {
@@ -146,7 +147,8 @@ export function calcularPrecios(
     tipo_nombre: nombreDe(TIPOS_CONTRATO, c.tipo),
     procedimiento_nombre: nombreDe(PROCEDIMIENTOS, c.procedimiento),
   };
-  return { consulta, segmento, estadistica, escenarios: esc, nota: NOTA_PRECIOS };
+  const enPorcentaje = pliego?.en_porcentaje ? { en_porcentaje: true } : {};
+  return { consulta, segmento, estadistica, escenarios: esc, ...enPorcentaje, nota: NOTA_PRECIOS };
 }
 
 const citaDe = (oe: OfertaEconomicaLoteData) =>
@@ -156,7 +158,8 @@ const citaDe = (oe: OfertaEconomicaLoteData) =>
 // una base común. La base es el precio máximo por unidad, que es contra lo que mide la baja el
 // pliego; sin él, el presupuesto entre las unidades previstas.
 function unidadDe(oe: OfertaEconomicaLoteData, presupuesto: number | null): UnidadEscenarios | null {
-  const l = oe.precios_unitarios.length === 1 ? oe.precios_unitarios[0]! : null;
+  const lineas = lineasOfertadas(oe);
+  const l = lineas.length === 1 ? lineas[0]! : null;
   const base = l ? (l.maximo ?? (presupuesto && l.cantidad ? presupuesto / l.cantidad : null)) : null;
   return l && base ? { nombre: l.unidad, base } : null;
 }
@@ -175,7 +178,7 @@ export function pliegoDePrecios(
     oe.umbral_baja != null || oe.umbral_anormalidad
       ? { baja: oe.umbral_baja ?? null, literal: oe.umbral_anormalidad, cita: citaDe(oe) }
       : null;
-  return { umbral, unidad: unidadDe(oe, presupuesto) };
+  return { umbral, unidad: unidadDe(oe, presupuesto), ...(oe.porcentaje ? { en_porcentaje: true } : {}) };
 }
 
 type Elegido = { l: FilaLicitacion; lote: LoteDatos | null; interes: string[] };

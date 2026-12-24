@@ -18,7 +18,8 @@ rápidas con opciones reales: personas de Equipo con lo que les falta («docenci
 precios con su baja y el umbral de anormalidad, los tramos del criterio, sí o no.
 
 - Una respuesta rápida se guarda al momento en su sección de las decisiones, sin IA. El precio
-  se escribe o se elige siempre por código (el importe nunca llega a Hermes); un precio por
+  se escribe o se elige siempre por código (Hermes no lee el importe aquí: solo lo recibe al rellenar
+  el modelo de oferta económica); un precio por
   unidad con una sola línea («alumno») se pregunta aquí y, con varias líneas, se fija en su fila de la Revisión.
 - **«Hay que contratarlo»** repregunta: si el pliego no obliga a nombrarlo, cuándo habría que
   acreditarlo si nos proponen (la cláusula de «Si nos proponen» o, si no, 10 días hábiles del art.
@@ -63,7 +64,32 @@ la Revisión.
   sale como riesgo, con el órgano y el expediente de donde viene. Si el crítico ciego da a la
   memoria menos del 70 % de los puntos de juicio de valor, es un riesgo con la nota y su margen
   («entre 28 y 32 si la mesa baja un tramo en cada apartado»). El precio de un lote se fija en la propia fila,
-  con la baja y el umbral en vivo. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
+  con la baja y el umbral en vivo. Si las líneas de precio que leyó Hermes (máximo por cantidad) no suman
+  el presupuesto del lote, con un margen del 1 %, falta o sobra algo en el desglose (una parte fija, por ejemplo): la fila
+  «El desglose del precio no suma el presupuesto» dice cuánto, y el importe total sale como pendiente en la
+  hoja de datos, en los valores a teclear y en el registro, y el paquete no se da por completo, hasta que lo mires en
+  el pliego y lo aceptes con un motivo. El precio por unidad sí sale. Si el guion cambia las cifras, vuelve
+  a preguntarlo. Si lo que pasa es que falta una parte, dos botones lo resuelven con la diferencia ya calculada:
+  **La pone el pliego, no se oferta** (se suma al total y ninguna baja la toca) o **También la ofertamos, con la
+  misma baja** (se pasa a un importe único para todo). Rellenan el formulario; se guarda con «Guardar precio» y se puede
+  deshacer. Debajo del precio se ve en vivo el **total sin y con impuesto**, la baja y lo que es fijo; con un
+  importe único, también en cuánto queda cada línea del pliego con esa baja. Son las mismas cifras que salen en la hoja
+  de datos, en los valores a teclear y en el registro. Si lo que se oferta es **un porcentaje** (una comisión de agencia,
+  por ejemplo), se escribe el porcentaje y nunca un importe: la fila enseña el mínimo, el máximo y los decimales que
+  admite el pliego y cuál puntúa más, y no deja guardar uno que se salga. El 0 % es una oferta; el campo vacío, no. No hay baja,
+  umbral ni precio sugerido, y tampoco escenarios ni comparación con otras adjudicaciones en euros. Si el guion dice sobre
+  qué cantidad se aplica, se ve lo que se ingresaría como mucho; cuando esa cantidad ya incluye la comisión, se calcula
+  sobre lo que queda para comprar (de 102.000 € con un 2 %, 2.000 € son comisión). Los ingresos solo salen aquí: la hoja
+  de datos, los valores a teclear y el registro llevan el porcentaje. Con el precio escrito salen **los puntos que
+  daría**. Si la fórmula no mira a los demás (la baja hasta un tope, una comisión entre dos límites), son exactos. Si
+  depende de la mejor oferta, van por supuestos: si nadie mejora la vuestra, si la mejor rival hace la baja habitual de
+  los contratos parecidos (la mediana de las que ganaron), si hace una fuerte (el percentil 80) y con el importe que
+  escribas tú. Con menos de cinco contratos parecidos se avisa, y la baja que gana no siempre es la más alta. Hermes
+  dice qué forma tiene la fórmula y la plataforma hace la cuenta; si lo que dice no casa con el texto del pliego, si el
+  guion es de antes o si la fórmula es de otro tipo, no hay puntos hasta que la elijas en **Elegir la fórmula**, con el
+  texto del pliego delante. Tu elección manda sobre la del guion y deja de valer si un guion posterior trae otra fórmula.
+  Si el pliego pone una parte del precio, la cuenta es sobre lo que se oferta. Los puntos solo salen aquí: ni en los
+  documentos ni para Hermes. Debajo, **Lo que Hermes comprobó** (plegado) y **lo que no
   pudo comprobar** (abierto, con «Lo he comprobado» fila a fila).
 - **Detalle de la oferta** (Guion, Decisiones, Equipo, Memoria y Documentos), en la Oferta
   debajo del asistente, un apartado a la vista. Cerrarlo no pierde lo

@@ -3,7 +3,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { z } from 'zod';
 import { fail, ok, type Result } from '../../../nucleo/result.js';
-import type { FuenteId } from './fuentes.js';
+import type { FuenteCodice } from './fuentes.js';
 
 export type Borrada = { atomId: string; cuando: string; motivo: string | null };
 
@@ -87,17 +87,20 @@ const Feed = z.looseObject({
     .default([]),
 });
 
-export function idAtomValido(fuente: FuenteId, id: string): boolean {
-  const coleccion = fuente === 'perfiles' ? 'licitacionesPerfilContratante' : 'PlataformasAgregadasSinMenores';
-  return (
-    id.startsWith(`https://contrataciondelestado.es/sindicacion/${coleccion}/`) &&
-    /^https:\/\/[^/]+\/sindicacion\/[^/]+\/\d+$/.test(id)
-  );
+// Madrid numera sus entradas en la colección con la que las entrega a la PLACSP.
+const COLECCION: Record<FuenteCodice, string> = {
+  perfiles: 'https://contrataciondelestado.es/sindicacion/licitacionesPerfilContratante/',
+  agregadas: 'https://contrataciondelestado.es/sindicacion/PlataformasAgregadasSinMenores/',
+  madrid: 'https://agregacion.contrataciondelsectorpublico.gob.es/coleccion/licitaciones/121/entry/',
+};
+
+export function idAtomValido(fuente: FuenteCodice, id: string): boolean {
+  return id.startsWith(COLECCION[fuente]) && /^\d+$/.test(id.slice(COLECCION[fuente].length));
 }
 
 type PaginaAtom = { entradas: string[]; bajas: Borrada[]; siguiente: string | null };
 
-export function leerPaginaAtom(fuente: FuenteId, xml: string): Result<PaginaAtom> {
+export function leerPaginaAtom(fuente: FuenteCodice, xml: string): Result<PaginaAtom> {
   const invalida = fail<PaginaAtom>(
     'atom_invalido',
     'El documento Atom está incompleto o tiene un formato inesperado.',

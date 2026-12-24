@@ -31,7 +31,8 @@ const { dbLicitaciones, cerrarDbLicitaciones } = await import('../../src/dominio
 const { guardarLicitacion } = await import('../../src/dominios/licitaciones/store.js');
 const { elegirLotesInteres } = await import('../../src/dominios/licitaciones/oportunidades.js');
 const { GuionEntrada, guionVigente, proponerGuion } = await import('../../src/dominios/licitaciones/oferta/guion.js');
-const { guardarDecisiones } = await import('../../src/dominios/licitaciones/oferta/decisiones.js');
+const { decisionesDe, guardarDecisiones } = await import('../../src/dominios/licitaciones/oferta/decisiones.js');
+const { guardarSeccion } = await import('../../src/dominios/licitaciones/oferta/decisionesSecciones.js');
 const { cambiarDocumento, documentosDe } = await import('../../src/dominios/licitaciones/oferta/documentos.js');
 const {
   comprobacionesDelPaquete,
@@ -48,6 +49,14 @@ const { faltaDePreparacion } = await import('../../src/dominios/licitaciones/ofe
 const { NuevaPropuesta, borrarPropuesta, registrarPropuesta } =
   await import('../../src/dominios/licitaciones/propuestas/registro.js');
 const { copiarPaquetesPresentados } = await import('../../src/dominios/licitaciones/presentadas.js');
+const { aplicarAccionBloqueo } = await import('../../src/dominios/licitaciones/oferta/comprobacionesBloqueos.js');
+const { hojaDeDatos } = await import('../../src/dominios/licitaciones/oferta/hojaDatos.js');
+const { contextoPrecio } = await import('../../src/dominios/licitaciones/oferta/contextoPrecio.js');
+const { estadoOferta } = await import('../../src/dominios/licitaciones/oferta/rutas.js');
+const { ofertaParaAgente } = await import('../../src/dominios/licitaciones/oferta/ofertaAgente.js');
+const { ConsultaOferta } = await import('../../src/dominios/licitaciones/oferta/ofertaAgente.js');
+const { preciosSugeridos } = await import('../../src/dominios/licitaciones/oferta/precioSugerido.js');
+const { OpcionesPrecios, preciosDeLicitacion } = await import('../../src/dominios/licitaciones/precios/index.js');
 const { comprobadoDelPaquete, textoInstrucciones, valoresATeclear } =
   await import('../../src/dominios/licitaciones/oferta/paqueteTextos.js');
 
@@ -913,4 +922,216 @@ test('should_leave_out_empty_check_blocks_and_count_a_single_file', () => {
     }),
     ['Firma en blanco en 1 archivo'],
   );
+});
+
+// El guion solo leyó la bolsa de horas (80 h × 25 € = 2.000 €) de un lote de 20.000 €.
+async function casoConDescuadre(id: string): Promise<void> {
+  await casoC(id);
+  const g = guionVigente(db, id)!;
+  const oferta = {
+    ...g.datos.ofertas_economicas![0]!,
+    precios_unitarios: [{ concepto: 'Bolsa de horas', unidad: 'hora', maximo: 25, cantidad: 80 }],
+  };
+  db.prepare('UPDATE guiones SET datos = ? WHERE id = ?').run(
+    JSON.stringify({ ...g.datos, ofertas_economicas: [oferta] }),
+    g.id,
+  );
+  const d = JSON.parse(
+    (db.prepare('SELECT datos FROM decisiones_oferta WHERE licitacion_id = ?').get(id) as { datos: string }).datos,
+  );
+  d.ofertas = [
+    { lote: '3', pendiente: false, importe: null, unitarios: [{ concepto: 'Bolsa de horas', precio: 22.5 }] },
+  ];
+  db.prepare('UPDATE decisiones_oferta SET datos = ? WHERE licitacion_id = ?').run(JSON.stringify(d), id);
+}
+
+const importeDeHoja = (id: string) =>
+  hojaDeDatos(db, nucleo().db, id).data!.campos.find((x) => x.etiqueta === 'Importe sin impuestos');
+const valoresDe = (ruta: string) => fs.readFileSync(path.join(enDisco(ruta), 'VALORES_A_TECLEAR.md'), 'utf8');
+
+test('should_not_let_an_incomplete_total_out_until_the_mismatch_is_accepted', async () => {
+  // Arrange
+  const id = 'p-casoC-60';
+  await casoConDescuadre(id);
+
+  // Act: sin resolver
+  const antes = (await generarPaquete(c(), id, AHORA)).data!;
+  const registro = (await estadoPaquete(db, raicesActuales(), id, AHORA)).data!.registro;
+
+  // Assert: ni la hoja, ni los valores, ni el registro dan 1.800 €; el precio por hora sí sale
+  assert.equal(importeDeHoja(id)?.falta, true);
+  assert.match(hojaDeDatos(db, nucleo().db, id).data!.avisos.join(' '), /no suma el presupuesto \(lote 3\)/);
+  assert.match(valoresDe(antes.ruta), /Precio por hora\*\*: 22,50 €/);
+  assert.match(valoresDe(antes.ruta), /Importe total sin impuestos\*\*: PENDIENTE/);
+  assert.doesNotMatch(valoresDe(antes.ruta), /1\.800/);
+  assert.equal(registro[0]!.importe_ofertado, null);
+  assert.ok(antes.manifiesto.comprobaciones.some((x) => x.tipo === 'precio' && x.gravedad === 'bloquea'));
+
+  // Act: la persona lo acepta con su motivo
+  const r = aplicarAccionBloqueo(db, id, 'guion_desglose:3', {
+    accion: 'aceptar_riesgo',
+    motivo: 'La bolsa es lo único que se factura.',
+  });
+  const despues = (await generarPaquete(c(), id, AHORA + 60_000)).data!;
+
+  // Assert
+  assert.equal(r.error, null, r.error?.message);
+  assert.match(importeDeHoja(id)!.valor!, /^1\.800,00/);
+  assert.match(valoresDe(despues.ruta), /Importe total sin impuestos\*\*: 1\.800,00 €/);
+  assert.equal(despues.manifiesto.comprobaciones.filter((x) => x.tipo === 'precio').length, 0);
+});
+
+test('should_never_tell_agents_the_amounts_of_the_mismatch', async () => {
+  const id = 'p-casoC-61';
+  await casoConDescuadre(id);
+
+  const fila = comprobacionesDe(db, nucleo().db, id).data!.bloqueos.find((b) => b.clave === 'guion_desglose:3')!;
+  const agente = JSON.stringify(await paqueteParaAgente(db, raicesActuales(), id));
+
+  assert.doesNotMatch(fila.titulo, /\d{2,}|€/);
+  assert.doesNotMatch(agente, /1\.?800|22[.,]5/);
+});
+
+// La parte que faltaba, dicha por una persona en la Revisión: se guarda con el precio del lote.
+function resolver(id: string, cambios: Record<string, unknown>) {
+  const v = decisionesDe(db, id)!;
+  const valor = v.datos.ofertas.map((o) => ({ ...o, ...cambios }));
+  const r = guardarSeccion(db, nucleo().db, id, 'precio', { version: v.version, valor });
+  assert.equal(r.error, null, r.error?.message);
+}
+const filaDesglose = (id: string) =>
+  comprobacionesDe(db, nucleo().db, id).data!.bloqueos.find((b) => b.clave === 'guion_desglose:3');
+
+test('should_give_the_whole_total_once_the_missing_part_is_marked_as_fixed_by_the_tender', async () => {
+  const id = 'p-casoC-62';
+  await casoConDescuadre(id);
+  assert.ok(filaDesglose(id));
+
+  resolver(id, { ajuste: { tipo: 'fija', concepto: 'Componente fijo', importe: 18_000 } });
+
+  assert.equal(filaDesglose(id), undefined);
+  assert.match(importeDeHoja(id)!.valor!, /^19\.800,00/);
+  const campos = hojaDeDatos(db, nucleo().db, id).data!.campos;
+  assert.match(campos.find((x) => x.etiqueta === 'Parte fija · Componente fijo')!.valor!, /^18\.000,00/);
+  assert.match(
+    campos.find((x) => x.etiqueta === 'Baja sobre el presupuesto')!.valor!,
+    /^1,00 % \(importe máximo 20\.000,00/,
+  );
+  const [registro] = (await estadoPaquete(db, raicesActuales(), id, AHORA)).data!.registro;
+  assert.equal(registro!.importe_ofertado, 19_800);
+  assert.equal(registro!.presupuesto, 20_000);
+  assert.equal(registro!.precio_unitario, null, 'con partes fijas, el precio por hora no es el del contrato');
+});
+
+test('should_offer_a_single_amount_once_the_missing_part_is_marked_as_offered_too', async () => {
+  const id = 'p-casoC-63';
+  await casoConDescuadre(id);
+
+  resolver(id, {
+    ajuste: { tipo: 'ofertada', concepto: 'Componente fijo', importe: 18_000 },
+    importe: 18_000,
+    unitarios: [],
+  });
+
+  assert.equal(filaDesglose(id), undefined);
+  assert.match(importeDeHoja(id)!.valor!, /^18\.000,00/);
+  const campos = hojaDeDatos(db, nucleo().db, id).data!.campos;
+  assert.match(campos.find((x) => x.etiqueta === 'Precio por hora · Bolsa de horas')!.valor!, /^22,50/);
+  const [registro] = (await estadoPaquete(db, raicesActuales(), id, AHORA)).data!.registro;
+  assert.equal(registro!.importe_ofertado, 18_000);
+  assert.equal(registro!.presupuesto, 20_000);
+});
+
+// Lo que se oferta es una comisión del 0 al 10 %, no un importe.
+async function casoEnPorcentaje(id: string, porcentaje: number): Promise<void> {
+  await casoC(id);
+  const g = guionVigente(db, id)!;
+  const comision = { concepto: 'Comisión de agencia', minimo: 0, maximo: 10, decimales: 0, gana: 'menor', base: null };
+  const oferta = { ...g.datos.ofertas_economicas![0]!, precios_unitarios: [], porcentaje: comision };
+  db.prepare('UPDATE guiones SET datos = ? WHERE id = ?').run(
+    JSON.stringify({ ...g.datos, ofertas_economicas: [oferta] }),
+    g.id,
+  );
+  resolver(id, { importe: null, unitarios: [], pendiente: false, porcentaje, coste_estimado: 50 });
+}
+
+test('should_put_the_percentage_in_every_document_and_no_amount_in_euros', async () => {
+  const id = 'p-casoC-64';
+  await casoEnPorcentaje(id, 2);
+
+  const paquete = (await generarPaquete(c(), id, AHORA)).data!;
+  const hoja = hojaDeDatos(db, nucleo().db, id).data!;
+  const [registro] = (await estadoPaquete(db, raicesActuales(), id, AHORA)).data!.registro;
+
+  const etiquetas = hoja.campos.filter((x) => x.grupo === 'Oferta').map((x) => x.etiqueta);
+  assert.equal(hoja.campos.find((x) => x.etiqueta === 'Porcentaje ofertado · Comisión de agencia')!.valor, '2 %');
+  assert.ok(!etiquetas.some((x) => /importe|cuota|total|baja/i.test(x)), etiquetas.join(' · '));
+  assert.match(hoja.avisos.join(' '), /va el porcentaje, nunca una cifra en euros/);
+  assert.match(valoresDe(paquete.ruta), /Comisión de agencia\*\*: 2 % \(dos por ciento\)/);
+  assert.doesNotMatch(valoresDe(paquete.ruta), /€|Importe total/);
+  assert.equal(paquete.manifiesto.comprobaciones.filter((x) => x.tipo === 'precio').length, 0);
+  assert.deepEqual(registro, {
+    lote: '3',
+    importe_ofertado: null,
+    presupuesto: null,
+    unidad: null,
+    precio_unitario: null,
+    porcentaje: { concepto: 'Comisión de agencia', valor: 2 },
+  });
+});
+
+test('should_take_zero_percent_as_decided_with_no_suggested_price_margin_or_scenarios', async () => {
+  const id = 'p-casoC-65';
+  await casoEnPorcentaje(id, 0);
+
+  const claves = comprobacionesDe(db, nucleo().db, id).data!.bloqueos.map((b) => b.clave);
+  const mercado = preciosDeLicitacion(db, id, OpcionesPrecios.parse({ lote: '3' }), 1).data!;
+
+  assert.ok(!claves.some((k) => /^precio/.test(k)), claves.join(', '));
+  assert.deepEqual(preciosSugeridos(db, id, ['3'], 1), { 3: null });
+  assert.equal(contextoPrecio(db, id, '3').data!.un_licitador, null);
+  assert.deepEqual([mercado.en_porcentaje, mercado.escenarios], [true, null]);
+});
+
+test('should_never_tell_agents_the_offered_percentage', async () => {
+  const id = 'p-casoC-66';
+  await casoEnPorcentaje(id, 7);
+  await generarPaquete(c(), id, AHORA);
+
+  const agente = JSON.stringify(await paqueteParaAgente(db, raicesActuales(), id));
+
+  assert.doesNotMatch(agente, /\b7 %|siete por ciento/);
+});
+
+test('should_serve_the_formula_of_the_points_and_obey_the_one_a_person_saves_without_telling_agents', async () => {
+  const id = 'p-casoC-67';
+  await casoC(id);
+  const g = guionVigente(db, id)!;
+  const { formula } = g.datos.ofertas_economicas![0]!;
+  const deHermes = { forma: 'proporcional', puntos: 60, tope_baja: null };
+  const oferta = { ...g.datos.ofertas_economicas![0]!, puntuacion: deHermes };
+  const conPuntuacion = { ...GUION, id, ofertas_economicas: [oferta] };
+  assert.equal((await proponerGuion(db, GuionEntrada.parse(conPuntuacion), 'licitaciones')).error, null);
+  const vigente = () => estadoOferta(id).data!.puntuacion_precio['3']!;
+  const precio = () => decisionesDe(db, id)!.datos.ofertas.find((o) => o.lote === '3')!.importe;
+
+  // Act
+  const antes = vigente();
+  resolver(id, { puntuacion: { forma: 'tope_de_baja', puntos: 55, tope_baja: 0.2, formula } });
+  const despues = vigente();
+
+  // Assert
+  assert.deepEqual([antes.puntuacion, antes.origen], [deHermes, 'hermes']);
+  assert.deepEqual(despues.puntuacion, { forma: 'tope_de_baja', puntos: 55, tope_baja: 0.2 });
+  assert.equal(despues.origen, 'persona');
+  assert.equal(precio(), 18_000, 'elegir la fórmula no toca el precio');
+  const agente = ofertaParaAgente(
+    db,
+    nucleo().db,
+    ConsultaOferta.parse({ id, secciones: ['estado', 'decisiones'] }),
+    true,
+    AHORA,
+  );
+  assert.equal(agente.error, null);
+  assert.doesNotMatch(JSON.stringify(agente.data), /tope_de_baja|"puntos":55|18\.?000/);
 });

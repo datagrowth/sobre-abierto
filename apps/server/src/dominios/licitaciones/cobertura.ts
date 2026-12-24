@@ -36,7 +36,7 @@ export function semanasCerradas(hoy: string, n = SEMANAS_AUDITORIA): string[] {
   return Array.from({ length: n }, (_, i) => sumarDias(ultima, -7 * (n - 1 - i)));
 }
 
-type Fila = { fuente: string; nuts: string | null; cpvs: string; titulo: string; datos: string };
+type Fila = { fuente: string | null; nuts: string | null; cpvs: string; titulo: string; datos: string };
 type Cuenta = { agregadas: number; perfiles: number };
 
 function comunidadDe(nuts: string | null): string {
@@ -53,12 +53,15 @@ function lotesDe(datos: string): { cpvs: string[] }[] {
 function contarSemana(db: Db, sector: Sector, lunes: string): Map<string, Cuenta> {
   const filas = db
     .prepare(
-      `SELECT fuente, nuts, cpvs, titulo, datos FROM licitaciones
-    WHERE publicada_en >= ? AND publicada_en < ?`,
+      `SELECT CASE WHEN fuente IN ('perfiles', 'agregadas') THEN fuente ELSE (SELECT x.fuente FROM licitacion_fuentes x
+        WHERE x.licitacion_id = licitaciones.id AND x.fuente IN ('perfiles', 'agregadas') LIMIT 1) END AS fuente,
+      nuts, cpvs, titulo, datos FROM licitaciones WHERE publicada_en >= ? AND publicada_en < ?`,
     )
     .all(lunes, sumarDias(lunes, 7)) as Fila[];
   const cuentas = new Map<string, Cuenta>();
   for (const f of filas) {
+    // Lo que solo ha traído otra fuente no lo ha dado la PLACSP, que es lo que se audita.
+    if (!f.fuente) continue;
     const l = { titulo: f.titulo, cpvs: f.cpvs.split(',').filter(Boolean), lotes: lotesDe(f.datos) };
     if (!esDelSector(sector, l as Parameters<typeof esDelSector>[1])) continue;
     const c = cuentas.get(comunidadDe(f.nuts)) ?? { agregadas: 0, perfiles: 0 };
@@ -82,20 +85,38 @@ export function ultimaCobertura(db: Db): string | null {
   return (db.prepare('SELECT MAX(calculada_en) AS u FROM cobertura_semanal').get() as { u: string | null }).u;
 }
 
+// En la transacción que guarda una versión recuperada: la semana de publicación puede
+// ser mucho anterior a la de actualización. Conservarla incluso si todavía está abierta.
+export function marcarSemanaCoberturaPendiente(db: Db, fecha: string | null): void {
+  const dia = fecha?.slice(0, 10);
+  if (!dia || !z.iso.date().safeParse(dia).success) return;
+  db.prepare('INSERT OR IGNORE INTO cobertura_semanas_pendientes (semana) VALUES (?)').run(lunesDe(dia));
+}
+
 /**
- * Cuenta las últimas semanas cerradas si falta la más reciente. Con lo ya guardado no hace nada:
+ * Cuenta las últimas semanas cerradas si falta la más reciente y las afectadas por recuperación.
+ * La cola durable se despacha por tandas de cuatro semanas, sin quitar las aún abiertas:
  * se puede llamar en cada vuelta del radar. Devuelve las semanas contadas.
  */
 export function vueltaCobertura(db: Db, ms = Date.now()): string[] {
   const ahora = horaLocalEspana(ms);
   const semanas = semanasCerradas(ahora.slice(0, 10));
   const hecha = db.prepare('SELECT 1 FROM cobertura_semanal WHERE semana = ? LIMIT 1').get(semanas.at(-1));
-  if (hecha) return [];
-  const sector = sectorActual(db, false);
-  db.transaction(() => {
-    for (const s of semanas) guardarSemana(db, s, contarSemana(db, sector, s), ahora);
+  return db.transaction(() => {
+    const pendientes = db
+      .prepare('SELECT semana FROM cobertura_semanas_pendientes WHERE semana < ? ORDER BY semana LIMIT 4')
+      .pluck()
+      .all(lunesDe(ahora.slice(0, 10))) as string[];
+    const contar = [...new Set([...(hecha ? [] : semanas), ...pendientes])].sort();
+    if (!contar.length) return [];
+    const sector = sectorActual(db, false);
+    const quitar = db.prepare('DELETE FROM cobertura_semanas_pendientes WHERE semana = ?');
+    for (const s of contar) {
+      guardarSemana(db, s, contarSemana(db, sector, s), ahora);
+      quitar.run(s);
+    }
+    return contar;
   })();
-  return semanas;
 }
 
 export const AnotacionAutonomica = z.strictObject({

@@ -60,6 +60,8 @@ import { errorPublicoIngesta } from './erroresIngesta.js';
 import { herramientasLicitaciones } from './tools.js';
 import { revisarRequisitos } from './gonogo.js';
 import { resumenHistorico } from './historico.js';
+import { listarRecuperaciones } from './recuperacionIntervalos.js';
+import { huecosIngesta } from './huecosIngesta.js';
 import {
   aplicarFichasPendientes,
   encolarFichasAuto,
@@ -73,6 +75,7 @@ import { resumenRegeneracion, vueltaRegeneracion } from './fichaRegeneracion.js'
 import path from 'node:path';
 import type { OrigenMetricas } from '../../nucleo/hermes/metricas.js';
 import { fichasRecientes } from './fichaMetricas.js';
+import { prepararCalibracion } from './encajeCalibracion.js';
 import {
   instruccionesResumen,
   PayloadResumen,
@@ -161,7 +164,9 @@ import { registrarSincronizacionDocumentos } from './oferta/documentosSync.js';
 import { registrarEventosComprobaciones } from './oferta/comprobacionesEventos.js';
 import type { Db as DbNucleo } from '../../nucleo/db.js';
 import { syncEstado, type Db } from './store.js';
-import { FUENTES, type FuenteId } from './placsp/fuentes.js';
+import { FUENTES } from './placsp/fuentes.js';
+import type { ModoFuente } from '../../nucleo/config.js';
+import { ORIGINALES, RITMOS, type FuenteActiva } from './fuentes.js';
 
 // En cada vuelta: descartes automáticos, criba, carpetas de Conocimiento, pliegos, fichas, guiones y memorias de
 // la oferta, y resultado de las propuestas presentadas.
@@ -219,19 +224,19 @@ function contar(sql: string): Record<string, number> {
 
 // «al día» solo si de verdad llegan novedades: la fase «esperando» lo decía también
 // con la ingesta trayendo 0 entradas desde hacía un día. Se mira cada fuente con su ritmo
-// (FUENTES.sinNovedadesHoras): con la más reciente de las dos, un lote de agregadas de
+// (RITMOS.sinNovedadesHoras): con la más reciente de las dos, un lote de agregadas de
 // madrugada tapaba que perfiles llevaba dos días sin publicar.
 const HORA_MS = 3_600_000;
 const SEMANA_MS = 7 * 86_400_000;
 const MAX_FALLO_CRIBA = 0.2;
 
 export type AlertaOperacion =
-  | { motivo: 'ingesta_prefiltro_pendiente'; fuente: FuenteId; nombre: string; pendientes: number }
-  | { motivo: 'ingesta_sin_carga'; fuente: FuenteId; nombre: string }
-  | { motivo: 'ingesta_error'; fuente: FuenteId; nombre: string; detalle: string }
+  | { motivo: 'ingesta_prefiltro_pendiente'; fuente: FuenteActiva; nombre: string; pendientes: number }
+  | { motivo: 'ingesta_sin_carga'; fuente: FuenteActiva; nombre: string }
+  | { motivo: 'ingesta_error'; fuente: FuenteActiva; nombre: string; detalle: string }
   | {
       motivo: 'ingesta_recuperacion';
-      fuente: FuenteId;
+      fuente: FuenteActiva;
       nombre: string;
       desde: string | null;
       objetivo: string | null;
@@ -241,31 +246,40 @@ export type AlertaOperacion =
   | {
       motivo: 'ingesta_sin_novedades';
       desde: string;
-      fuente: FuenteId;
+      fuente: FuenteActiva;
       nombre: string;
       horas: number;
       al_dia: string[];
     }
   | { motivo: 'criba_con_fallos'; fallidos: number; total: number };
 
-const fuentesIngesta = Object.values(FUENTES).map((f) => f.id);
+const FUENTES_PLACSP: FuenteActiva[] = Object.values(FUENTES).map((f) => f.id);
+const FUENTES_OPCIONALES = [...ORIGINALES, 'boe'] as const;
+const enModo = (modo: ModoFuente) => FUENTES_OPCIONALES.filter((f) => nucleo().config.licitaciones.fuentes[f] === modo);
+const fuentesActivas = (): FuenteActiva[] => [...FUENTES_PLACSP, ...enModo('comparar'), ...enModo('activa')];
 
-function leerFuentes(db: Db) {
+export function leerFuentes(db: Db, activas = FUENTES_PLACSP) {
+  // CROSS JOIN obliga a empezar por los pendientes, que casi siempre son cero: sin él, SQLite recorre todas las
+  // licitaciones, y la web pide el estado cada pocos segundos.
   const pendientes = db
     .prepare(
       `SELECT l.fuente, COUNT(*) AS n FROM ingesta_efectos_pendientes p
-    JOIN licitaciones l ON l.id = p.licitacion_id GROUP BY l.fuente`,
+    CROSS JOIN licitaciones l ON l.id = p.licitacion_id GROUP BY l.fuente`,
     )
     .all() as { fuente: string; n: number }[];
-  return fuentesIngesta.map((fuente) => ({
+  return activas.map((fuente) => ({
     ...syncEstado(db, fuente),
     fuente,
     pendientes_prefiltro: pendientes.find((p) => p.fuente === fuente)?.n ?? 0,
   }));
 }
 
-/** La cobertura común solo llega hasta la menor marca confirmada de todas las fuentes. */
-export function alDiaHasta(db: Db, fuentes = leerFuentes(db)): string | null {
+/**
+ * La cobertura común solo llega hasta la menor marca confirmada de las dos fuentes de la PLACSP. Las demás no cuentan:
+ * repiten una parte de lo que publica la PLACSP, así que ni la sustituyen ni le quitan lo que ya se tiene.
+ */
+export function alDiaHasta(db: Db, todas = leerFuentes(db)): string | null {
+  const fuentes = todas.filter((f) => FUENTES_PLACSP.includes(f.fuente));
   const ms = Math.min(...fuentes.map((f) => Date.parse(f.hasta ?? '')));
   if (!Number.isFinite(ms) || fuentes.some((f) => f.cobertura_desde && Date.parse(f.cobertura_desde) > ms)) return null;
   return new Date(ms).toISOString();
@@ -287,7 +301,7 @@ function cribaConFallos(db: Db, ahoraMs: number, pedidaEn: string | null): Alert
 }
 
 function alertaFuente(f: ReturnType<typeof leerFuentes>[number], ahoraMs: number): AlertaOperacion | null {
-  const { corto: nombre, sinNovedadesHoras: horas } = FUENTES[f.fuente];
+  const { corto: nombre, sinNovedadesHoras: horas } = RITMOS[f.fuente];
   const origen = { fuente: f.fuente, nombre };
   if (f.recuperacion) {
     const { desde, objetivo, estado, motivo } = f.recuperacion;
@@ -327,7 +341,7 @@ export function alertasOperacion(
     for (const f of fuentes) {
       const alerta = alertaFuente(f, ahoraMs);
       if (alerta) out.push(alerta);
-      const nombre = FUENTES[f.fuente].corto;
+      const nombre = RITMOS[f.fuente].corto;
       if (esperando && f.pendientes_prefiltro > 0) {
         out.push({
           motivo: 'ingesta_prefiltro_pendiente',
@@ -402,7 +416,7 @@ export function estadoPublicoIngesta(db: Db, fuentes = leerFuentes(db)) {
 export function estadoLicitaciones(): Record<string, unknown> {
   const { config } = nucleo();
   const db = dbLicitaciones();
-  const fuentes = leerFuentes(db);
+  const fuentes = leerFuentes(db, fuentesActivas());
   const ingesta = estadoPublicoIngesta(db, fuentes);
   return {
     activo: config.licitaciones.activo,
@@ -444,6 +458,8 @@ export function estadoLicitaciones(): Record<string, unknown> {
       desde_por_defecto: config.licitaciones.historicoDesde,
       guarda_todo: config.licitaciones.historicoTodo,
     },
+    huecos_ingesta: huecosIngesta(db),
+    recuperaciones_intervalos: listarRecuperaciones(db),
     carpetas: estadoCarpetas(),
   };
 }
@@ -932,6 +948,8 @@ export function iniciarLicitaciones(): void {
   repararPliegosGuardados().catch((err: unknown) =>
     log.warn('reparación de ZIP guardados como PDF fallida', { error: errorMessage(err) }),
   );
+  // Para que quien abra Oportunidades después de un reinicio no espere a la calibración.
+  prepararCalibracion(dbLicitaciones());
   if (!config.licitaciones.activo) {
     log.info('ingesta de licitaciones desactivada (LICITACIONES_ACTIVO=0)');
     setInterval(() => {
@@ -940,9 +958,13 @@ export function iniciarLicitaciones(): void {
     return;
   }
   const { maxPaginas, syncMinutos, historicoTodo } = config.licitaciones;
-  iniciarIngesta({ dataDir: config.dataDir, fuentes: fuentesIngesta, maxPaginas, syncMinutos, historicoTodo }, () => {
-    programarCriba();
-  });
+  const comparar = enModo('comparar');
+  iniciarIngesta(
+    { dataDir: config.dataDir, fuentes: fuentesActivas(), maxPaginas, syncMinutos, historicoTodo, comparar },
+    () => {
+      programarCriba();
+    },
+  );
   setInterval(() => {
     vuelta().catch((err: unknown) => log.error('vuelta fallida', { error: errorMessage(err) }));
   }, VUELTA_MS).unref();

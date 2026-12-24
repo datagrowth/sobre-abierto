@@ -6,6 +6,156 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Añadido
+
+- **Pestaña «Proveedores» en la Biblioteca**: a quién pedir cada cosa, agrupado por caso (el tema o la necesidad que cubre), con qué
+  ofrece, precio orientativo, enlace, contacto y notas. Se filtra por caso y se busca. Cada proveedor es una nota de Drive con el
+  tipo nuevo `proveedor`: se añade desde la web o a mano, con una plantilla. Las notas sin tipo que ya estén en la carpeta
+  «Proveedores» de Conocimiento pasan a ser de este.
+- **El buscador de Oportunidades explica por qué no sale algo**: si está en otra pestaña o en el Pipeline, qué filtro la dejó
+  fuera (los de la pantalla y los de Ajustes, por separado), si ya cerró o si no hay ninguna guardada. Antes solo decía que no
+  había nada.
+- **Añadir a mano una licitación que no trae ninguna fuente**, desde Oportunidades. Primero busca si ya está guardada, por su
+  enlace o su expediente. Entra en Por revisar con la marca «añadida a mano» y, si después llega por una fuente oficial con el
+  mismo enlace, queda una sola con los datos oficiales y el trabajo hecho. Hasta entonces, lo escrito se corrige en su ficha.
+- **Días sospechosos, en Ajustes › Fuentes y filtros**: los laborables de los últimos 90 días en que una fuente de la PLACSP trajo
+  muchas menos licitaciones de lo normal. La aplicación pide sola su recuperación y, además, relee cada mes una vez al cerrar.
+  Hasta ahora, un hueco que la ingesta no hubiera registrado solo se descubría buscando a mano. Al actualizar se releen los
+  meses cerrados de los últimos 90 días, unos seis archivos.
+- La recuperación de intervalos dice por dónde va cada descarga («Descargando: 120 MB de 400 MB») con la hora del último avance.
+  Antes, mientras bajaba el archivo de un mes, todos los contadores estaban a 0 y parecía un fallo.
+- **Subir la memoria presentada desde la tarjeta del Pipeline**, sin entrar en la pestaña Oferta de la ficha. Si el pliego pide una
+  memoria por lote, primero se elige el lote.
+- **Ordenar Oportunidades por encaje o por cierre** pulsando la cabecera. Ordena toda la lista, no solo las 50 primeras, y el
+  CSV sale en el mismo orden. Las cabeceras que ordenan llevan una flecha antes de pulsarlas, también en las demás listas.
+- **Columna «Temática» en Oportunidades**, de 0 a 100: cuánto se parece el tema a lo que hemos presentado, por el título y el CPV y
+  sin la opinión de Hermes. Se puede ordenar por ella, dice a qué oferta nuestra se parece más y sale en el CSV.
+- **Desiertas, por parecido**: la columna «Temática» también está en Desiertas, y salen primero las que más se parecen a lo que
+  hemos presentado. Pulsando «Fecha» se vuelve al orden de antes, y con «Temática mínima» se quitan las que se parecen poco. El
+  resumen por correo no cambia.
+- **Encaje de una desierta**: una columna dice qué encaje tendríamos en ese contrato con nuestros datos de hoy, y al pulsarla se ve
+  cómo sale en puntos. Cuenta el tema, la solvencia, la economía, el historial y el hueco que dejó: más si no se presentó nadie o si
+  al órgano se le quedan desiertos varios. El encaje de Oportunidades no cambia.
+- **Seguimiento del contacto con el órgano de una desierta**: sin contactar, contactado, respondió, invitados o descartada, con
+  quién y cuándo, una nota corta y un filtro. Si ya se contactó con ese órgano por otra desierta, la fila lo avisa. La aplicación
+  no envía nada, y lo apuntado no llega a Hermes ni al resumen por correo.
+- **Aviso de posible duplicada** cuando la añadida a mano y una oficial tienen el mismo expediente y un órgano parecido, pero no
+  el mismo enlace. Una persona las une en una sola, sin perder el trabajo hecho, o dice que son distintas.
+
+### Cambiado
+
+- El botón de la carpeta en las tarjetas del Pipeline dice «Drive»: abre la carpeta y no sirve para subir archivos.
+- **El desglose del encaje, en puntos**: cada criterio dice los que consigue sobre su máximo («21 de 30») y el total explica el
+  encaje, también cuando falta algún dato o hay un excluyente que no cumplimos. Antes salían el peso y una nota de 0 a 100, que
+  no eran los puntos. La elegibilidad dice «Cumple», «Por confirmar» o «Tope 20». El encaje no cambia.
+- En el desglose del encaje, el criterio «Temática» pasa a llamarse «Tema y opinión de Hermes», para no confundirlo con la columna
+  nueva. Se calcula igual.
+
+### Corregido
+
+- En la recuperación de intervalos ya no sale «próximo intento» con una hora que ya ha pasado: dice que está en cola. Al reintentar
+  un mes tampoco sigue saliendo el error del intento anterior, y un fallo al apuntar el avance ya no tira la descarga.
+- Con menos de 5 ofertas resueltas, el historial ya no cuenta en el encaje. Antes contaba desde la primera, y si las pocas que
+  había eran perdidas o excluidas restaba en todas las licitaciones, también en las de órganos a los que nunca se ha ofertado.
+  Ahora sale «sin datos», con las que hay («3 de 5»), y su peso se reparte. Los lotes de una licitación cuentan como una.
+- El Pipeline marca las ofertas que se han quedado sin presentar: con el plazo pasado, la tarjeta de «En preparación» o «Lista para
+  firmar» dice «Plazo vencido» con la fecha y ofrece registrar la presentación o descartarla. Antes seguía ahí como si nada.
+- En un procedimiento en dos fases, el cierre que enseñan y ordenan las tarjetas y la Lista del Pipeline es el de la solicitud de
+  participación mientras siga abierta, como en Oportunidades. Su CSV la trae en una columna aparte.
+- Los filtros de Oportunidades ya no se meten en la tabla: con un CPV o una palabra larga, toda la columna se ensanchaba. Ahora
+  el texto que no cabe se corta con «…», se lee entero al pasar el ratón y la «X» para quitarlo sigue a la vista.
+
+## [0.4.0] - 2026-12-22
+
+### Añadido
+
+- **Clave de origen de cada licitación**, sacada del enlace a su ficha en la PLACSP, la Comunidad de Madrid,
+  Cataluña o Euskadi. Es la base para reconocer el mismo expediente cuando llegue por más de una fuente. No activa fuentes
+  nuevas. La primera vez que arranca, rellena la clave de lo ya guardado.
+- **El BOE como fuente del radar**, apagada de serie (`LICITACIONES_FUENTE_BOE`). Trae las licitaciones que anuncian el
+  Estado y sus entidades aunque la PLACSP deje de publicar, y se completan solas cuando llegan sus datos. Con
+  `comparar` se leen los anuncios sin guardar licitaciones. Las formalizaciones no se leen, y lo que no se sabe leer
+  queda apuntado para revisarlo.
+- **Lo que anuncia el BOE, en Ajustes › Fuentes y filtros**: cuántos anuncios están ya en la PLACSP, cuántos solo en el
+  BOE y cuáles hay que revisar a mano. La ficha de cada licitación dice si la ha anunciado el BOE.
+- **La Comunidad de Madrid como fuente directa del radar**, apagada de serie (`LICITACIONES_FUENTE_MADRID`). Lee su
+  portal cada 15 minutos en vez de esperar a la copia diaria de la PLACSP, y sigue si ella se para. Si es el portal el que
+  no responde, manda la copia de la PLACSP hasta que vuelve. Ajustes › Fuentes y filtros dice qué licitaciones no están
+  en la PLACSP y con cuánto adelanto llegan, también en modo `comparar`.
+- **Cataluña como fuente directa del radar**, apagada de serie (`LICITACIONES_FUENTE_CATALUNA`). Lee cada día sus datos
+  abiertos de contratación: las licitaciones que la PLACSP no llega a recoger, los plazos ampliados y el presupuesto y los
+  CPV de cada lote. De las oportunidades en plazo lee además, de noche, los pliegos, y los criterios y la solvencia, que
+  la PLACSP no da de las catalanas.
+- **Euskadi como fuente directa del radar**, apagada de serie (`LICITACIONES_FUENTE_EUSKADI`). Lee cada 3 horas lo que está
+  abierto en la contratación pública de Euskadi, también lo que la PLACSP no recoge, y la ficha de cada licitación nueva o
+  cambiada: los CPV, los lotes, la hora del plazo, los pliegos con sus anexos y aclaraciones, y los criterios. Al
+  juntarla con la copia de la PLACSP, los lotes a los que esta da códigos propios se reconocen por su nombre, y un mismo
+  pliego con dos direcciones sale una vez.
+- **Una sola licitación aunque llegue por varias fuentes**: si comparten la clave de origen, los datos se juntan en la
+  que ya existía, con su id, su carpeta y su ficha. Manda la plataforma que publica el expediente y las demás completan
+  lo que no trae; las adjudicaciones no se cuentan dos veces. Si una fuente da el título en castellano y otra en otra
+  lengua oficial, vale el de castellano, que es en el que buscan los filtros.
+- **Registro de lo que tarda**: cada petición de la web que pasa de un segundo queda en el log del monitor («petición
+  lenta») con su ruta y lo que tardó, para saber qué pantalla va lenta. No lleva nombres, búsquedas ni contenidos.
+- **Aviso cuando el desglose del precio no suma el presupuesto**: si a las líneas que leyó Hermes les falta una parte del
+  contrato, la Revisión dice cuánto y el importe total no sale en los documentos, en los valores a teclear ni en el
+  registro hasta que alguien lo mira y lo acepta. Antes salía un total incompleto sin avisar.
+- **El total completo de la oferta**: el guion distingue lo que se oferta, lo que el pliego paga a precio cerrado y si se
+  pide un importe único para todo. El total, sin y con impuesto, se ve al escribir el precio y es el mismo en la hoja de
+  datos, los valores a teclear y el registro. Si a Hermes le faltó una parte, primero se le pide que vuelva a mirar el
+  pliego y, si sigue sin cuadrar, dos botones la resuelven con la diferencia ya calculada.
+- **Ofertas en porcentaje**, como una comisión de agencia: el porcentaje se escribe y se guarda como tal, con el mínimo, el
+  máximo y los decimales del pliego, y llega así a la hoja de datos, los valores a teclear y el registro. El 0 % vale como
+  oferta. Al escribirlo se ve lo que se ingresaría como mucho. Antes solo se podía guardar un importe en euros.
+- **Los puntos del precio mientras lo escribes**: exactos si la fórmula no depende de los demás y, si depende, según lo que
+  oferte la mejor rival, con las bajas de contratos parecidos o con el importe que pongas. Hermes clasifica la fórmula y la
+  plataforma la contrasta con el texto del pliego: si no casan, no da puntos hasta que alguien la elija.
+
+### Corregido
+
+- **La plataforma ya no se queda congelada varios segundos** al abrir Hoy, Oportunidades, Pipeline, la Mesa o una
+  oferta, ni después de guardar. Con cientos de miles de adjudicaciones, el histórico de precios se releía entero por
+  cada oferta y las veces que una barrera dejó fuera a la empresa se recontaban desde cero en cada pantalla; ahora se
+  guardan en memoria. También son inmediatos el estado de las fuentes y los usos de cada nota de la Biblioteca.
+- Mientras Hermes trabaja en una oferta o el radar trae licitaciones, la pantalla abierta ya no se vuelve a pedir entera
+  por cada aviso del servidor: los que llegan seguidos se juntan, con una recarga cada segundo y medio como mucho.
+- Abrir Oportunidades después de un reinicio, o cuando llevaba horas sin abrirse, ya no espera a que se recalcule si el
+  encaje ordena como decide la empresa: se prepara en segundo plano sin parar el servidor.
+- La Biblioteca cuenta también las ofertas de licitaciones de plataformas agregadas al decir en cuántas se ha usado
+  una nota; antes solo contaba las de perfiles de contratante.
+- El precio sugerido y el umbral de anormalidad salen también en la Revisión de un contrato sin lotes. Antes solo salían en
+  Decisiones.
+- Se reconocen más fórmulas de precio: las que llevan subíndices, las de los editores de ecuaciones y «oferta económica más
+  baja / oferta». Antes salían como «Fórmula de precio no reconocida».
+- Las licitaciones en dos fases (procedimiento restringido) entran en el radar mientras se pueda pedir participar. Antes
+  no salían hasta que se publicaba el plazo de la oferta, cuando ya solo podía presentarla quien lo había pedido.
+- Cuando la PLACSP vuelve a publicar un expediente agregado con otro número, se actualiza la licitación que ya había en
+  vez de crear otra y dejar la primera parada en su última fase. Las parejas ya guardadas no se juntan.
+- El plazo de la oferta ya no sale como «Solicitud de participación» en los contratos de una sola fase. Algunas
+  plataformas, como la de la Comunidad de Madrid, repiten la misma fecha en los dos campos; lo ya guardado se corrige al
+  arrancar.
+
+### Para actualizar
+
+- Reinicia Hermes con la cola quieta: cambian la herramienta del guion y su skill. `install.sh --actualizar` lo hace solo;
+  hasta entonces, los trabajos que la usan esperan sin gastar intentos.
+- Las cuatro fuentes nuevas llegan apagadas. Para probar una, pon su variable en `comparar` en el `.env`: Ajustes › Fuentes y
+  filtros dice qué traería sin guardar licitaciones. Con `1` se activa.
+- El primer arranque puede tardar unos segundos más: crea las tablas nuevas y rellena la clave de origen de lo ya guardado.
+- Los guiones ya hechos siguen valiendo. Para ofertar en porcentaje o ver las partes a precio cerrado hay que volver a
+  extraer el guion; para los puntos del precio basta con elegir la fórmula en la oferta.
+- Haz una copia antes, como siempre: si vuelves a la 0.3.0, esa versión no lee los guiones ni las decisiones de una oferta que
+  lleven datos nuevos (partes fijas, porcentaje o la fórmula de los puntos) y salen como si no estuvieran.
+
+## [0.3.0] - 2026-12-22
+
+### Añadido
+
+- **Recuperación de intervalos PLACSP** por fuente y días UTC, automática ante bloqueos de fechas conocidas
+  y solicitada por administradores. Reutiliza archivos oficiales, conserva progreso y procesa sus datos sin
+  filtro sectorial. Las instantáneas recuperadas no acreditan la continuidad del feed; la auditoría vuelve a
+  contar las semanas de publicación afectadas.
+
 ### Corregido
 
 - **Recuperación de la ingesta PLACSP por fuente**: el límite de páginas ya no da por cubierto un tramo
@@ -16,6 +166,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - Los cambios de las páginas quedan en una cola de prefiltro y revisión de lotes persistente, para que
   un fallo transitorio no deje licitaciones sin procesar. Las retiradas se conservan aunque lleguen antes
   del alta; una versión más antigua no puede reabrirlas ni generar avisos de cambio de estado.
+- Cada fuente tiene planificación y reintentos independientes; las solicitudes manuales durante una vuelta
+  conservan el turno pendiente. El histórico ordinario y una recuperación por archivos no compiten entre sí.
 
 ## [0.2.0] - 2026-12-21
 

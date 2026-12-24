@@ -5,18 +5,21 @@ import Database from 'better-sqlite3';
 import { nucleoFile } from '../../nucleo/db.js';
 import { claseNif, estadoNif, normalizarNif } from '../../nucleo/identidad.js';
 import { decodificarEntidades } from '../../nucleo/entidades.js';
+import type { Baja } from './fusion.js';
 import { VERSION_MAPPER, type LicitacionData } from './placsp/mapper.js';
 import { cpvsTexto, guardarClasificacion, rellenarClasificacion, SQL_CLASIFICACION } from './clasificacion.js';
 import { indexarTexto, rellenarBuscador, SQL_BUSCADOR } from './buscador.js';
 import { SQL_BUSQUEDAS } from './busquedasTabla.js';
 import { SQL_ACTAS_MERCADO } from './actasMercadoTabla.js';
+import { SQL_DUPLICADAS } from './duplicadasTabla.js';
 import { SQL_PREGUNTAS_PLIEGO } from './preguntasPliegoTabla.js';
 import { finContrato, guardarContratos, rellenarContratos, SQL_CONTRATOS } from './contratos.js';
 import { SQL_INDICES, SQL_RENOVACIONES } from './indices/tabla.js';
 import { condicionDesierta, SQL_DESIERTAS } from './desiertas/tabla.js';
+import { expedienteComparable, guardarClave, rellenarClaves, SQL_CLAVES } from './claves.js';
 import { detectarIncidencias, rellenarIncidencias, SQL_CALIDAD } from './calidad.js';
 import { rellenarParticipaciones, sembrarParticipaciones, SQL_PARTICIPACIONES } from './participaciones.js';
-import { RESULTADOS_ADJUDICADOS, RESULTADOS_DESIERTOS } from './placsp/codigos.js';
+import { CON_FASE_DE_SOLICITUD, RESULTADOS_ADJUDICADOS, RESULTADOS_DESIERTOS } from './placsp/codigos.js';
 import { normalizarOrgano, palabrasTexto } from './antecedentes/texto.js';
 import type { GuionBaseData } from './oferta/guion.js';
 import { lotesDeMemoria } from './oferta/memoriaLote.js';
@@ -59,6 +62,32 @@ CREATE INDEX IF NOT EXISTS licitaciones_sector ON licitaciones(actualizada_en, o
 -- El id Atom es único entre los feeds. Una retirada puede llegar antes que su entrada.
 CREATE TABLE IF NOT EXISTS licitaciones_bajas (
   atom_id TEXT PRIMARY KEY, cuando TEXT NOT NULL, motivo TEXT);
+-- Lo último que dijo cada fuente de una licitación que no viene solo de la PLACSP (observaciones.ts).
+CREATE TABLE IF NOT EXISTS licitacion_fuentes (
+  fuente TEXT NOT NULL, id_externo TEXT NOT NULL, licitacion_id TEXT NOT NULL, actualizada_en TEXT NOT NULL,
+  datos TEXT NOT NULL, mapper INTEGER, vista_en TEXT NOT NULL, PRIMARY KEY (fuente, id_externo));
+CREATE INDEX IF NOT EXISTS licitacion_fuentes_licitacion ON licitacion_fuentes(licitacion_id);
+CREATE INDEX IF NOT EXISTS licitacion_fuentes_externo ON licitacion_fuentes(id_externo);
+-- Los anuncios de licitación del BOE y qué se hizo con cada uno (boe/sincronizar.ts). estado: pendiente, comparado,
+-- guardado, o revisar si no se pudo leer solo (motivo).
+CREATE TABLE IF NOT EXISTS anuncios_boe (
+  id TEXT PRIMARY KEY, fecha TEXT NOT NULL, titulo TEXT NOT NULL, estado TEXT NOT NULL, motivo TEXT, clave TEXT,
+  organo_nif TEXT, expediente TEXT, fecha_limite TEXT, intentos INTEGER NOT NULL DEFAULT 0, actualizado_en TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS anuncios_boe_estado ON anuncios_boe(estado, fecha);
+-- Lo que traería una fuente que solo se compara (LICITACIONES_FUENTE_…=comparar). Se vacía al activarla.
+CREATE TABLE IF NOT EXISTS fuentes_comparadas (
+  fuente TEXT NOT NULL, id TEXT NOT NULL, clave TEXT, titulo TEXT NOT NULL, organo TEXT NOT NULL, url TEXT,
+  estado TEXT NOT NULL, fecha_limite TEXT, primera_en TEXT NOT NULL, PRIMARY KEY (fuente, id));
+-- Dónde está el detalle de cada licitación catalana y lo último que se leyó de él (cataluna/detalles.ts). publicacion: la
+-- vigente; leida: aquella de la que son los datos.
+CREATE TABLE IF NOT EXISTS detalles_cataluna (
+  uuid TEXT PRIMARY KEY, url TEXT NOT NULL, publicacion TEXT NOT NULL, leida TEXT, datos TEXT,
+  intentos INTEGER NOT NULL DEFAULT 0);
+-- Las licitaciones de Euskadi que se siguen y su ficha (euskadi/fichas.ts). version: la vigente según la API; leida: aquella
+-- con la que se leyó la ficha; datos: lo que da la API.
+CREATE TABLE IF NOT EXISTS fichas_euskadi (
+  expediente TEXT PRIMARY KEY, version TEXT NOT NULL, leida TEXT, datos TEXT NOT NULL,
+  intentos INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS adjudicaciones (
   licitacion_id TEXT NOT NULL, lote TEXT NOT NULL, resultado TEXT, fecha TEXT, ofertas REAL,
   oferta_min REAL, oferta_max REAL, adjudicatario_nif TEXT, adjudicatario_nombre TEXT,
@@ -93,9 +122,27 @@ CREATE TABLE IF NOT EXISTS sync_estado (
 CREATE TABLE IF NOT EXISTS sync_paginas (
   fuente TEXT NOT NULL, url TEXT NOT NULL, huella TEXT NOT NULL, last_modified TEXT, mas_antigua INTEGER NOT NULL,
   PRIMARY KEY (fuente, url));
+CREATE TABLE IF NOT EXISTS ingesta_planificacion (
+  fuente TEXT PRIMARY KEY, proxima_ms INTEGER, no_antes_ms INTEGER NOT NULL DEFAULT 0, fallos INTEGER NOT NULL DEFAULT 0,
+  en_curso INTEGER NOT NULL DEFAULT 0, pedido INTEGER NOT NULL DEFAULT 0, atendido INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sync_rechazos (
   fuente TEXT NOT NULL, huella TEXT NOT NULL, PRIMARY KEY (fuente, huella));
 CREATE TABLE IF NOT EXISTS ingesta_efectos_pendientes (licitacion_id TEXT PRIMARY KEY);
+-- Un archivo recuperado es una instantánea del proveedor, no acredita continuidad del feed.
+CREATE TABLE IF NOT EXISTS recuperacion_intervalos (
+  id INTEGER PRIMARY KEY, fuente TEXT NOT NULL, desde TEXT NOT NULL, hasta TEXT NOT NULL,
+  motivo TEXT NOT NULL, pedido_en TEXT NOT NULL, UNIQUE(fuente, desde, hasta));
+CREATE TABLE IF NOT EXISTS recuperacion_piezas (
+  intervalo INTEGER NOT NULL REFERENCES recuperacion_intervalos(id), mes TEXT NOT NULL,
+  desde TEXT NOT NULL, hasta TEXT NOT NULL, estado TEXT NOT NULL, atoms_hechos INTEGER NOT NULL DEFAULT 0,
+  entradas INTEGER NOT NULL DEFAULT 0, guardadas INTEGER NOT NULL DEFAULT 0, bajas INTEGER NOT NULL DEFAULT 0,
+  errores INTEGER NOT NULL DEFAULT 0, intentos INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
+  bytes_total INTEGER, huella_zip TEXT, descargado_en TEXT, proximo_intento TEXT NOT NULL, actualizado_en TEXT NOT NULL, error TEXT,
+  PRIMARY KEY(intervalo, mes));
+CREATE INDEX IF NOT EXISTS recuperacion_pendientes ON recuperacion_piezas(estado, proximo_intento);
+-- Los días con muchas menos licitaciones de lo normal en la última revisión de cada fuente (huecosIngesta.ts); dias es JSON.
+CREATE TABLE IF NOT EXISTS huecos_ingesta (
+  fuente TEXT PRIMARY KEY, desde TEXT NOT NULL, hasta TEXT NOT NULL, revisada_en TEXT NOT NULL, dias TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS historico_estado (
   fuente TEXT NOT NULL, anio INTEGER NOT NULL, estado TEXT NOT NULL, piezas_total INTEGER NOT NULL,
   piezas_hechas INTEGER NOT NULL DEFAULT 0, atoms_hechos INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
@@ -106,6 +153,7 @@ CREATE TABLE IF NOT EXISTS historico_estado (
 CREATE TABLE IF NOT EXISTS cobertura_semanal (
   semana TEXT NOT NULL, comunidad TEXT NOT NULL, agregadas INTEGER NOT NULL, perfiles INTEGER NOT NULL,
   calculada_en TEXT NOT NULL, PRIMARY KEY (semana, comunidad));
+CREATE TABLE IF NOT EXISTS cobertura_semanas_pendientes (semana TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS carpetas_unicas (
   licitacion_id TEXT PRIMARY KEY, ruta TEXT NOT NULL, creada_en TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cobertura_autonomica (
@@ -263,7 +311,7 @@ CREATE TABLE IF NOT EXISTS oferta_hilo (
   id INTEGER PRIMARY KEY, licitacion_id TEXT NOT NULL, pregunta TEXT, autor TEXT NOT NULL, tipo TEXT NOT NULL,
   texto TEXT NOT NULL, datos TEXT, estado TEXT, creado_en TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS oferta_hilo_licitacion ON oferta_hilo(licitacion_id, id);
-${SQL_CLASIFICACION}${SQL_BUSCADOR}${SQL_BUSQUEDAS}${SQL_PARTICIPACIONES}${SQL_ACTAS_MERCADO}${SQL_CONTRATOS}${SQL_INDICES}${SQL_CALIDAD}${SQL_RENOVACIONES}${SQL_DESIERTAS}${SQL_PREGUNTAS_PLIEGO}`;
+${SQL_CLASIFICACION}${SQL_BUSCADOR}${SQL_BUSQUEDAS}${SQL_PARTICIPACIONES}${SQL_ACTAS_MERCADO}${SQL_CONTRATOS}${SQL_INDICES}${SQL_CALIDAD}${SQL_RENOVACIONES}${SQL_DESIERTAS}${SQL_PREGUNTAS_PLIEGO}${SQL_CLAVES}${SQL_DUPLICADAS}`;
 
 // Índices sobre columnas que añade la migración: van después de ella.
 // licitaciones_organo_norm y _dir3: antecedentes y comparables del mismo órgano cuando no
@@ -275,8 +323,10 @@ const INDICES_MIGRADOS = `CREATE INDEX IF NOT EXISTS adjudicaciones_organo ON ad
 CREATE INDEX IF NOT EXISTS adjudicaciones_desiertas ON adjudicaciones(fecha_ref) WHERE ${condicionDesierta()};
 CREATE INDEX IF NOT EXISTS licitaciones_borradas ON licitaciones(id) WHERE borrada_en IS NOT NULL;
 CREATE INDEX IF NOT EXISTS licitaciones_organo_fecha ON licitaciones(organo_nif, actualizada_en);
+CREATE INDEX IF NOT EXISTS licitaciones_publicada ON licitaciones(publicada_en, fuente);
 CREATE INDEX IF NOT EXISTS licitaciones_organo_norm ON licitaciones(organo_norm, actualizada_en);
-CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3, actualizada_en);`;
+CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3, actualizada_en);
+CREATE INDEX IF NOT EXISTS licitaciones_expediente ON licitaciones(${expedienteComparable('expediente')});`;
 
 // Columnas añadidas después de la primera versión del esquema. cambiada_a_mano: una
 // persona fijó el estado (el código ya no lo toca); descarte_automatico: la descartó el
@@ -314,7 +364,10 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // oportunidades.desierta_de: la desierta que alguien seguía y a la que se parece esta (desiertas/seguimiento.ts). Con la
 // marca, ningún descarte automático la mueve.
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
+// licitacion_fuentes.primera_en: la primera vez que esa fuente trajo la licitación (cruceOriginales.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
+  recuperacion_piezas: { bytes_total: 'INTEGER' },
+  licitacion_fuentes: { primera_en: 'TEXT' },
   sync_estado: {
     hasta_observado: 'TEXT',
     hasta_heredado: 'TEXT',
@@ -752,6 +805,11 @@ const ARREGLOS: (string | ((db: Db) => void))[] = [
   "UPDATE oferta_bloqueos SET clave = 'hecho:' || substr(clave, 10) WHERE clave GLOB 'hecho_v2:*'",
   renombrarClavesMemoria,
   renombrarColumnaEnComprobaciones,
+  // 24: la clave de origen de lo que ya había (claves.ts).
+  rellenarClaves,
+  // 25: el plazo de la oferta guardado también como el de una solicitud que no existe (mapper.ts, plazoSolicitud).
+  `UPDATE licitaciones SET fecha_solicitud = NULL WHERE fecha_solicitud = fecha_limite
+    AND COALESCE(procedimiento, '') NOT IN (${CON_FASE_DE_SOLICITUD.map((c) => `'${c}'`).join(', ')})`,
 ];
 
 /** user_version de una base al día (los tests lo comparan sin contar los arreglos a mano). */
@@ -928,8 +986,14 @@ function vistaDe(antes: Conocida | undefined, fechaRef: string, nueva: string | 
   return antes.vista;
 }
 
+const versiones = new WeakMap<Db, number>();
+
+/** Cambia cada vez que esta conexión guarda adjudicaciones: quien tenga en memoria algo calculado con ellas lo tira. */
+export const versionAdjudicaciones = (db: Db): number => versiones.get(db) ?? 0;
+
 function guardarAdjudicaciones(db: Db, l: LicitacionData, origen: Origen): void {
   const previas = conocidasPrevias(db, l.id);
+  if (previas.size || l.resultados.length) versiones.set(db, versionAdjudicaciones(db) + 1);
   db.prepare('DELETE FROM adjudicaciones WHERE licitacion_id = ?').run(l.id);
   const insert =
     db.prepare(`INSERT INTO adjudicaciones (licitacion_id, lote, resultado, fecha, ofertas, oferta_min, oferta_max,
@@ -971,16 +1035,24 @@ function guardarAdjudicaciones(db: Db, l: LicitacionData, origen: Origen): void 
 export type Guardado = 'nueva' | 'actualizada' | 'igual';
 export type Origen = 'feed' | 'historico';
 
-type Baja = { cuando: string; motivo: string | null };
-
 function bajaMasReciente(a: Baja | undefined, b: Baja | undefined): Baja | undefined {
   if (!a) return b;
   if (!b) return a;
   return Date.parse(b.cuando) > Date.parse(a.cuando) ? b : a;
 }
 
-function bajaGuardada(db: Db, atomId: string): Baja | undefined {
+export function bajaGuardada(db: Db, atomId: string): Baja | undefined {
   return db.prepare('SELECT cuando, motivo FROM licitaciones_bajas WHERE atom_id = ?').get(atomId) as Baja | undefined;
+}
+
+/** Apunta la retirada de una entrada, exista ya o no. Devuelve la más reciente que consta. */
+export function apuntarBaja(db: Db, atomId: string, nueva: Baja): Baja {
+  const baja = bajaMasReciente(bajaGuardada(db, atomId), nueva)!;
+  db.prepare(
+    `INSERT INTO licitaciones_bajas (atom_id, cuando, motivo) VALUES (?, ?, ?)
+    ON CONFLICT(atom_id) DO UPDATE SET cuando = excluded.cuando, motivo = excluded.motivo`,
+  ).run(atomId, baja.cuando, baja.motivo);
+  return baja;
 }
 
 type VersionGuardada = Record<string, unknown> & {
@@ -1011,15 +1083,24 @@ function comparable(v: VersionGuardada): string {
   });
 }
 
-/** Inserta o actualiza una licitación si lo que llega es igual o más reciente. */
-export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'feed'): Guardado {
+/**
+ * Inserta o actualiza una licitación si lo que llega es igual o más reciente. `compuesta`: la que sale de juntar varias
+ * fuentes trae decidido si está retirada y con qué versión del lector se leyeron sus documentos.
+ */
+export function guardarLicitacion(
+  db: Db,
+  l: LicitacionData,
+  origen: Origen = 'feed',
+  compuesta?: { baja: Baja | null; mapper: number | null },
+): Guardado {
   const previa = versionGuardada(db, l.id);
   if (previa && Date.parse(previa.actualizada_en) > Date.parse(l.actualizada_en)) return 'igual';
   const baja = bajaMasReciente(
     bajaGuardada(db, l.atom_id),
     previa?.borrada_en ? { cuando: previa.borrada_en, motivo: previa.borrada_motivo } : undefined,
   );
-  const retirada = baja && Date.parse(baja.cuando) >= Date.parse(l.actualizada_en) ? baja : null;
+  const vigente = baja && Date.parse(baja.cuando) >= Date.parse(l.actualizada_en) ? baja : null;
+  const retirada = compuesta ? compuesta.baja : vigente;
   const {
     criterios,
     requisitos,
@@ -1045,7 +1126,7 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
     periodo,
     presupuesto_con_iva,
     organo,
-    mapper: VERSION_MAPPER,
+    mapper: compuesta ? compuesta.mapper : VERSION_MAPPER,
   });
   const reglaLotes = {
     presentacion_lotes: presentacion.codigo,
@@ -1062,7 +1143,9 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
       @tipo_contrato, @procedimiento, @presupuesto_sin_iva, @valor_estimado, @cpvs, @nuts, @lugar, @fecha_limite, @datos, @vista_en, @origen,
       @presentacion_lotes, @max_lotes_oferta, @max_lotes_adjudicacion, @organo_dir3, @organo_norm, @publicada_en, @publicada_vista_en, @titulo_palabras, @fecha_solicitud,
       @borrada_en, @borrada_motivo)
-    ON CONFLICT(id) DO UPDATE SET titulo = excluded.titulo, url = excluded.url, estado = excluded.estado,
+    ON CONFLICT(id) DO UPDATE SET titulo = excluded.titulo,
+      expediente = CASE WHEN licitaciones.fuente = 'manual' THEN excluded.expediente ELSE licitaciones.expediente END,
+      url = excluded.url, estado = excluded.estado,
       origen = CASE WHEN licitaciones.origen = 'feed' THEN 'feed' ELSE excluded.origen END,
       actualizada_en = excluded.actualizada_en, organo_nombre = excluded.organo_nombre, organo_nif = excluded.organo_nif,
       tipo_contrato = excluded.tipo_contrato, procedimiento = excluded.procedimiento, presupuesto_sin_iva = excluded.presupuesto_sin_iva,
@@ -1101,6 +1184,7 @@ export function guardarLicitacion(db: Db, l: LicitacionData, origen: Origen = 'f
   guardarClasificacion(db, l);
   detectarIncidencias(db, l.id);
   indexarTexto(db, l);
+  guardarClave(db, l.id, l.url);
   if (!previa) return 'nueva';
   const posterior = versionGuardada(db, l.id);
   return posterior && comparable(previa) === comparable(posterior) ? 'igual' : 'actualizada';
@@ -1114,15 +1198,8 @@ export function marcarBorrada(db: Db, atomId: string, cuando: string, motivo: st
       .prepare('SELECT id, actualizada_en, borrada_en, borrada_motivo FROM licitaciones WHERE atom_id = ?')
       .get(atomId) as
       { id: string; actualizada_en: string; borrada_en: string | null; borrada_motivo: string | null } | undefined;
-    const anterior = bajaMasReciente(
-      bajaGuardada(db, atomId),
-      fila?.borrada_en ? { cuando: fila.borrada_en, motivo: fila.borrada_motivo } : undefined,
-    );
-    const baja = bajaMasReciente(anterior, { cuando, motivo })!;
-    db.prepare(
-      `INSERT INTO licitaciones_bajas (atom_id, cuando, motivo) VALUES (?, ?, ?)
-      ON CONFLICT(atom_id) DO UPDATE SET cuando = excluded.cuando, motivo = excluded.motivo`,
-    ).run(atomId, baja.cuando, baja.motivo);
+    const enFila = fila?.borrada_en ? { cuando: fila.borrada_en, motivo: fila.borrada_motivo } : undefined;
+    const baja = apuntarBaja(db, atomId, bajaMasReciente(enFila, { cuando, motivo })!);
     if (!fila || Date.parse(fila.actualizada_en) > Date.parse(baja.cuando)) return null;
     if (
       fila.borrada_en &&

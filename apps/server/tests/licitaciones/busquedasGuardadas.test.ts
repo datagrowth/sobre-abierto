@@ -64,6 +64,11 @@ test('should_save_a_search_with_the_list_filters_and_reject_filters_that_do_not_
     'la pestaña no se guarda',
   );
   assert.equal(
+    b.guardarBusqueda(db, ELISA, { nombre: 'Mal', consulta: { orden: 'encaje.desc' } }).error?.code,
+    'invalid_input',
+    'el orden es de la pantalla, no de la búsqueda',
+  );
+  assert.equal(
     b.guardarBusqueda(db, ELISA, { nombre: 'x', consulta: {} }).error?.code,
     'invalid_input',
     'nombre de dos letras al menos',

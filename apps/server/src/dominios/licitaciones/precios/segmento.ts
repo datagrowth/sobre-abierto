@@ -1,6 +1,6 @@
 // Muestra de bajas de adjudicaciones parecidas, con retroceso jerárquico del segmento.
 import { nombreDe, PROCEDIMIENTOS, RESULTADOS_ADJUDICADOS, TIPOS_CONTRATO } from '../placsp/codigos.js';
-import type { Db } from '../store.js';
+import { versionAdjudicaciones, type Db } from '../store.js';
 import { tramoDeOfertas, type Observacion } from './estadistica.js';
 import { claveOrgano, sqlOrgano, type ClaveOrgano } from '../antecedentes/organo.js';
 
@@ -21,8 +21,14 @@ const BAJA_MAX = 0.7;
 export const SQL_PLAUSIBLE = `a.baja BETWEEN ${BAJA_MIN} AND ${BAJA_MAX} AND NOT (a.baja = 0 AND COALESCE(a.ofertas, 0) >= 2) AND COALESCE(a.ofertas, 1) <> 0`;
 // Banda de importe: ×/÷ 3 alrededor del presupuesto (medio orden de magnitud a cada lado).
 export const FACTOR_BANDA = 3;
-// Tope de filas que se leen por consulta: las más recientes.
+// Tope de filas que se comparan: las más recientes.
 const LIMITE_FILAS = 50_000;
+// Filas de más que se leen para poder quitar la licitación que se estudia (una por lote) sin quedarse por debajo del tope.
+const MARGEN_EXCLUIDA = 1_000;
+// Lo que guarda la ingesta, que va en otro hilo, entra en la estadística como mucho con este retraso.
+const VIDA_HISTORICO_MS = 30 * 60_000;
+// Un histórico por CPV de 2 cifras: una empresa mira unos pocos, y cada uno ocupa unos 20 MB.
+const MAX_HISTORICOS = 6;
 
 export type Consulta = {
   cpv: string | null;
@@ -44,6 +50,7 @@ export type Consulta = {
 };
 
 type Fila = {
+  licitacion: string;
   baja: number;
   cpvs: string;
   tipo: string | null;
@@ -154,19 +161,14 @@ function describir(n: Nivel, c: Consulta): string {
   return partes.filter(Boolean).join(' · ');
 }
 
-function leerFilas(db: Db, c: Consulta, cpv: string | null): Fila[] {
+function leerFilas(db: Db, cpv: string | null, clave: ClaveOrgano | null): Fila[] {
   const adjudicados = [...RESULTADOS_ADJUDICADOS];
   const condiciones = [`a.resultado IN (${adjudicados.map(() => '?').join(',')})`, 'a.baja IS NOT NULL'];
   const args: (string | number)[] = [...adjudicados];
-  if (c.excluir) {
-    condiciones.push('l.id <> ?');
-    args.push(c.excluir);
-  }
   if (cpv) {
     condiciones.push("instr(l.cpvs, ',' || ?) > 0");
     args.push(cpv);
   }
-  const clave = c.mismo_organo ? claveDeConsulta(c) : null;
   if (clave) {
     const o = sqlOrgano(clave, 'l');
     condiciones.push(o.sql);
@@ -174,12 +176,44 @@ function leerFilas(db: Db, c: Consulta, cpv: string | null): Fila[] {
   }
   return db
     .prepare(
-      `SELECT a.baja, l.cpvs, l.tipo_contrato AS tipo, l.procedimiento AS proc, a.presupuesto_sin_iva AS presupuesto,
-      l.organo_nif AS organo, a.ofertas, CAST(substr(COALESCE(a.fecha, l.actualizada_en), 1, 4) AS INTEGER) AS anio
+      `SELECT l.id AS licitacion, a.baja, l.cpvs, l.tipo_contrato AS tipo, l.procedimiento AS proc,
+      a.presupuesto_sin_iva AS presupuesto, l.organo_nif AS organo, a.ofertas,
+      CAST(substr(COALESCE(a.fecha, l.actualizada_en), 1, 4) AS INTEGER) AS anio
     FROM adjudicaciones a JOIN licitaciones l ON l.id = a.licitacion_id WHERE ${condiciones.join(' AND ')}
     ORDER BY COALESCE(a.fecha, l.actualizada_en) DESC LIMIT ?`,
     )
-    .all(...args, LIMITE_FILAS) as Fila[];
+    .all(...args, LIMITE_FILAS + MARGEN_EXCLUIDA) as Fila[];
+}
+
+type Historico = { filas: Fila[]; version: number; hasta: number };
+const historicos = new WeakMap<Db, Map<string, Historico>>();
+
+// Leer el histórico de un CPV cuesta más de un segundo con cientos de miles de adjudicaciones, y mientras tanto el
+// servidor no atiende nada (SQLite es síncrono). El precio de cada oferta se calcula en Hoy, en las listas y en la
+// ficha: sin guardarlo se leía entero varias veces por pantalla.
+function historico(db: Db, cpv: string | null): Fila[] {
+  const guardados = historicos.get(db) ?? new Map<string, Historico>();
+  historicos.set(db, guardados);
+  const clave = cpv ?? '';
+  const version = versionAdjudicaciones(db);
+  const previo = guardados.get(clave);
+  // Se quita y se vuelve a poner para que quede el último: al llegar al tope sale el que lleva más sin usarse.
+  guardados.delete(clave);
+  const h =
+    previo && previo.version === version && Date.now() < previo.hasta
+      ? previo
+      : { filas: leerFilas(db, cpv, null), version, hasta: Date.now() + VIDA_HISTORICO_MS };
+  guardados.set(clave, h);
+  const masAntiguo = guardados.keys().next().value;
+  if (guardados.size > MAX_HISTORICOS && masAntiguo !== undefined) guardados.delete(masAntiguo);
+  return h.filas;
+}
+
+function filasDe(db: Db, c: Consulta, cpv: string | null): Fila[] {
+  const clave = c.mismo_organo ? claveDeConsulta(c) : null;
+  // Con el órgano la consulta va por su índice y son pocas filas: no hace falta guardarlas.
+  const filas = clave ? leerFilas(db, cpv, clave) : historico(db, cpv);
+  return filas.filter((f) => f.licitacion !== c.excluir).slice(0, LIMITE_FILAS);
 }
 
 type Medido = { nivel: Nivel; validas: Fila[]; excluidas: number };
@@ -196,7 +230,7 @@ function* recorrer(db: Db, c: Consulta): Generator<Medido> {
   const leidas = new Map<string | null, Fila[]>();
   for (const nivel of niveles(c)) {
     const cpv2 = nivel.cpv?.slice(0, 2) ?? null;
-    const filas = leidas.get(cpv2) ?? leerFilas(db, c, cpv2);
+    const filas = leidas.get(cpv2) ?? filasDe(db, c, cpv2);
     leidas.set(cpv2, filas);
     yield medir(filas, nivel, c);
   }

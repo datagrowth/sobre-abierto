@@ -22,7 +22,13 @@ import { carpetaSalidas } from '../propuestas/borrador.js';
 import type { Db } from '../store.js';
 import { comprobacionesDe } from './comprobaciones.js';
 import { coherenciaOferta } from './coherencia.js';
-import { decisionesDe, lotesDecididos, presupuestosDeLotes, type DecisionesGuardadas } from './decisiones.js';
+import {
+  decisionesDe,
+  lotesDecididos,
+  presupuestosDeLotes,
+  type DecisionesGuardadas,
+  type DecisionesData,
+} from './decisiones.js';
 import { infoDeuc } from './deuc.js';
 import { escribirGuiaDeuc, GUIA_DEUC } from './deucGuia.js';
 import { documentosDe, sincronizarDocumentos, type DocumentoOferta } from './documentos.js';
@@ -31,7 +37,7 @@ import { contextoFugasDe } from './fugasMemoria.js';
 import { guionVigente, type GuionGuardado } from './guion.js';
 import { resumenMemoria } from './resumenMemoria.js';
 import type { OfertaEconomicaLoteData } from './guion.js';
-import { archivosEconomicos, ofertaDeLote } from './guionLotes.js';
+import { archivosEconomicos, lineasOfertadas, ofertaDeLote } from './guionLotes.js';
 import { lotesDeMemoria } from './memoriaLote.js';
 import {
   comprobarPaquete,
@@ -57,7 +63,9 @@ import { Manifiesto, paqueteVigente, type ManifiestoData, type PaqueteVigente } 
 import { estadoPlazo } from './plazo.js';
 import { carpetaUnicaDe, sobresEnUnica } from '../carpetasUnicas.js';
 import { faltaMemoria } from './preparacion.js';
-import { importeDeLote, problemasDePrecios } from './preciosOferta.js';
+import { importeDeLote, importeMaximo, problemasDePrecios, type ProblemaPrecio } from './preciosOferta.js';
+import { lotesConDescuadre, problemaDeDescuadre } from './desglosePrecio.js';
+import { conAjustes } from './partesPrecio.js';
 
 // Una carpeta por lote y sobre con los archivos numerados en el orden de subida, el índice del sobre si el
 // pliego lo pide (generado con lo que de verdad va dentro), MANIFIESTO.json con el sha256 de cada archivo,
@@ -280,6 +288,15 @@ export function memoriaPorLoteDe(db: Db, plan: Plan): MemoriaPorLotePaquete | nu
   return { lotes, comunes: filas.flatMap((f) => (f.ruta_pdf ? [f.ruta, f.ruta_pdf] : [f.ruta])) };
 }
 
+function preciosDelPaquete(db: Db, plan: Plan, d: DecisionesData): ProblemaPrecio[] {
+  const g = plan.guion.datos;
+  const sinTotal = lotesConDescuadre(db, plan.l.id, conAjustes(g, d.ofertas));
+  return [
+    ...problemasDePrecios(d, g, { presupuestos: presupuestosDeLotes(db, plan.l.id) }),
+    ...d.ofertas.filter((o) => !o.pendiente && sinTotal(o.lote)).map((o) => problemaDeDescuadre(o.lote)),
+  ];
+}
+
 /** Las comprobaciones del paquete sobre el plan, sin escribir nada. */
 export async function comprobacionesDelPaquete(
   db: Db,
@@ -294,7 +311,7 @@ export async function comprobacionesDelPaquete(
     plazo: estadoPlazo(db, id, ahoraMs),
     coherencia: coherenciaOferta(db, id),
     memoria: faltaMemoria(db, id, plan.guion),
-    precios: d ? problemasDePrecios(d, plan.guion.datos, { presupuestos: presupuestosDeLotes(db, id) }) : [],
+    precios: d ? preciosDelPaquete(db, plan, d) : [],
     pendientes: d ? d.ofertas.filter((o) => o.pendiente).map((o) => o.lote) : plan.lotes.length ? plan.lotes : [null],
     lecturas: await lecturas(raices, plan),
     fugas: (t) => detectarFugas(t, fugas),
@@ -593,7 +610,9 @@ async function escribirVersion(
   e: EntradaVersion,
 ): Promise<ManifiestoConTextos> {
   const carpetas = await escribirCarpetas(c.raices, plan, v.dir, empresaDe(c.dbNucleo));
-  const valores = plan.decisiones ? valoresATeclear(plan.decisiones.datos, plan.guion.datos) : [];
+  const d = plan.decisiones?.datos;
+  const conPartes = d ? conAjustes(plan.guion.datos, d.ofertas) : null;
+  const valores = d && conPartes ? valoresATeclear(d, conPartes, lotesConDescuadre(c.db, plan.l.id, conPartes)) : [];
   const plazo = estadoPlazo(c.db, plan.l.id, e.ahoraMs)?.texto ?? null;
   const m = manifiestoDe(plan, {
     version: v.version,
@@ -685,6 +704,7 @@ type FilaRegistro = {
   presupuesto: number | null;
   unidad: string | null;
   precio_unitario: number | null;
+  porcentaje?: { concepto: string; valor: number };
 };
 export type EstadoPaquete = {
   vigente: PaqueteVigente | null;
@@ -692,19 +712,21 @@ export type EstadoPaquete = {
   registro: FilaRegistro[];
 };
 
-// Contra qué se mide la baja al registrar: el precio máximo (una línea), Σ máximo × cantidad (varias) o el presupuesto del lote.
+// El precio por unidad que se registra: el de la única línea, si el total no lleva además partes fijas.
+const lineaUnica = (oe: OfertaEconomicaLoteData | null) => {
+  const lineas = lineasOfertadas(oe);
+  return lineas.length === 1 && !oe?.partes_fijas?.length ? lineas[0]! : null;
+};
+
+// Contra qué se mide la baja al registrar: el precio máximo (una línea), lo máximo que puede valer (varias) o el presupuesto del lote.
 function referenciaRegistro(
   oe: OfertaEconomicaLoteData | null,
   lote: string | null,
   presupuestos: Record<string, number | null>,
 ): number | null {
-  const lineas = oe?.precios_unitarios ?? [];
-  if (lineas.length === 1) return lineas[0]!.maximo;
-  if (lineas.length)
-    return lineas.reduce<number | null>(
-      (t, l) => (t === null || l.maximo === null || l.cantidad === null ? null : t + l.maximo * l.cantidad),
-      0,
-    );
+  const una = lineaUnica(oe);
+  if (una) return una.maximo;
+  if (lineasOfertadas(oe).length) return importeMaximo(oe);
   const propia = lote !== null && oe?.lotes.length === 1 && oe.lotes[0] === lote ? oe.presupuesto_base : null;
   const delLote = lote !== null ? (presupuestos[lote] ?? null) : null;
   return propia ?? delLote ?? oe?.presupuesto_base ?? null;
@@ -720,15 +742,26 @@ function registroDe(db: Db, plan: Plan): FilaRegistro[] {
       (p) => p.lote ?? '',
     ),
   );
+  const g = conAjustes(plan.guion.datos, d.ofertas);
+  const sinTotal = lotesConDescuadre(db, plan.l.id, g);
   return d.ofertas
     .filter((o) => !o.pendiente && !hechos.has(o.lote ?? ''))
     .map((o) => {
-      const oe = ofertaDeLote(plan.guion.datos, o.lote);
-      const una = oe?.precios_unitarios.length === 1 ? oe.precios_unitarios[0]! : null;
+      const oe = ofertaDeLote(g, o.lote);
+      if (oe?.porcentaje)
+        return {
+          lote: o.lote ?? '',
+          importe_ofertado: null,
+          presupuesto: null,
+          unidad: null,
+          precio_unitario: null,
+          ...(o.porcentaje == null ? {} : { porcentaje: { concepto: oe.porcentaje.concepto, valor: o.porcentaje } }),
+        };
+      const una = lineaUnica(oe);
       const precio = una ? (o.unitarios.find((u) => u.concepto === una.concepto)?.precio ?? null) : null;
       return {
         lote: o.lote ?? '',
-        importe_ofertado: importeDeLote(o, oe),
+        importe_ofertado: sinTotal(o.lote) ? null : importeDeLote(o, oe),
         presupuesto: referenciaRegistro(oe, o.lote, presupuestos),
         unidad: una && precio !== null ? una.unidad : null,
         precio_unitario: precio,

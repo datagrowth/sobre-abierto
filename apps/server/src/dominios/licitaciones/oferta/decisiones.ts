@@ -18,6 +18,7 @@ import { automaticosContradictorios, type AutomaticoContradictorio } from './aut
 import { propuestaDecisionesDe } from './propuestaDecisiones.js';
 import { noPrometerDe, revisarEnfoque } from './enfoque.js';
 import { normalizarOfertas, problemasDePrecios } from './preciosOferta.js';
+import { PuntuacionElegida } from './puntuacionPrecio.js';
 // Ciclo con aIncorporarOferta.ts (importa de aquí): solo se usa dentro de funciones, nunca al cargar.
 import { sincronizarAIncorporar } from './aIncorporarOferta.js';
 
@@ -36,6 +37,11 @@ const Origen = z.strictObject({
 });
 
 const PrecioConcepto = z.strictObject({ concepto: Texto(2, 200), precio: z.number().finite().nonnegative() });
+const AjustePrecio = z.strictObject({
+  tipo: z.enum(['fija', 'ofertada']).describe('fija: la paga el pliego y no se oferta; ofertada: entra en la oferta'),
+  concepto: Texto(2, 200),
+  importe: z.number().finite().positive().describe('Sin impuestos: lo que falta para llegar al presupuesto'),
+});
 const OfertaLote = z
   .strictObject({
     lote: Texto(1, 20).nullable().describe('null = contrato entero'),
@@ -59,8 +65,22 @@ const OfertaLote = z
       .max(20)
       .default([])
       .describe('Un precio por cada línea de precios_unitarios del guion'),
+    porcentaje: z
+      .number()
+      .finite()
+      .min(0)
+      .max(100)
+      .nullable()
+      .optional()
+      .describe('Lo ofertado cuando es un porcentaje (2 = 2 %): el 0 es una oferta, null es sin decidir'),
+    ajuste: AjustePrecio.nullable()
+      .optional()
+      .describe('La parte del presupuesto que no leyó el guion, resuelta por una persona'),
+    puntuacion: PuntuacionElegida.nullable()
+      .optional()
+      .describe('Con qué fórmula se puntúa el precio, elegida por una persona: manda sobre la del guion'),
   })
-  .refine((o) => (o.importe === null && !o.unitarios.length) || !o.pendiente, {
+  .refine((o) => (o.importe === null && !o.unitarios.length && o.porcentaje == null) || !o.pendiente, {
     message: 'Con precio, el lote ya no está pendiente: pon «pendiente» a false.',
     path: ['pendiente'],
   });
@@ -409,6 +429,12 @@ const NOMBRE_CAMPO: Record<string, string> = {
   pendiente: 'pendiente',
   importe: 'importe',
   unitarios: 'precios unitarios',
+  porcentaje: 'porcentaje ofertado',
+  ajuste: 'parte que faltaba en el desglose',
+  puntuacion: 'fórmula de los puntos',
+  forma: 'forma de la fórmula',
+  puntos: 'puntos máximos',
+  tope_baja: 'baja que da el máximo',
   concepto: 'concepto',
   precio: 'precio',
   version: 'versión',

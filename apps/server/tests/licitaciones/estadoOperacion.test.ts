@@ -18,7 +18,8 @@ const { abrirNucleo } = await import('../../src/nucleo/db.js');
 const { abrirLicitaciones, guardarLicitacion, guardarSyncEstado, syncEstado } =
   await import('../../src/dominios/licitaciones/store.js');
 const { encolarEfectoIngesta } = await import('../../src/dominios/licitaciones/efectosIngesta.js');
-const { alDiaHasta, alertasOperacion, estadoPublicoIngesta } = await import('../../src/dominios/licitaciones/index.js');
+const { alDiaHasta, alertasOperacion, estadoPublicoIngesta, leerFuentes } =
+  await import('../../src/dominios/licitaciones/index.js');
 
 abrirNucleo(tmp).close();
 const db = abrirLicitaciones(tmp);
@@ -239,4 +240,39 @@ test('should_hide_screening_failures_after_cribar_ahora_until_a_later_lot_fails'
   // Assert
   assert.deepEqual(tras, [], 'al pulsar, el aviso se va');
   assert.deepEqual(vuelve, [{ motivo: 'criba_con_fallos', fallidos: 1, total: 1 }], 'vuelve si falla otra vez');
+});
+
+test('should_watch_the_other_sources_only_when_active_and_never_lower_the_coverage_of_placsp', () => {
+  sync('perfiles', '2026-10-15T09:30:00Z');
+  sync('agregadas', '2026-10-15T09:30:00Z');
+  sync('madrid', '2026-10-13T10:00:00Z');
+  const conBoe = () => leerFuentes(db, ['perfiles', 'agregadas', 'madrid', 'boe']);
+  const deBoe = () =>
+    alertasOperacion(db, true, AHORA, null, conBoe()).filter((a) => 'fuente' in a && a.fuente === 'boe');
+  assert.deepEqual(
+    deBoe().map((a) => a.motivo),
+    ['ingesta_sin_carga'],
+  );
+  sync('boe', '2026-10-12T10:00:00Z');
+  assert.deepEqual(deBoe(), [], 'un puente sin boletín no es una fuente parada');
+  assert.equal(alDiaHasta(db, conBoe()), '2026-10-15T09:30:00.000Z');
+  sync('boe', '2026-10-09T10:00:00Z');
+  assert.deepEqual(
+    deBoe().map((a) => a.motivo),
+    ['ingesta_sin_novedades'],
+  );
+  assert.equal(estadoPublicoIngesta(db).fuentes?.boe, undefined);
+});
+
+test('should_count_the_pending_effects_without_walking_every_tender', (t) => {
+  const espia = t.mock.method(db, 'prepare');
+  leerFuentes(db);
+  const sql = espia.mock.calls
+    .map((c) => String(c.arguments[0]))
+    .find((s) => s.includes('ingesta_efectos_pendientes'))!;
+
+  const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map((p) => p.detail);
+
+  assert.ok(plan[0]?.startsWith('SCAN p'), `la web pide el estado cada pocos segundos: ${plan.join(' | ')}`);
+  assert.ok(!plan.some((d) => d.startsWith('SCAN l')));
 });

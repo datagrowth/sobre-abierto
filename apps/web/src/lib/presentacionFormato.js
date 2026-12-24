@@ -4,6 +4,7 @@ import { fechaHora, numeroONulo, plural } from './formato.js';
 import { loteSugerido } from './licitacionesFormato.js';
 import { importeFormulario } from './ofertaFormato.js';
 import { enumerar } from './memoriaFormato.js';
+import { textoPorcentaje } from './porcentajeOferta.js';
 
 /** Lote que se propone al registrar la presentación: el único de las decisiones o el único de interés. */
 export function loteParaRegistrar(decisiones, ambito = null) {
@@ -94,15 +95,39 @@ export function resumenPaquete(p) {
   return `v${p.version} · ${fechaHora(p.creado_en)} · ${cuentas}${p.avisos ? ` · ${plural(p.avisos, 'aviso')}` : ''}`;
 }
 
-/** Las filas del registro precargado desde el paquete: una por lote, con su importe o su precio por unidad. */
+/** Las filas del registro precargado desde el paquete: una por lote, con su importe, su precio por unidad o su porcentaje. */
 export function filasRegistroPaquete(registro = []) {
-  return registro.map((r) => ({ ...r, valor: importeFormulario(r.precio_unitario ?? r.importe_ofertado) }));
+  return registro.map((r) => ({
+    ...r,
+    valor: importeFormulario(r.porcentaje?.valor ?? r.precio_unitario ?? r.importe_ofertado),
+  }));
+}
+
+// La presentación no tiene campo para un porcentaje: va en las notas, sin importe ni baja, que saldrían falsos.
+function cuerpoPorcentaje(f) {
+  const n = numeroONulo(String(f.valor ?? '').replace(/%\s*$/, ''));
+  if (n === null || Number.isNaN(n) || n > 100)
+    return { error: `«${f.porcentaje.concepto}»${f.lote ? ` del lote ${f.lote}` : ''} es un porcentaje de 0 a 100.` };
+  return {
+    cuerpo: { importe_ofertado: null, notas: `Oferta en porcentaje. ${f.porcentaje.concepto}: ${textoPorcentaje(n)}.` },
+  };
 }
 
 /** Filas del registro → un cuerpo de POST …/propuestas por lote, o el error para la persona. */
 export function leerRegistroPaquete(filas, version, fecha = '') {
   const cuerpos = [];
   for (const f of filas) {
+    if (f.porcentaje) {
+      const r = cuerpoPorcentaje(f);
+      if (r.error) return r;
+      cuerpos.push({
+        lote: f.lote,
+        ...r.cuerpo,
+        paquete_version: version,
+        ...(fecha ? { presentada_en: fecha } : {}),
+      });
+      continue;
+    }
     const n = numeroONulo(f.valor);
     if (n === null || Number.isNaN(n) || n <= 0)
       return {

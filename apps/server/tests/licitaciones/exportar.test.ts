@@ -69,9 +69,23 @@ test('should_export_the_pipeline_with_its_column_and_spanish_numbers', () => {
   // Assert
   assert.equal(
     cabecera,
-    'Estado;Expediente;Título;Título corto;Órgano;Responsable;Importe (€ sin IVA);Cierre (hora peninsular);Resultado',
+    'Estado;Expediente;Título;Título corto;Órgano;Responsable;Importe (€ sin IVA);Cierre (hora peninsular);Solicitud de participación;Resultado',
   );
-  assert.match(primera!, /^En preparación;.*;Cuadros de mando de movilidad;.*;48250,5;2026-11-12 14:00;$/);
+  assert.match(primera!, /^En preparación;.*;Cuadros de mando de movilidad;.*;48250,5;2026-11-12 14:00;;$/);
+});
+
+test('should_export_the_participation_request_that_orders_the_pipeline', () => {
+  // Arrange: en dos fases, aún sin plazo de oferta.
+  const id = oportunidad('Oficina del dato en dos fases', 'en_preparacion');
+  db.prepare("UPDATE licitaciones SET fecha_solicitud = '2026-10-30T14:00:00', fecha_limite = NULL WHERE id = ?").run(
+    id,
+  );
+
+  // Act
+  const [, primera] = filas(csvPipeline(db, AHORA));
+
+  // Assert
+  assert.match(primera!, /^En preparación;.*;Oficina del dato en dos fases;.*;48250,5;;2026-10-30 14:00;$/);
 });
 
 test('should_export_every_opportunity_of_the_tab_beyond_one_page', () => {
@@ -138,7 +152,7 @@ test('should_export_what_scores_in_the_last_column', () => {
   const lineas = filas(csvOportunidades(db, FiltroRevision.parse({}), AHORA));
 
   // Assert
-  assert.match(lineas[0]!, /;Encaje \(0-100\);Qué puntúa$/);
+  assert.match(lineas[0]!, /;Encaje \(0-100\);Temática \(0-100\);Qué puntúa$/);
   assert.match(
     lineas.find((l) => l.includes('Suministro de monitores'))!,
     /;Solo precio$/,

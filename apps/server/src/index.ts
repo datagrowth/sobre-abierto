@@ -37,6 +37,7 @@ import { rutasLicitaciones } from './dominios/licitaciones/rutas.js';
 import { versionWeb, CABECERA_VERSION_WEB, exigirVersionWeb, rutaVersion } from './nucleo/versionWeb.js';
 import { anotarVersionServidor, huellaCodigo, huellaVersion } from './nucleo/versionServidor.js';
 import { ajustarKeepAlive, comprimir } from './nucleo/http.js';
+import { anotarLentas } from './nucleo/peticionesLentas.js';
 import { logger } from './nucleo/log.js';
 import { errorMessage } from './nucleo/result.js';
 
@@ -88,6 +89,7 @@ app.get('/api/marca/logo', rutaLogo);
 // Comprimido solo lo que es JSON o estáticos: /mcp responde en streaming (SSE) y la compresión lo
 // retendría, y Socket.io ya comprime sus mensajes.
 app.use(['/api', '/hermes-vault', '/assets'], comprimir());
+app.use(['/api', '/hermes-vault'], anotarLentas());
 
 // CSRF: todo lo que cambia estado exige el mismo origen, salvo las rutas de agentes (Bearer).
 app.use(seguridadWeb.exigirMismoOrigen(permitidos));

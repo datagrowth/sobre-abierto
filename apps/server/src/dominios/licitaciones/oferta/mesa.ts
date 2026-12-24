@@ -4,6 +4,7 @@ import { horaLocalEspana, isoConZonaEspana } from '../../../nucleo/fechas.js';
 import { logger } from '../../../nucleo/log.js';
 import { ok, type Result } from '../../../nucleo/result.js';
 import { fichasDe } from '../ficha.js';
+import { proximoPlazo } from '../plazoEntrada.js';
 import type { Db } from '../store.js';
 import { comprobacionesDe, type BloqueoConCoste } from './comprobaciones.js';
 import { REGLA_COMPROMISO_CARO, REGLA_COMPROMISOS_CAROS } from './comprobacionesReglasCostes.js';
@@ -159,12 +160,6 @@ function sumarDias(dia: string, n: number): string {
 }
 
 type FilaNueva = { id: string; titulo: string; fecha_limite: string | null; fecha_solicitud: string | null };
-
-// La solicitud de participación manda mientras siga vigente: es lo primero que vence.
-function proximoPlazo(f: FilaNueva, ahora: string): { plazo: string | null; solicitud: boolean } {
-  if (f.fecha_solicitud && f.fecha_solicitud >= ahora) return { plazo: f.fecha_solicitud, solicitud: true };
-  return { plazo: f.fecha_limite, solicitud: false };
-}
 
 // Los excluyentes que la empresa no tiene claros: «no_aplica» no afecta a la empresa y no pide decisión.
 function excluyentesPorConfirmar(db: Db, id: string): Excluyente[] {

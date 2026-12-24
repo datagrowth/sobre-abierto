@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { horaLocalEspana, instanteDeHoraEspana, isoConZonaEspana } from '../../src/nucleo/fechas.js';
+import { proximoPlazo } from '../../src/dominios/licitaciones/plazoEntrada.js';
 import { sigueAbierta } from '../../src/dominios/licitaciones/prefiltro.js';
 
 test('should_format_summer_time_as_utc_plus_two', () => {
@@ -38,10 +39,17 @@ test('should_not_depend_on_the_process_time_zone', () => {
 });
 
 test('should_close_a_tender_once_its_local_deadline_passes_in_spain', () => {
-  const l = { estado: 'PUB', fecha_limite: '2026-10-15T08:00:00', borrada_en: null };
+  const l = { estado: 'PUB', fecha_limite: '2026-10-15T08:00:00', fecha_solicitud: null, borrada_en: null };
   // 06:30 UTC son las 08:30 en Madrid: ya cerró, aunque en UTC aún no sean las 08:00.
   assert.equal(sigueAbierta(l, Date.parse('2026-10-15T06:30:00Z')), false);
   assert.equal(sigueAbierta(l, Date.parse('2026-10-15T05:30:00Z')), true);
+});
+
+test('should_keep_a_request_with_only_a_day_open_until_that_day_ends', () => {
+  // Las fichas dan a veces la solicitud sin hora: la web la cuenta abierta todo ese día.
+  const l = { fecha_solicitud: '2026-10-22', fecha_limite: '2026-11-30T14:00:00' };
+  assert.deepEqual(proximoPlazo(l, '2026-10-22T23:59:00'), { plazo: '2026-10-22', solicitud: true });
+  assert.deepEqual(proximoPlazo(l, '2026-10-23T00:00:00'), { plazo: '2026-11-30T14:00:00', solicitud: false });
 });
 
 test('should_turn_a_peninsular_deadline_into_its_instant_in_summer_and_winter', () => {

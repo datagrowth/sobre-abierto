@@ -4,12 +4,14 @@
 // de lo que puede encajar y está por revisar. La vista lista enseña lo mismo con la columna como estado y se exporta a CSV.
 // Las tarjetas se arrastran entre columnas (o se mueven con «Mover»): cada movimiento es una acción real (MoverTarjeta).
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRightLeft } from 'lucide-react';
+import { ArrowRightLeft, Upload } from 'lucide-react';
 import useUsuario from '../../hooks/useUsuario';
 import { licitacionesApi } from '../../lib/licitacionesApi';
 import { euros } from '../../lib/formato';
+import { plazoQueManda } from '../../lib/oportunidadesFormato';
 import {
   accionAlSoltar,
+  cierreDeOferta,
   cierreDeTarjeta,
   destinosDe,
   detallePorRevisar,
@@ -24,6 +26,7 @@ import DescargarCsv from '../comun/DescargarCsv';
 import AbrirEnDrive from './AbrirEnDrive';
 import MoverTarjeta from './MoverTarjeta';
 import PrimerosPasos from './PrimerosPasos';
+import SubirDesdeTarjeta from './SubirDesdeTarjeta';
 
 function usePipeline(version) {
   const [carga, setCarga] = useState({ kind: 'loading' });
@@ -54,12 +57,44 @@ function Cierre({ t }) {
         {textoResultado(t)}
       </Chip>
     );
-  const c = cierreDeTarjeta(t.fecha_limite);
+  const c = cierreDeOferta(t);
   if (!c) return <span className="text-leyenda text-tinta-2">Sin fecha de cierre</span>;
   return (
     <span className="grid tabular-nums" data-testid="tarjeta-cierre" data-urgente={c.urgente || undefined}>
+      {c.vencida && <b className="text-tabla font-bold text-impide">Plazo vencido</b>}
+      {c.solicitud && <small className="text-leyenda text-tinta-2">Solicitud de participación</small>}
       <b className={clases('text-tabla font-bold', c.urgente ? 'text-riesgo' : 'text-tinta')}>{c.fecha}</b>
       {c.canarias && <small className="text-leyenda text-tinta-2">{c.canarias}</small>}
+    </span>
+  );
+}
+
+const parar = (e) => e.stopPropagation();
+
+// Una vencida no se mueve ni se descarta sola: estos son los dos pasos que le quedan, y los da una persona. En la lista
+// van dentro de una fila que abre la ficha: pulsarlos no la abre.
+function PasosVencida({ t, onMover }) {
+  if (!cierreDeOferta(t)?.vencida) return null;
+  return (
+    <span className="relative z-[1] flex flex-wrap gap-1.5" onClick={parar} onKeyDown={parar} role="presentation">
+      <Boton
+        tamano="pequeno"
+        envolver
+        etiqueta={`Registrar la presentación de ${t.expediente}`}
+        testid={`tarjeta-registrar-${t.id}`}
+        onClick={() => onMover({ tarjeta: t, tipo: 'registrar' })}
+      >
+        Registrar la presentación
+      </Boton>
+      <Boton
+        tamano="pequeno"
+        envolver
+        etiqueta={`Descartar ${t.expediente}`}
+        testid={`tarjeta-descartar-${t.id}`}
+        onClick={() => onMover({ tarjeta: t, tipo: 'descartar' })}
+      >
+        Descartar
+      </Boton>
     </span>
   );
 }
@@ -88,7 +123,7 @@ function MenuMover({ t, destinos, onMover }) {
 }
 
 // El título es el botón que abre la ficha y su ::after cubre la tarjeta entera (se pulsa en
-// cualquier sitio); el de Drive y «Mover» van por encima, sin anidar un control dentro de otro.
+// cualquier sitio); los demás van por encima, sin anidar un control dentro de otro.
 function Tarjeta({ t, onAbrir, mover }) {
   return (
     <div
@@ -107,6 +142,8 @@ function Tarjeta({ t, onAbrir, mover }) {
       onDragEnd={mover?.alTerminar}
       className={clases(
         'relative grid gap-1.5 min-w-0 px-3 py-2.5 rounded-tarjeta border border-borde bg-lienzo hover:border-borde-control focus-within:border-tinta',
+        // Con «Mover» abierto, su menú va por encima de los botones de la tarjeta de debajo.
+        'has-[[aria-expanded=true]]:z-10',
         mover && 'cursor-grab active:cursor-grabbing',
       )}
     >
@@ -134,6 +171,21 @@ function Tarjeta({ t, onAbrir, mover }) {
         {t.titulo_corto}
       </button>
       <Cierre t={t} />
+      {mover && <PasosVencida t={t} onMover={mover.onMover} />}
+      {mover && (
+        <span className="relative z-[1] justify-self-start -mx-1.5">
+          <Boton
+            variante="texto"
+            tamano="pequeno"
+            envolver
+            Icono={Upload}
+            etiqueta={`Subir memoria presentada de ${t.expediente}`}
+            onClick={() => mover.onSubir(t)}
+          >
+            Subir memoria presentada
+          </Boton>
+        </span>
+      )}
       <div className="flex items-center justify-between gap-1.5">
         <span className="text-tabla text-tinta-2 tabular-nums">{euros(t.importe)}</span>
         {mover && (
@@ -197,15 +249,16 @@ function Columna({ c, arrastrada, onAbrir, mover, onSoltar }) {
   );
 }
 
-function Tablero({ columnas, onAbrir, onMover }) {
+function Tablero({ columnas, onAbrir, onMover, onSubir }) {
   const usuario = useUsuario();
   const [arrastrada, setArrastrada] = useState(null);
-  // Quien solo puede ver no mueve nada (el servidor lo negaría).
+  // Quien solo puede ver no mueve ni sube nada (el servidor lo negaría).
   const mover = puede(usuario, 'editor')
     ? {
         alEmpezar: setArrastrada,
         alTerminar: () => setArrastrada(null),
         onMover,
+        onSubir,
         destinos: (t) => destinosDe(t.columna, columnas),
       }
     : null;
@@ -264,7 +317,22 @@ function PorRevisar({ aviso, onRevisar, onAbrir }) {
   );
 }
 
-const COLUMNAS_LISTA = [
+function CierreEnLista({ f, onMover }) {
+  if (f.columna === 'resuelta') return textoResultado(f);
+  const c = cierreDeOferta(f);
+  if (!c) return '—';
+  return (
+    <span className="grid gap-1 justify-items-start">
+      {c.vencida && <b className="text-impide">Plazo vencido</b>}
+      {c.solicitud && <small className="text-leyenda text-tinta-2">Solicitud de participación</small>}
+      {c.fecha}
+      {onMover && <PasosVencida t={f} onMover={onMover} />}
+    </span>
+  );
+}
+
+/** onMover: null para quien solo puede ver. */
+const columnasLista = (onMover) => [
   { clave: 'estado', titulo: 'Estado', ordenable: true },
   {
     clave: 'expediente',
@@ -277,7 +345,8 @@ const COLUMNAS_LISTA = [
     clave: 'fecha_limite',
     titulo: 'Cierre',
     ordenable: true,
-    celda: (f) => (f.columna === 'resuelta' ? textoResultado(f) : (cierreDeTarjeta(f.fecha_limite)?.fecha ?? '—')),
+    valor: (f) => plazoQueManda(f).fecha,
+    celda: (f) => <CierreEnLista f={f} onMover={onMover} />,
   },
   { clave: 'importe', titulo: 'Importe', ordenable: true, alinear: 'derecha', celda: (f) => euros(f.importe) },
 ];
@@ -285,8 +354,10 @@ const COLUMNAS_LISTA = [
 /** vista: «tablero» o «lista». */
 export default function PipelineVista({ version, vista = 'tablero', estado = null, onAbrir, onRevisar, onIr }) {
   const { carga, cargar } = usePipeline(version);
+  const usuario = useUsuario();
   const [orden, setOrden] = useState(null);
   const [movimiento, setMovimiento] = useState(null);
+  const [conMemoria, setConMemoria] = useState(null);
   if (carga.kind === 'loading') return <Esqueleto lineas={4} etiqueta="Cargando el Pipeline…" />;
   if (carga.kind === 'error') return <Aviso tono="error">No se pudo cargar el Pipeline: {carga.message}</Aviso>;
   const p = carga.data;
@@ -303,15 +374,18 @@ export default function PipelineVista({ version, vista = 'tablero', estado = nul
           texto="Las que apliques desde Oportunidades aparecen aquí, en «En preparación»."
         />
       )}
-      {total > 0 && vista === 'tablero' && <Tablero columnas={p.columnas} onAbrir={onAbrir} onMover={setMovimiento} />}
+      {total > 0 && vista === 'tablero' && (
+        <Tablero columnas={p.columnas} onAbrir={onAbrir} onMover={setMovimiento} onSubir={setConMemoria} />
+      )}
       <MoverTarjeta movimiento={movimiento} onHecho={cargar} onCerrar={() => setMovimiento(null)} />
+      {conMemoria && <SubirDesdeTarjeta tarjeta={conMemoria} onHecho={cargar} onCerrar={() => setConMemoria(null)} />}
       {total > 0 && vista === 'lista' && (
         <>
           <div>
             <DescargarCsv url={licitacionesApi.csv.pipeline()} testid="pipeline-csv" />
           </div>
           <Tabla
-            columnas={COLUMNAS_LISTA}
+            columnas={columnasLista(puede(usuario, 'editor') ? setMovimiento : null)}
             filas={filasDelPipeline(p)}
             orden={orden}
             onOrden={setOrden}

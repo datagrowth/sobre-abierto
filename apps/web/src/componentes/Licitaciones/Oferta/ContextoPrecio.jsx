@@ -6,9 +6,8 @@ import { useState } from 'react';
 import { Save } from 'lucide-react';
 import { TINTA_2, RIESGO, TIPO } from '../../../lib/tema';
 import { request } from '../../../lib/apiCliente';
-import { licitacionesApi } from '../../../lib/licitacionesApi';
-import { decisionesAlDia } from '../../../lib/decisionesRecientes';
 import useCarga from '../../../hooks/useCarga';
+import useGuardarOfertas from '../../../hooks/useGuardarOfertas';
 import { useCambiosSinGuardar } from '../../../hooks/useCambiosSinGuardar';
 import {
   avisoMargen,
@@ -20,9 +19,9 @@ import {
   textoIndicios,
   textoUnLicitador,
 } from '../../../lib/contextoPrecioFormato';
+import { descuadreDe } from '../../../lib/desglosePrecio';
 import { Aviso, Boton } from '../../ui';
 
-const ERROR_CONFLICTO = 'No se guardó: otra persona guardó decisiones antes que tú.';
 const rutaContexto = (id, lote) =>
   `/api/licitaciones/licitaciones/${encodeURIComponent(id)}/oferta/precio/contexto${lote ? `?lote=${encodeURIComponent(lote)}` : ''}`;
 
@@ -40,25 +39,6 @@ function Contexto({ id, lote, testid }) {
       {indicios && <span data-testid={`${testid}-indicios`}>{indicios}</span>}
     </div>
   );
-}
-
-function useGuardarCoste({ id, lote, decisiones, onGuardado, alGuardar }) {
-  const [estado, setEstado] = useState({ ocupado: false, error: null });
-  const guardar = async (coste) => {
-    setEstado({ ocupado: true, error: null });
-    try {
-      // Como el precio: sobre lo último guardado si la oferta aún no se recargó.
-      const d = decisionesAlDia(id, decisiones);
-      const datos = ofertasConCoste(d?.datos?.ofertas ?? [], lote, coste);
-      const res = await licitacionesApi.guardarSeccionDecisiones(id, 'precio', { datos, version: d?.version ?? 1 });
-      setEstado({ ocupado: false, error: null });
-      alGuardar?.(res?.version);
-      onGuardado?.();
-    } catch (e) {
-      setEstado({ ocupado: false, error: e?.code === 'conflicto' ? ERROR_CONFLICTO : e.message });
-    }
-  };
-  return { ...estado, guardar, setError: (error) => setEstado((s) => ({ ...s, error })) };
 }
 
 function CampoCoste({ testid, texto, onCambio, sucio, ocupado, onGuardar }) {
@@ -92,13 +72,15 @@ function Coste({ id, lote, oe, decisiones, onGuardado, alGuardar }) {
   if (s.base !== base) setS((p) => ({ texto: p.texto === p.base ? base : p.texto, base }));
   const sucio = s.texto !== base;
   useCambiosSinGuardar(`decisiones.coste.${lote ?? 'unico'}`, sucio);
-  const g = useGuardarCoste({ id, lote, decisiones, onGuardado, alGuardar });
+  const g = useGuardarOfertas({ id, decisiones, onGuardado, alGuardar });
   const oferta = ofertas.find((o) => (o.lote ?? null) === (lote ?? null));
-  const margen = sucio ? null : avisoMargen(importeDeOferta(oferta, oe), oferta?.coste_estimado ?? null);
+  // Con un desglose que no suma el presupuesto, el importe está incompleto: el margen saldría de otra cuenta.
+  const margen =
+    sucio || descuadreDe(oe) ? null : avisoMargen(importeDeOferta(oferta, oe), oferta?.coste_estimado ?? null);
   const enviar = () => {
     const r = leerCoste(s.texto);
     if (r.error) return g.setError(r.error);
-    return g.guardar(r.data);
+    return g.guardar((ofertas) => ofertasConCoste(ofertas, lote, r.data));
   };
   const testid = `coste-lote-${lote ?? 'unico'}`;
   return (

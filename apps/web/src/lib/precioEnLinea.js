@@ -1,14 +1,18 @@
 // El precio de un lote fijado en la propia fila de las comprobaciones. Puro, con tests.
 // Un sugerido nunca cuenta como decidido: solo lo guardado por una persona lo es (el sugerido
 // sale de la estadística y no ha visto el pliego entero). Un precio vacío es pendiente.
+import { importeDeOferta } from './contextoPrecioFormato.js';
 import { numeroONulo } from './formato.js';
+import { ajustePara, ajusteVigente, conAjuste, preciosDerivados } from './desglosePrecio.js';
 import {
   importeFormulario,
+  lineasOfertadas,
   referenciaPrecio,
   textoBajaPrecio,
   textoPrecio,
   textoUmbralPrecio,
 } from './ofertaFormato.js';
+import { leerPorcentaje } from './porcentajeOferta.js';
 
 const PORCENTAJE = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
 
@@ -20,9 +24,10 @@ export const ETIQUETA_ESTADO_PRECIO = {
 
 const conImporte = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
-/** Lo guardado de un lote lleva algún precio (y no está marcado pendiente). */
+/** Lo guardado de un lote lleva algún precio (y no está marcado pendiente). Un 0 % también lo es. */
 function tienePrecio(guardado) {
   if (!guardado || guardado.pendiente) return false;
+  if (typeof guardado.porcentaje === 'number') return true;
   return conImporte(guardado.importe) || (guardado.unitarios ?? []).some((u) => conImporte(u.precio));
 }
 
@@ -137,17 +142,30 @@ export function leerPrecio(texto, { maximo = null, unidad = null } = {}) {
 }
 
 /**
- * La fila del formulario (ofertasIniciales) → la oferta del lote que se guarda, o el error. Sin
- * ningún precio queda pendiente.
+ * La fila del formulario (filaInicial) → la oferta del lote que se guarda, o el error. Sin
+ * ningún precio queda pendiente. oe: la del guion, sin ajustar; lo que faltaba lo lleva la fila.
  * @returns {{ data: object | null, error: string | null }}
  */
-export function leerPreciosLote(fila, oe) {
-  const lineas = oe?.precios_unitarios ?? [];
+export function leerPreciosLote(fila, oeGuion) {
+  if (oeGuion?.porcentaje) {
+    const { data, error } = leerPorcentaje(fila.porcentaje, oeGuion.porcentaje);
+    if (error) return { data: null, error };
+    return {
+      data: { lote: fila.lote, pendiente: data === null, importe: null, unitarios: [], porcentaje: data },
+      error: null,
+    };
+  }
+  const oe = conAjuste(oeGuion, fila.ajuste);
+  const lineas = lineasOfertadas(oe);
+  const ajuste = fila.ajuste ? { ajuste: fila.ajuste } : {};
   if (!lineas.length) {
     const r = leerPrecio(fila.importe, { maximo: referenciaPrecio(oe).base });
     return r.error
       ? r
-      : { data: { lote: fila.lote, pendiente: r.data === null, importe: r.data, unitarios: [] }, error: null };
+      : {
+          data: { lote: fila.lote, pendiente: r.data === null, importe: r.data, unitarios: [], ...ajuste },
+          error: null,
+        };
   }
   const leidos = fila.unitarios.map((u, i) => ({
     concepto: u.concepto,
@@ -156,22 +174,58 @@ export function leerPreciosLote(fila, oe) {
   const mal = leidos.find((x) => x.r.error);
   if (mal) return { data: null, error: `${mal.concepto}: ${mal.r.error}` };
   const unitarios = leidos.filter((x) => x.r.data !== null).map((x) => ({ concepto: x.concepto, precio: x.r.data }));
-  return { data: { lote: fila.lote, pendiente: !unitarios.length, importe: null, unitarios }, error: null };
+  return { data: { lote: fila.lote, pendiente: !unitarios.length, importe: null, unitarios, ...ajuste }, error: null };
 }
 
 /**
  * La fila del formulario de un lote a partir de lo guardado: un precio por concepto de su oferta
- * en el guion (o el importe total), como texto. Gemela de ofertasIniciales para un solo lote.
+ * en el guion (o el importe total), como texto. Gemela de ofertasIniciales para un solo lote. Si se oferta un
+ * porcentaje, solo ese campo: un importe de antes no se arrastra.
  */
 export function filaInicial(oe, lote, guardado = null) {
-  const lineas = oe?.precios_unitarios ?? [];
+  if (oe?.porcentaje) return { lote, importe: '', unitarios: [], porcentaje: importeFormulario(guardado?.porcentaje) };
+  const ajuste = ajusteVigente(oe, guardado?.ajuste);
+  const lineas = lineasOfertadas(conAjuste(oe, ajuste));
   const solo =
     lineas.length === 1 && !guardado?.unitarios?.length && conImporte(guardado?.importe) ? guardado.importe : null;
   const unitarios = lineas.map((l) => ({
     concepto: l.concepto,
     precio: importeFormulario(guardado?.unitarios?.find((u) => u.concepto === l.concepto)?.precio ?? solo),
   }));
-  return { lote, importe: lineas.length ? '' : importeFormulario(guardado?.importe), unitarios };
+  const importe = lineas.length ? '' : importeFormulario(guardado?.importe);
+  return { lote, importe, unitarios, ...(ajuste ? { ajuste } : {}) };
+}
+
+/**
+ * La fila con lo que faltaba en el desglose. 'fija' suma al total y no toca lo tecleado; 'ofertada' pasa a un importe
+ * único para todo, con la baja que ya se hubiera puesto a las líneas. Rellena; no guarda.
+ */
+export function resolverDescuadre(fila, oe, tipo) {
+  const ajuste = ajustePara(oe, tipo);
+  if (!ajuste) return fila;
+  if (tipo === 'fija') return { ...fila, ajuste };
+  // La baja es la de lo que se oferta: las partes fijas no entran.
+  const lineas = { ...oe, partes_fijas: [] };
+  const ofertado = importeDeOferta(leerPreciosLote({ ...fila, ajuste: undefined }, oe).data, lineas);
+  const maximo = importeDeOferta(
+    { unitarios: oe.precios_unitarios.map((l) => ({ concepto: l.concepto, precio: l.maximo })) },
+    lineas,
+  );
+  const base = referenciaPrecio(conAjuste(oe, ajuste)).base;
+  const importe = ofertado && maximo && base ? Math.round((base * ofertado * 100) / maximo) / 100 : null;
+  return { lote: fila.lote, importe: importeFormulario(importe), unitarios: [], ajuste };
+}
+
+/** La fila sin el ajuste: se vuelve a las líneas del pliego, con sus precios (o los de la misma baja, si había un importe). */
+export function quitarAjuste(fila, oe) {
+  const derivados = preciosDerivados(numeroONulo(fila.importe), conAjuste(oe, fila.ajuste));
+  const unitarios = fila.unitarios.length
+    ? fila.unitarios
+    : lineasOfertadas(oe).map((l) => ({
+        concepto: l.concepto,
+        precio: importeFormulario(derivados.find((d) => d.concepto === l.concepto)?.precio ?? null),
+      }));
+  return { lote: fila.lote, importe: '', unitarios };
 }
 
 /** Lo guardado del lote: el suyo o, de unas decisiones de antes sin lotes, el único. */
@@ -183,10 +237,14 @@ export function guardadoDeLote(ofertas = [], lote = null) {
 /** Las ofertas guardadas con la de este lote puesta (o añadida): la sección «precio» va entera en el PATCH. */
 export function ofertasConLote(guardadas = [], oferta) {
   const esEste = (o) => (o.lote ?? null) === (oferta.lote ?? null);
-  // El coste estimado se guarda desde el contexto del precio: guardar el precio no lo borra.
-  const conCoste = (o) =>
-    o.coste_estimado !== undefined && oferta.coste_estimado === undefined
-      ? { ...oferta, coste_estimado: o.coste_estimado }
-      : oferta;
-  return guardadas.some(esEste) ? guardadas.map((o) => (esEste(o) ? conCoste(o) : o)) : [...guardadas, oferta];
+  // El coste estimado y la fórmula de los puntos se guardan aparte: guardar el precio no los borra.
+  const conLoDemas = (o) => {
+    const { coste_estimado, puntuacion } = o;
+    return {
+      ...(coste_estimado === undefined ? {} : { coste_estimado }),
+      ...(puntuacion ? { puntuacion } : {}),
+      ...oferta,
+    };
+  };
+  return guardadas.some(esEste) ? guardadas.map((o) => (esEste(o) ? conLoDemas(o) : o)) : [...guardadas, oferta];
 }

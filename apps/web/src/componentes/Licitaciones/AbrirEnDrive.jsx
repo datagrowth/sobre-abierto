@@ -1,8 +1,8 @@
 // Botón que abre en Drive la carpeta de los pliegos, de la oferta o la principal (la de la oferta
 // o, si aún no existe, la de los pliegos) de una licitación. El servidor busca la carpeta al
 // pulsar (son varias llamadas a Drive): la pestaña se abre antes de esperar, porque el navegador
-// bloquea las que se abren después de una petición. `icono`: el botón cuadrado de la tarjeta
-// del Pipeline.
+// bloquea las que se abren después de una petición. `icono`: el botón pequeño de la tarjeta
+// del Pipeline, que dice «Drive» porque la carpeta sola se tomaba por un sitio donde subir archivos.
 import { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
 import { licitacionesApi } from '../../lib/licitacionesApi';
@@ -53,7 +53,7 @@ export default function AbrirEnDrive({ id, carpeta, compacto = false, icono = fa
           title={estado.error ?? AYUDA[carpeta]}
           aria-busy={estado.cargando || undefined}
           className={clases(
-            'grid place-items-center w-7 h-7 shrink-0 rounded-control border bg-lienzo text-tinta cursor-pointer hover:bg-superficie-2',
+            'inline-flex items-center gap-1 h-7 px-1.5 shrink-0 rounded-control border bg-lienzo text-leyenda text-tinta cursor-pointer hover:bg-superficie-2',
             estado.error ? 'border-riesgo' : 'border-borde hover:border-borde-control',
           )}
         >
@@ -63,6 +63,7 @@ export default function AbrirEnDrive({ id, carpeta, compacto = false, icono = fa
             aria-hidden="true"
             className={estado.cargando ? 'animate-pulse' : undefined}
           />
+          Drive
         </button>
         {estado.url && (
           <a href={estado.url} target="_blank" rel="noreferrer" className="text-leyenda text-tinta underline">

@@ -178,7 +178,10 @@ export function diasHastaPlazo(fechaLimite: string | null, ahoraMs: number): num
 export function precioDecidido(e: Pick<EntradasComprobaciones, 'decisiones'>, lote: string | null): boolean {
   const ofertas = e.decisiones?.datos.ofertas ?? [];
   return ofertas.some(
-    (o) => (o.lote === lote || o.lote === null) && !o.pendiente && (o.importe !== null || o.unitarios.length > 0),
+    (o) =>
+      (o.lote === lote || o.lote === null) &&
+      !o.pendiente &&
+      (o.importe !== null || o.unitarios.length > 0 || o.porcentaje != null),
   );
 }
 

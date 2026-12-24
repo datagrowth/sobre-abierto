@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { esUrlDePliego } from './placsp/fuentes.js';
+import { SIN_PLIEGOS } from './fuentes.js';
 import type { Db, FilaLicitacion } from './store.js';
 import { ahora } from '../../nucleo/db.js';
 import { errorMessage, fail, ok, type Result } from '../../nucleo/result.js';
@@ -143,7 +144,8 @@ const EVENTO_PLIEGOS_PUBLICADOS = 'licitacion.pliegos_publicados';
 
 /**
  * Nuevas sin nada que bajar: sin pliegos no hay ficha y se quedarían en Nuevas para siempre.
- * Solo las que el código puede mover (nadie las tocó a mano) y sin ficha.
+ * Solo las que el código puede mover (nadie las tocó a mano) y sin ficha. Las que solo han llegado por una fuente que
+ * no trae los pliegos esperan: hasta que las traiga otra no se sabe si los hay.
  */
 export function descartarSinPliegos(db: Db): number {
   const filas = db
@@ -151,9 +153,11 @@ export function descartarSinPliegos(db: Db): number {
       `SELECT o.licitacion_id AS id, l.datos FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id
     WHERE o.estado = 'nueva' AND o.cambiada_a_mano = 0
       AND NOT EXISTS (SELECT 1 FROM fichas f WHERE f.licitacion_id = o.licitacion_id AND f.estado = 'aprobada')
-      AND NOT EXISTS (SELECT 1 FROM pliegos p WHERE p.licitacion_id = o.licitacion_id)`,
+      AND NOT EXISTS (SELECT 1 FROM pliegos p WHERE p.licitacion_id = o.licitacion_id)
+      AND (l.fuente NOT IN (SELECT value FROM json_each(@sin)) OR EXISTS (SELECT 1 FROM licitacion_fuentes x
+        WHERE x.licitacion_id = l.id AND x.fuente NOT IN (SELECT value FROM json_each(@sin))))`,
     )
-    .all() as { id: string; datos: string }[];
+    .all({ sin: JSON.stringify(SIN_PLIEGOS) }) as { id: string; datos: string }[];
   return filas.filter(
     (f) => pliegosElegibles(f.datos).length === 0 && descartarSola(db, f.id, MOTIVO_SIN_PLIEGOS, 'pliegos'),
   ).length;

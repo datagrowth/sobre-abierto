@@ -101,10 +101,23 @@ export const licitacionesApi = {
   oferta: (id) => request(`${BASE}/licitaciones/${encodeURIComponent(id)}/oferta`),
   // Oportunidades: una pestaña afinada con los filtros (la consulta la arma consultaRevision).
   revision: (consulta) => request(`${BASE}/revision?${consulta}`),
+  porQueNoSale: (consulta) => request(`${BASE}/revision/por-que-no-sale?${consulta}`),
+  // «Añadir a mano»: buscar si ya está ({ enlace } o { expediente }) y darla de alta.
+  buscarParaAlta: (busqueda) => request(`${BASE}/alta-manual?${new URLSearchParams(busqueda)}`),
+  anadirAMano: (alta) => request(`${BASE}/alta-manual`, json('POST', alta)),
+  corregirAMano: (id, alta) => request(`${BASE}/alta-manual/${encodeURIComponent(id)}`, json('PUT', alta)),
+  // El aviso de posible duplicada: unir deja una sola y devuelve { id } de la que queda.
+  unir: (id, otra) => request(deLicitacion(id, '/unir'), json('POST', { otra })),
+  marcarDistinta: (id, otra) => request(deLicitacion(id, '/distinta'), json('POST', { otra })),
   // Oportunidades › Desiertas (la consulta la arma consultaDesiertas) y «Avisarme si vuelve a salir» (seguir = false lo quita).
   desiertas: (consulta) => request(`${BASE}/desiertas?${consulta}`),
   avisarDesierta: (desierta, seguir = true) =>
     request(`${BASE}/desiertas/avisar`, json(seguir ? 'POST' : 'DELETE', desierta)),
+  // { licitacion_id, lote, estado, nota, visto }; visto es cuándo se cambió lo que se tenía delante (409 si ya no es así).
+  contactoDesierta: (cambio) => request(`${BASE}/desiertas/contacto`, json('PUT', cambio)),
+  // Cómo está ahora ({ estado, nota, quien, cuando }), aunque la lista ya no la enseñe.
+  verContactoDesierta: ({ licitacion_id, lote }) =>
+    request(`${BASE}/desiertas/contacto?${new URLSearchParams({ licitacion_id, lote })}`),
   // El tablero: cinco columnas con sus tarjetas y el aviso de lo que está por revisar.
   pipeline: () => request(`${BASE}/pipeline`),
   // Las direcciones de descarga del CSV de cada listado: el servidor lo arma entero.
@@ -362,6 +375,7 @@ export const licitacionesApi = {
   dejarDeSeguir: (tipo, nif) =>
     request(`${BASE}/seguidos/${encodeURIComponent(tipo)}/${encodeURIComponent(nif)}`, { method: 'DELETE' }),
   cargarHistorico: (pedido) => request(`${BASE}/historico`, json('POST', pedido)),
+  recuperarIntervalo: (pedido) => request(`${BASE}/recuperaciones`, json('POST', pedido)),
   filtros: () => request(`${BASE}/filtros`),
   // La escala con que se abren los rankings de competencia (Ajustes › Fuentes y filtros).
   escalaCompetencia: () => request(`${BASE}/competencia/escala`),
@@ -377,6 +391,10 @@ export const licitacionesApi = {
   buscarCpv: (q) => request(`${BASE}/cpv/buscar?q=${encodeURIComponent(q)}`),
   // Auditoría de cobertura por comunidad y la cifra de la plataforma autonómica apuntada a mano.
   cobertura: () => request(`${BASE}/cobertura`),
+  // Los anuncios del BOE frente a la PLACSP y los que hay que mirar a mano.
+  boe: () => request(`${BASE}/boe`),
+  fuenteDirecta: (fuente) => request(`${BASE}/originales/${encodeURIComponent(fuente)}`),
+  revisarAnuncioBoe: (id) => request(`${BASE}/boe/anuncios/${encodeURIComponent(id)}/revisado`, { method: 'POST' }),
   // Calidad del dato: incidencias, pliegos ilegibles, acierto de los índices y actas ajenas.
   calidad: () => request(`${BASE}/calidad`),
   anotarCobertura: (anotacion) => request(`${BASE}/cobertura/autonomica`, json('PUT', anotacion)),

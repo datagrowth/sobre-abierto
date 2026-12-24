@@ -9,6 +9,8 @@ import {
   leerPrecio,
   leerPreciosLote,
   ofertasConLote,
+  quitarAjuste,
+  resolverDescuadre,
   sugerenciasUnicas,
   textoSugerencia,
   textoUmbral,
@@ -244,4 +246,55 @@ test('should_keep_the_saved_estimated_cost_when_saving_the_price_of_the_lot', ()
   const r = ofertasConLote(guardadas, nueva);
 
   assert.deepEqual(r, [{ ...nueva, coste_estimado: { total: 1000 } }]);
+});
+
+// 80 h a 25 € como mucho en un contrato de 10.000 €: faltan 8.000 € que el guion no leyó.
+const oeIncompleta = {
+  lotes: [],
+  presupuesto_base: 10_000,
+  precios_unitarios: [{ concepto: 'Bolsa de horas', unidad: 'hora', maximo: 25, cantidad: 80 }],
+};
+const POR_HORA = { lote: null, importe: '', unitarios: [{ concepto: 'Bolsa de horas', precio: '22,5' }] };
+
+test('should_keep_the_typed_price_when_the_tender_sets_the_missing_part', () => {
+  const fila = resolverDescuadre(POR_HORA, oeIncompleta, 'fija');
+  const r = leerPreciosLote(fila, oeIncompleta);
+
+  assert.deepEqual(fila.unitarios, POR_HORA.unitarios);
+  assert.equal(r.error, null);
+  assert.deepEqual(r.data.unitarios, [{ concepto: 'Bolsa de horas', precio: 22.5 }]);
+  assert.deepEqual(r.data.ajuste, { tipo: 'fija', concepto: 'Importe cerrado del pliego', importe: 8_000 });
+  assert.deepEqual(filaInicial(oeIncompleta, null, r.data), fila, 'guardado y vuelto a abrir, la misma fila');
+});
+
+test('should_turn_the_typed_discount_into_a_single_amount_when_the_missing_part_is_offered_too', () => {
+  const fila = resolverDescuadre(POR_HORA, oeIncompleta, 'ofertada');
+  const r = leerPreciosLote(fila, oeIncompleta);
+
+  assert.equal(fila.importe, '9.000', 'la misma baja del 10 % sobre los 10.000 €');
+  assert.equal(r.data.importe, 9_000);
+  assert.deepEqual(r.data.unitarios, []);
+  assert.deepEqual(quitarAjuste(fila, oeIncompleta), POR_HORA, 'deshacerlo devuelve el precio por hora');
+  assert.match(leerPreciosLote({ ...fila, importe: '10.500' }, oeIncompleta).error, /la oferta se excluiría/);
+});
+
+test('should_leave_the_amount_empty_when_no_price_was_typed_yet', () => {
+  const vacia = { ...POR_HORA, unitarios: [{ concepto: 'Bolsa de horas', precio: '' }] };
+
+  const fila = resolverDescuadre(vacia, oeIncompleta, 'ofertada');
+
+  assert.equal(fila.importe, '');
+  assert.equal(leerPreciosLote(fila, oeIncompleta).data.pendiente, true);
+});
+
+test('should_drop_a_saved_adjustment_that_no_longer_fits_the_script', () => {
+  const guardado = {
+    lote: null,
+    pendiente: false,
+    importe: null,
+    unitarios: [],
+    ajuste: { tipo: 'fija', concepto: 'x', importe: 5 },
+  };
+
+  assert.equal('ajuste' in filaInicial(oeIncompleta, null, guardado), false);
 });

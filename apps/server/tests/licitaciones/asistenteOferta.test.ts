@@ -476,3 +476,56 @@ test('should_say_which_offers_still_go_on_for_their_profiles_to_incorporate', ()
   assert.equal(ofertaSigue(db, ID.casoB!), false, 'retirada de la PLACSP');
   assert.equal(ofertaSigue(db, 'p-no-existe'), false);
 });
+
+test('should_take_a_written_percentage_as_the_offer_and_not_as_a_discount', async () => {
+  // Arrange: el lote se oferta con una comisión del 0 al 10 %
+  const guion = db
+    .prepare('SELECT id, datos FROM guiones WHERE licitacion_id = ? ORDER BY id DESC LIMIT 1')
+    .get(ID.casoD!) as { id: number; datos: string };
+  const datos = JSON.parse(guion.datos) as { ofertas_economicas: Record<string, unknown>[] };
+  const porcentaje = {
+    concepto: 'Comisión de agencia',
+    minimo: 0,
+    maximo: 10,
+    decimales: 0,
+    gana: 'menor',
+    base: null,
+  };
+  db.prepare('UPDATE guiones SET datos = ? WHERE id = ?').run(
+    JSON.stringify({ ...datos, ofertas_economicas: [{ ...datos.ofertas_economicas[0], porcentaje }] }),
+    guion.id,
+  );
+  const contestar = (respuesta: object) =>
+    enHora('casoD', () =>
+      responder(db, nucleo().db, ID.casoD!, { pregunta: 'precio:2', version: version('casoD'), ...respuesta }),
+    );
+  const oferta = () => decisionesDe(db, ID.casoD!)?.datos.ofertas.find((o) => o.lote === '2');
+  const antes = trabajos();
+
+  // Act
+  const pregunta = (await preguntas('casoD')).preguntas.find((p) => p.clave === 'precio:2')!;
+  const baja = await contestar({ texto: '2 % de baja' });
+  const fuera = await contestar({ texto: '12 %' });
+  const dos = await contestar({ texto: '2 %' });
+  const guardada = oferta();
+  const cero = await contestar({ opcion: 'porcentaje', porcentaje: 0 });
+
+  // Assert
+  assert.match(pregunta.texto, /Se oferta un porcentaje, no un importe.*del 0 % al 10 %/);
+  assert.deepEqual(
+    pregunta.opciones.map((o) => o.pide),
+    ['porcentaje'],
+    'sin precio sugerido',
+  );
+  assert.match(baja.error?.message ?? '', /no un importe ni una baja/);
+  assert.match(fuera.error?.message ?? '', /se excluye/);
+  assert.equal(dos.data?.estado, 'guardada', dos.error?.message);
+  assert.deepEqual([guardada?.porcentaje, guardada?.importe, guardada?.unitarios], [2, null, []]);
+  assert.equal(cero.data?.estado, 'guardada', cero.error?.message);
+  assert.equal(oferta()?.porcentaje, 0);
+  const despues = (await preguntas('casoD')).preguntas.find((p) => p.clave === 'precio:2')!;
+  assert.deepEqual([despues.estado, despues.respuesta], ['hecha', '0 %']);
+  assert.equal(trabajos(), antes, 'el porcentaje nunca va a Hermes');
+  const delPrecio = hiloDe(db, ID.casoD!).filter((m) => m.pregunta === 'precio:2');
+  assert.doesNotMatch(JSON.stringify(hiloParaAgente(delPrecio, null)), /\d %/);
+});

@@ -43,6 +43,7 @@ import ResponsableOferta from './ResponsableOferta';
 import { conResponsable } from '../../lib/responsableFormato';
 import { carpetasDrive } from '../../lib/carpetasDrive';
 import Confirmacion from '../comun/Confirmacion';
+import PosibleDuplicada from './PosibleDuplicada';
 import PreciosLicitacion from './PreciosLicitacion';
 import PresentacionOferta from './Oferta/PresentacionOferta';
 import OfertaPestana from './Oferta/OfertaPestana';
@@ -403,10 +404,11 @@ function useFicha(id) {
   const cargar = useCallback(() => {
     const vigente = nuevaPeticion();
     // Una recarga fallida conserva la ficha a la vista (con aviso): no la cierra en mitad del
-    // trabajo. Solo la de esta licitación: la de otra, con el aviso, parecería esta.
+    // trabajo. Solo la de esta licitación: la de otra, con el aviso, parecería esta. Se compara el id pedido
+    // y no el de la ficha, que es otro si se unió.
     return licitacionesApi.licitacion(id).then(
-      (ficha) => vigente() && setEstado(trasCarga(ficha)),
-      (e) => vigente() && setEstado((previo) => trasFallo(previo?.data?.id === id ? previo : null, e.message)),
+      (ficha) => vigente() && setEstado(trasCarga(ficha, undefined, id)),
+      (e) => vigente() && setEstado((previo) => trasFallo(previo, e.message, undefined, id)),
     );
   }, [id, nuevaPeticion]);
   useEffect(() => {
@@ -414,7 +416,8 @@ function useFicha(id) {
   }, [cargar]);
   // Solo los eventos de esta licitación (y la reconexión), no cada «version» del dominio: así
   // llegan solas la ficha de Hermes o el descarte automático sin recargar con lo de otras.
-  useEventosLicitacion(id, (d) => {
+  // Un enlace a la que se unió a otra trae la que quedó, y los eventos son de esa.
+  useEventosLicitacion(estado.data?.id ?? id, (d) => {
     if (String(d?.tipo ?? '').startsWith('licitacion') || d?.tipo === 'plataforma-reconectado') cargar();
   });
   return { estado, cargar };
@@ -495,6 +498,7 @@ export default function FichaLicitacion({
       )}
       {/* Arriba y en todas las pestañas: quien prepara la oferta tiene que verlo. */}
       {f.retirada && <Aviso tono="error">{textoRetirada(f.retirada)}</Aviso>}
+      <PosibleDuplicada f={f} onCambio={tras} />
       <AvisoRecarga carga={{ ...estado, recargar: cargar }} />
       <Pestanas
         vistas={pestanas}

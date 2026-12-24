@@ -8,7 +8,8 @@ import { FUENTES, type Fuente, type FuenteId } from './placsp/fuentes.js';
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
 import { leerFiltros, normalizar } from './prefiltro.js';
 import { guardarOrganizaciones } from './sincronizar.js';
-import { guardarLicitacion, marcarBorrada, type Db } from './store.js';
+import { guardarDeFuente, idCanonico, retirarDeFuente } from './observaciones.js';
+import type { Db } from './store.js';
 
 // Para no llenar el disco solo entra lo del sector (CPV de los filtros o del perfil de empresa, o palabra
 // clave), salvo que se pida guardarlo todo. Lo cerrado sirve para precios y competidores; lo que sigue abierto
@@ -163,21 +164,21 @@ export function procesarAtomHistorico(db: Db, fuente: Fuente, xml: string, secto
         c.errores += 1;
         continue;
       }
-      if (!esDelSector(sector, m.data) && !existe.get(m.data.id)) {
+      if (!esDelSector(sector, m.data) && !existe.get(idCanonico(db, m.data))) {
         c.fuera_de_sector += 1;
         continue;
       }
-      guardarLicitacion(db, m.data, 'historico');
+      const { id } = guardarDeFuente(db, m.data, 'historico');
       guardarOrganizaciones(db, m.data);
       c.guardadas += 1;
-      if (ESTADOS_ABIERTOS.has(m.data.estado)) c.abiertas.push(m.data.id);
+      if (ESTADOS_ABIERTOS.has(m.data.estado)) c.abiertas.push(id);
     }
     for (const b of borradas(xml)) {
       if (!idAtomValido(fuente.id, b.atomId) || !instanteAtomValido(b.cuando)) {
         c.errores += 1;
         continue;
       }
-      marcarBorrada(db, b.atomId, b.cuando, b.motivo);
+      retirarDeFuente(db, b.atomId, b.cuando, b.motivo);
     }
   })();
   return c;

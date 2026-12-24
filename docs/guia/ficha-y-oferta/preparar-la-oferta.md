@@ -121,7 +121,8 @@ matiza de más («si procede», «en su caso», «no incluye»…); a la tercera
 avisos visibles. Las **fugas
 entre sobres** (causa de exclusión) se rechazan siempre: importes y bajas en frases
 que hablan de la oferta (precio, presupuesto, coste, IVA…; un importe que no habla de
-ella, como el ejemplo de un método, se rechaza como lo demás), marcas de
+ella, como el ejemplo de un método, se rechaza como lo demás), cualquier porcentaje en una
+frase que nombre lo que se oferta cuando es un porcentaje (la comisión, por ejemplo), marcas de
 los criterios automáticos del otro archivo, lo ofrecido en ellos según las decisiones
 (cifras como «2 horas» o «24/7» si la frase habla de su criterio, herramientas que solo
 se nombran ahí; no el nombre del criterio ni lo que no ofrecemos), sus anexos («Anexo

@@ -7,7 +7,9 @@ import { proporcionHasta } from '../precios/estadistica.js';
 import { umbralAnormal } from '../precios/escenarios.js';
 import { percentil } from '../../../nucleo/estadistica.js';
 import { guionVigente } from './guion.js';
-import { ofertaParaLotes } from './guionLotes.js';
+import { decisionesDe } from './decisiones.js';
+import { lineasOfertadas, ofertaParaLotes } from './guionLotes.js';
+import { conAjustes, maximoOfertado } from './partesPrecio.js';
 
 // Dos opciones sobre el presupuesto (el del lote si se va a uno solo, o el precio unitario máximo si se oferta
 // por unidad):
@@ -21,11 +23,14 @@ const OBJETIVO_EQUILIBRIO = 0.8;
 const MARGEN_ANORMAL = 0.01;
 
 export type OpcionPrecio = { baja: number; importe: number; ganadas: number | null };
+type BajasParecidas = { habitual: number; fuerte: number };
 export type PrecioSugerido = {
   base: number;
   unidad: string | null;
   referencia: 'presupuesto' | 'lote' | 'precio_unitario';
   comparables: number;
+  // Las bajas ganadoras de contratos parecidos: la mediana y la del percentil 80. null sin ninguno.
+  bajas: BajasParecidas | null;
   ofertas_esperadas: number;
   umbral_anormal: number | null;
   equilibrio: OpcionPrecio | null;
@@ -65,6 +70,13 @@ export function opcionesDePrecio(
   };
 }
 
+/** La baja habitual y una fuerte de las que ganaron contratos parecidos (ordenadas de menor a mayor); null sin ninguna. */
+export function bajasParecidas(ordenadas: number[]): BajasParecidas | null {
+  const habitual = percentil(ordenadas, 0.5);
+  const fuerte = percentil(ordenadas, 0.8);
+  return habitual === null || fuerte === null ? null : { habitual, fuerte };
+}
+
 type Base = {
   base: number | null;
   unidad: string | null;
@@ -74,14 +86,17 @@ type Base = {
 
 function baseDe(db: Db, id: string, lotes: string[]): Base {
   const g = guionVigente(db, id)?.datos;
-  const oe = g ? ofertaParaLotes(g, lotes) : null;
+  const oe = g ? ofertaParaLotes(conAjustes(g, decisionesDe(db, id)?.datos.ofertas ?? []), lotes) : null;
   const lote = lotes.length === 1 ? lotes[0] : undefined;
-  const unitario = oe?.precios_unitarios[0];
+  // Las bajas de otros contratos no dicen qué comisión ofertar: sin base no hay sugerencia.
+  if (oe?.porcentaje) return { base: null, unidad: null, referencia: 'presupuesto', lote };
+  const unitario = lineasOfertadas(oe)[0];
   if (unitario) return { base: unitario.maximo, unidad: unitario.unidad, referencia: 'precio_unitario', lote };
   const delLote = lote ? lotesDeLicitacion(db, id)?.lotes.find((x) => x.id === lote)?.presupuesto_sin_iva : null;
-  if (delLote) return { base: delLote, unidad: null, referencia: 'lote', lote };
+  // La baja se aplica a lo que se oferta: las partes fijas del pliego no entran en la base.
+  if (delLote) return { base: maximoOfertado(oe, delLote), unidad: null, referencia: 'lote', lote };
   return {
-    base: oe?.presupuesto_base ?? obtenerLicitacion(db, id)?.presupuesto_sin_iva ?? null,
+    base: maximoOfertado(oe, oe?.presupuesto_base ?? obtenerLicitacion(db, id)?.presupuesto_sin_iva ?? null),
     unidad: null,
     referencia: 'presupuesto',
     lote,
@@ -132,6 +147,7 @@ export function precioSugerido(db: Db, id: string, lotes: string[], minimo: numb
     unidad: b.unidad,
     referencia: b.referencia,
     comparables: ordenadas.length,
+    bajas: bajasParecidas(ordenadas),
     ofertas_esperadas: ofertas,
     umbral_anormal: umbral,
     ...opcionesDePrecio(ordenadas, umbral, b.base, b.unidad !== null),

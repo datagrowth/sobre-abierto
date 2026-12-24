@@ -6,6 +6,7 @@ import { limpiarNombre } from '../../nucleo/nombres.js';
 import { raicesActuales, type Raices } from '../../nucleo/salidas.js';
 import { carpetaDe } from './carpetas.js';
 import { CARPETA_OFERTAS, carpetaUnicaEnDb, SUBCARPETAS_UNICA } from './carpetasUnicas.js';
+import { ID_EN_CARPETA } from './idLicitacion.js';
 import { tituloCorto } from './pipeline.js';
 import { CARPETA_PLIEGOS, SUBCARPETAS, rutaPresentada } from './presentadas.js';
 import { carpetaEnSalidas } from './propuestas/borrador.js';
@@ -13,7 +14,6 @@ import { obtenerLicitacion, type Db, type FilaLicitacion } from './store.js';
 
 export { CARPETA_OFERTAS };
 const MAX_NOMBRE = 100;
-const ES_DE_LICITACION = / \(([pa]-[A-Za-z0-9_-]{1,30})\)$/;
 
 /** Un movimiento de carpeta: `de` con su raíz («Conocimiento/…» o «Salidas/…»), `a` en Conocimiento. */
 export type Paso = { de: string; a: string };
@@ -199,7 +199,7 @@ function idsEnSalidas(raices: Raices): Map<string, string> {
     fs
       .readdirSync(abs, { withFileTypes: true })
       .filter((e) => e.isDirectory())
-      .map((e) => [ES_DE_LICITACION.exec(e.name)?.[1] ?? '', `Salidas/Licitaciones/${e.name}`] as [string, string])
+      .map((e) => [ID_EN_CARPETA.exec(e.name)?.[1] ?? '', `Salidas/Licitaciones/${e.name}`] as [string, string])
       .filter(([id]) => id !== ''),
   );
 }

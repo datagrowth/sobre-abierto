@@ -1,6 +1,12 @@
 // Acceso al guion por lote (puro, sin base de datos), con la misma forma para guiones actuales y antiguos.
 import { textoComparable } from '../temas.js';
-import type { AutomaticoGuion, GuionBaseData, OfertaEconomicaLoteData, TramoData } from './guion.js';
+import type {
+  AutomaticoGuion,
+  GuionBaseData,
+  OfertaEconomicaLoteData,
+  PrecioUnitarioData,
+  TramoData,
+} from './guion.js';
 
 // Un guion actual trae una oferta económica por lote, con sus precios unitarios, y automáticos con sus lotes y
 // tramos; uno antiguo traía una sola oferta y automáticos para todos. Nadie lee los campos crudos: estas
@@ -83,6 +89,11 @@ export function ofertaDeLote(g: GuionBaseData, lote: string | null): OfertaEcono
   const delLote = lote === null ? undefined : todas.find((o) => o.lotes.includes(lote));
   return delLote ?? todas.find((o) => !o.lotes.length) ?? (todas.length === 1 && lote === null ? todas[0]! : null);
 }
+
+/** Las líneas en las que se teclea un precio: ninguna si se oferta un importe global o un porcentaje, aunque el pliego lo desglose. */
+export const lineasOfertadas = (
+  oferta: Pick<OfertaEconomicaLoteData, 'precios_unitarios' | 'importe_global' | 'porcentaje'> | null,
+): PrecioUnitarioData[] => (oferta && !oferta.importe_global && !oferta.porcentaje ? oferta.precios_unitarios : []);
 
 /** La oferta de referencia para unos lotes: la del lote si es uno; si no, la primera (la del contrato en un guion antiguo). */
 export function ofertaParaLotes(g: GuionBaseData, lotes: string[]): OfertaEconomicaLoteData | null {
@@ -217,7 +228,7 @@ export function maximosPorLote(
 ): MaximoLote[] {
   return (lotes.length ? lotes : [null]).map((lote) => {
     const oferta = ofertaDeLote(g, lote);
-    const linea = oferta?.precios_unitarios[0];
+    const linea = lineasOfertadas(oferta)[0];
     const presupuesto =
       lote === null ? (oferta?.presupuesto_base ?? null) : presupuestoDeLote(g, lote, oferta, presupuestos);
     return { lote, unidad: linea?.unidad ?? null, maximo: linea?.maximo ?? null, presupuesto };

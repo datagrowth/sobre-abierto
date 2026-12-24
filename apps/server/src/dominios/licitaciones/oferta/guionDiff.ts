@@ -107,6 +107,9 @@ function piezasOfertas(g: GuionBaseData | null): Pieza[] {
         cifra(p.maximo),
         cifra(p.cantidad),
       ]),
+      fijas: (o.partes_fijas ?? []).map((p) => [comparable(p.concepto), cifra(p.importe)]),
+      global: o.importe_global === true,
+      porcentaje: o.porcentaje ? { ...o.porcentaje, concepto: comparable(o.porcentaje.concepto) } : null,
     },
   }));
 }

@@ -5,6 +5,7 @@ import { idiomaDelTexto } from '../../nucleo/idioma.js';
 import { z } from 'zod';
 import { nombreDe, PROCEDIMIENTOS, TIPOS_CONTRATO } from './placsp/codigos.js';
 import type { Db, FilaLicitacion } from './store.js';
+import { idVigente } from './duplicadas.js';
 import { cpvsDe } from './oportunidades.js';
 import { dentroDeImporte, leerFiltros, normalizar, sigueAbierta, type FiltrosData } from './prefiltro.js';
 import { encolarPliegos } from './pliegos.js';
@@ -134,17 +135,17 @@ export function liberarLotesFallidos(db: Db): number {
 
 /**
  * Las candidatas que cierran antes de la criba (plazo vencido, adjudicada, anulada,
- * retirada del feed o sin fecha límite) salen del embudo: ya no se puede presentar nada, así que ni esperan
+ * retirada del feed o sin ningún plazo) salen del embudo: ya no se puede presentar nada, así que ni esperan
  * en «Sin cribar» ni gastan IA. Si la licitación reabre (plazo ampliado), llega como
  * cambio y el prefiltro la vuelve a crear. Las que ya están en un lote esperan su veredicto.
  */
 export function retirarCandidatasCerradas(db: Db, ahoraMs = Date.now()): number {
   const filas = db
     .prepare(
-      `SELECT l.id, l.estado, l.fecha_limite, l.borrada_en FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id
+      `SELECT l.id, l.estado, l.fecha_limite, l.fecha_solicitud, l.borrada_en FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id
     WHERE o.estado = 'candidata' AND o.lote_criba IS NULL`,
     )
-    .all() as Pick<FilaLicitacion, 'id' | 'estado' | 'fecha_limite' | 'borrada_en'>[];
+    .all() as Pick<FilaLicitacion, 'id' | 'estado' | 'fecha_limite' | 'fecha_solicitud' | 'borrada_en'>[];
   const cerradas = filas.filter((l) => !sigueAbierta(l, ahoraMs)).map((l) => l.id);
   const borrar = db.prepare(
     "DELETE FROM oportunidades WHERE licitacion_id = ? AND estado = 'candidata' AND lote_criba IS NULL",
@@ -369,8 +370,11 @@ export function aplicarCriba(db: Db, criba: CribaData): Result<Record<'interesa'
   const lote = idsDelLote(db, criba.lote);
   if (!lote) return fail('not_found', `No existe el lote ${criba.lote}.`);
   if (lote.estado === 'cribado') return fail('ya_cribado', `El lote ${criba.lote} ya se cribó.`);
+  // La que se unió a otra mientras esperaba ya no está: ni se le pide a Hermes ni cuenta lo que diga de ella.
+  const sigue = (id: string) => idVigente(db, id) === id;
+  const veredictos = criba.veredictos.filter((v) => sigue(v.id));
   const problema =
-    sinPerfil(criba.veredictos) ?? revisarCobertura(lote.ids, criba.veredictos) ?? revisarLotes(db, criba.veredictos);
+    sinPerfil(veredictos) ?? revisarCobertura(lote.ids.filter(sigue), veredictos) ?? revisarLotes(db, veredictos);
   if (problema) return fail('invalid_input', problema);
   const cuenta = { interesa: 0, revisar: 0, descartar: 0 };
   const ts = new Date().toISOString();
@@ -380,7 +384,7 @@ export function aplicarCriba(db: Db, criba: CribaData): Result<Record<'interesa'
     reaparecida_en = COALESCE(?, reaparecida_en)
     WHERE licitacion_id = ? AND estado = 'candidata'`);
   db.transaction(() => {
-    for (const v of criba.veredictos) {
+    for (const v of veredictos) {
       const lotes = v.lotes?.length ? JSON.stringify(v.lotes) : null;
       const reaparecida = v.veredicto === 'descartar' ? null : ts;
       // Lo que una persona ya sacó de candidata no cambia: ni cuenta ni baja pliegos.

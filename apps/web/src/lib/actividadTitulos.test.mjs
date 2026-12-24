@@ -4,6 +4,12 @@ import { idsEnTexto, conTitulos, explicarError } from './actividadTitulos.js';
 
 test('should_find_tender_ids_in_text', () => {
   assert.deepEqual(idsEnTexto('ficha de p-123 y a-9, otra vez p-123'), ['p-123', 'a-9']);
+  assert.deepEqual(idsEnTexto('m-12, c-1k2j, k-ek_guk24920 y b-2026-41918'), [
+    'm-12',
+    'c-1k2j',
+    'k-ek_guk24920',
+    'b-2026-41918',
+  ]);
   assert.deepEqual(idsEnTexto('sin ids, ni mapa-1'), []);
   assert.deepEqual(idsEnTexto(null), []);
   assert.equal(idsEnTexto(Array.from({ length: 60 }, (_, i) => `p-${i}`).join(' ')).length, 50);

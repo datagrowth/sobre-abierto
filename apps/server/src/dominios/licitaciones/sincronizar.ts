@@ -1,15 +1,19 @@
 // Sincronización incremental de una fuente PLACSP: recorre el feed hacia atrás hasta llegar a lo ya visto.
 import { createHash } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import { idAtomValido, instanteAtomValido, leerPaginaAtom, type Borrada } from './placsp/atom.js';
 import { mapearEntrada, type LicitacionData } from './placsp/mapper.js';
 import { esUrlDePlataforma, FUENTES, type Fuente } from './placsp/fuentes.js';
-import { leerConTope, pedirPermitida } from './placsp/descarga.js';
+import { leerConTope, pedirPermitida, retryAfterMs } from './placsp/descarga.js';
+import type { FuenteOriginal } from './fuentes.js';
+import { conCopiaPosterior, guardarDeFuente, idCanonico, retirarDeFuente, volverAComponer } from './observaciones.js';
+import { paradaDesde } from './relevo.js';
 import {
-  guardarLicitacion,
   guardarSyncEstado,
-  marcarBorrada,
   syncEstado,
   type Db,
+  type FilaLicitacion,
+  type Origen,
   type SyncEstado,
   type Recuperacion,
 } from './store.js';
@@ -17,13 +21,15 @@ import { encolarEfectoIngesta } from './efectosIngesta.js';
 import { guardarOrganizacion } from '../../nucleo/organizaciones.js';
 import { emitir } from '../../nucleo/eventos.js';
 import { USER_AGENT } from '../../nucleo/http.js';
-import { fail, ok, type Result } from '../../nucleo/result.js';
+import { fail, ok, type AppError, type Result } from '../../nucleo/result.js';
 
 // Parte de la página más nueva y llega a lo ya visto (con una hora de margen). Guarda cada licitación, sus
 // adjudicatarios y órganos, y avisa de cambios de estado.
 type Pagina = { xml: string; lastModified: string | null };
 // null = la página no ha cambiado desde la última vez (304).
-export type Descargar = (url: string, desde: string | null) => Promise<Result<Pagina | null>>;
+type ErrorDescarga = AppError & { reintentarDespuesMs?: number };
+type ResultadoDescarga = { data: Pagina | null; error: null } | { data: null; error: ErrorDescarga };
+export type Descargar = (url: string, desde: string | null, signal?: AbortSignal) => Promise<ResultadoDescarga>;
 
 const MARGEN_MS = 60 * 60_000;
 // Las páginas del feed pesan ~13 MB y el servidor de la PLACSP es lento.
@@ -49,12 +55,13 @@ function paginaPermitida(fuente: Fuente, raw: string): boolean {
 
 // Las redirecciones se validan salto a salto (pedirPermitida): el feed no puede llevarnos
 // fuera de la PLACSP.
-export const descargarPagina: Descargar = async (url, desde) => {
+export const descargarPagina: Descargar = async (url, desde, signal) => {
   const fuente = Object.values(FUENTES).find((f) => paginaPermitida(f, url));
   if (!fuente) return fail('url_no_permitida', 'La página está fuera del canal PLACSP.');
   const headers: Record<string, string> = { 'User-Agent': USER_AGENT, Accept: 'application/atom+xml' };
   if (desde) headers['If-Modified-Since'] = desde;
-  const r = await pedirPermitida(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) }, (u) =>
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const r = await pedirPermitida(url, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout }, (u) =>
     paginaPermitida(fuente, u),
   );
   if (r.error) return r;
@@ -63,6 +70,16 @@ export const descargarPagina: Descargar = async (url, desde) => {
     if (res.status === 304) return ok(null);
     if (res.status !== 200) {
       await res.body?.cancel();
+      const reintentarDespuesMs = retryAfterMs(res);
+      if (reintentarDespuesMs !== undefined)
+        return {
+          data: null,
+          error: {
+            code: `placsp_http_${res.status}`,
+            message: 'No se recibió la página completa.',
+            reintentarDespuesMs,
+          },
+        };
       return fail(`placsp_http_${res.status}`, 'No se recibió la página completa.');
     }
     const cuerpo = await leerConTope(res, MAX_BYTES);
@@ -95,7 +112,11 @@ export function guardarOrganizaciones(db: Db, l: LicitacionData): void {
 }
 
 // Una licitación que sigue la empresa y cambia de estado (p. ej. EV → ADJ) es un evento.
-function avisarCambio(db: Db, l: LicitacionData, estadoPrevio: string | undefined): void {
+function avisarCambio(
+  db: Db,
+  l: Pick<LicitacionData, 'id' | 'estado' | 'titulo'>,
+  estadoPrevio: string | undefined,
+): void {
   if (!estadoPrevio || estadoPrevio === l.estado) return;
   const op = db.prepare('SELECT estado FROM oportunidades WHERE licitacion_id = ?').get(l.id) as
     { estado: string } | undefined;
@@ -177,32 +198,59 @@ function prepararPagina(fuente: Fuente, xml: string): Result<Preparada> {
   });
 }
 
-function aplicarPagina(db: Db, p: Preparada): string[] {
-  const estadoDe = db.prepare('SELECT estado, borrada_en FROM licitaciones WHERE id = ?');
+export function aplicarPagina(db: Db, p: Pick<Preparada, 'altas' | 'bajas'>, origen: Origen = 'feed'): string[] {
+  const filaDe = db.prepare('SELECT id, estado, titulo, borrada_en FROM licitaciones WHERE id = ?');
+  const leer = (id: string) => filaDe.get(id) as Pick<FilaLicitacion, 'id' | 'estado' | 'titulo' | 'borrada_en'>;
   const previos = new Map<string, string | undefined>();
-  const ultimas = new Map<string, LicitacionData>();
+  const guardadas = new Set<string>();
   const cambiadas = new Set<string>();
   for (const l of p.altas) {
-    if (!previos.has(l.id)) {
-      const previa = estadoDe.get(l.id) as { estado: string; borrada_en: string | null } | undefined;
-      previos.set(l.id, previa?.estado);
-    }
-    if (guardarLicitacion(db, l) === 'igual') continue;
-    cambiadas.add(l.id);
-    ultimas.set(l.id, l);
+    const conocida = idCanonico(db, l);
+    if (!previos.has(conocida)) previos.set(conocida, leer(conocida)?.estado);
+    const { id, guardado } = guardarDeFuente(db, l, origen);
+    if (guardado === 'igual') continue;
+    cambiadas.add(id);
+    guardadas.add(id);
     guardarOrganizaciones(db, l);
   }
   for (const b of p.bajas) {
-    const id = marcarBorrada(db, b.atomId, b.cuando, b.motivo);
+    const id = retirarDeFuente(db, b.atomId, b.cuando, b.motivo);
     if (id) cambiadas.add(id);
   }
   for (const id of cambiadas) {
-    const l = ultimas.get(id);
-    const final = estadoDe.get(id) as { estado: string; borrada_en: string | null } | undefined;
-    if (l && final && !final.borrada_en) avisarCambio(db, l, previos.get(id));
+    const final = leer(id);
+    if (guardadas.has(id) && !final.borrada_en) avisarCambio(db, final, previos.get(id));
     encolarEfectoIngesta(db, id);
   }
   return [...cambiadas];
+}
+
+/** Revisa quién manda en las licitaciones de `fuente` de las que otra ha dicho algo después de `desde`. */
+export function recomponerCopias(db: Db, fuente: FuenteOriginal, desde: string): string[] {
+  const estadoDe = db.prepare('SELECT id, estado, titulo FROM licitaciones WHERE id = ?');
+  const leer = (id: string) => estadoDe.get(id) as Pick<FilaLicitacion, 'id' | 'estado' | 'titulo'>;
+  const recomponer = db.transaction(() =>
+    conCopiaPosterior(db, fuente, desde).filter((id) => {
+      const { estado } = leer(id);
+      if (!volverAComponer(db, id)) return false;
+      avisarCambio(db, leer(id), estado);
+      encolarEfectoIngesta(db, id);
+      return true;
+    }),
+  );
+  return recomponer.immediate();
+}
+
+/** Una vuelta de una fuente original. Si estaba parada o lo está ahora, revisa quién manda en lo que cambió sin ella. */
+export async function conRelevo(
+  db: Db,
+  fuente: FuenteOriginal,
+  vuelta: () => Promise<ResultadoSync>,
+): Promise<ResultadoSync> {
+  const antes = paradaDesde(db, fuente);
+  const r = await vuelta();
+  const desde = antes ?? paradaDesde(db, fuente);
+  return desde ? { ...r, cambiadas: [...r.cambiadas, ...recomponerCopias(db, fuente, desde)] } : r;
 }
 
 export function procesarPagina(db: Db, fuente: Fuente, xml: string) {
@@ -219,6 +267,7 @@ export type ResultadoSync = {
   entradas: number;
   errores: number;
   error: string | null;
+  reintentarDespuesMs?: number;
 };
 
 function masRecienteDe(a: string | null, b: string | null): string | null {
@@ -388,16 +437,76 @@ export async function sincronizarFuente(
   fuente: Fuente,
   maxPaginas: number,
   descargar: Descargar = descargarPagina,
+  opciones: { plazoMs?: number; signal?: AbortSignal; reintentarBloqueo?: boolean; observarBloqueo?: boolean } = {},
 ): Promise<ResultadoSync> {
   const s = syncEstado(db, fuente.id);
-  const trabajo = s.recuperacion ?? iniciarRecuperacion(s, fuente);
+  const bloqueada = s.recuperacion?.estado === 'bloqueada';
+  const trabajo = s.recuperacion ? { ...s.recuperacion } : iniciarRecuperacion(s, fuente);
   const out: ResultadoSync = { cambiadas: [], paginas: 0, entradas: 0, errores: 0, error: null };
-  if (trabajo.estado === 'bloqueada') return { ...out, error: trabajo.motivo };
+  const limite = opciones.plazoMs === undefined ? undefined : AbortSignal.timeout(opciones.plazoMs);
+  const signal = limite && opciones.signal ? AbortSignal.any([limite, opciones.signal]) : (limite ?? opciones.signal);
+  if (bloqueada && opciones.observarBloqueo) {
+    // Sin plaza para registrar el archivo, conservar el bloqueo durable. Observar nuevas
+    // publicaciones no demuestra continuidad ni abandona el cursor anterior.
+    const motivo = 'Pendiente de registrar el intervalo de recuperación.';
+    function resultadoObservado(mensaje: string): ResultadoSync {
+      s.ultima_vuelta = new Date().toISOString();
+      s.ultimo_error = mensaje;
+      guardarSyncEstado(db, s);
+      return { ...out, error: mensaje };
+    }
+    if (signal?.aborted) return resultadoObservado(motivo);
+    const r = await descargar(fuente.feed, null, signal);
+    if (r.error) {
+      if (r.error.reintentarDespuesMs !== undefined) out.reintentarDespuesMs = r.error.reintentarDespuesMs;
+      return resultadoObservado(`${motivo} ${r.error.code}: fallo de consulta a PLACSP.`);
+    }
+    if (!r.data) return resultadoObservado(`${motivo} 304 sin validador confirmado.`);
+    const p = prepararPagina(fuente, r.data.xml);
+    if (p.error) return resultadoObservado(`${motivo} ${p.error.code}: página no válida.`);
+    return db
+      .transaction(() => {
+        out.cambiadas = aplicarPagina(db, p.data);
+        out.paginas = 1;
+        out.entradas = p.data.total;
+        out.errores = p.data.errores;
+        s.entradas += p.data.total;
+        s.hasta_observado = masRecienteDe(s.hasta_observado, p.data.masReciente);
+        if (!p.data.errores && p.data.ordenada) s.ultima_consulta_exitosa = new Date().toISOString();
+        if (p.data.rechazos.length) {
+          const insertar = db.prepare('INSERT OR IGNORE INTO sync_rechazos (fuente,huella) VALUES (?,?)');
+          for (const h of p.data.rechazos) insertar.run(fuente.id, h);
+          trabajo.rechazadas = db
+            .prepare('SELECT COUNT(*) FROM sync_rechazos WHERE fuente = ?')
+            .pluck()
+            .get(fuente.id) as number;
+          s.recuperacion = trabajo;
+        }
+        return resultadoObservado(motivo);
+      })
+      .immediate();
+  }
+  if (bloqueada) {
+    if (!opciones.reintentarBloqueo) return { ...out, error: trabajo.motivo };
+    // Tras guardar el intervalo de investigación, volver a consultar sin eliminar el
+    // objetivo, los rechazos ni la marca anterior. Solo una nueva prueba cierra el hueco.
+    trabajo.estado = 'pendiente';
+    trabajo.siguiente = fuente.feed;
+  }
   function fallo(mensaje: string, reiniciar = true): ResultadoSync {
+    if (bloqueada && !out.paginas) trabajo.estado = 'bloqueada';
     db.transaction(() => anotarFallo(db, fuente, s, trabajo, mensaje, reiniciar))();
     return { ...out, error: mensaje };
   }
-  function errorHttp(error: { code: string; message: string }): ResultadoSync {
+  function errorHttp(error: ErrorDescarga): ResultadoSync {
+    if (
+      signal?.aborted &&
+      out.paginas &&
+      error.code === 'placsp_inalcanzable' &&
+      error.reintentarDespuesMs === undefined
+    )
+      return out;
+    if (error.reintentarDespuesMs !== undefined) out.reintentarDespuesMs = error.reintentarDespuesMs;
     const expirado = [
       'placsp_http_404',
       'placsp_http_410',
@@ -416,7 +525,8 @@ export async function sincronizarFuente(
       )
       .get(fuente.id) as Enlace | undefined;
     if (!enlace || !paginaPermitida(fuente, enlace.url)) return fallo('Falta la página de enlace.');
-    const control = await descargar(enlace.url, enlace.last_modified);
+    if (signal?.aborted) return out;
+    const control = await descargar(enlace.url, enlace.last_modified, signal);
     if (control.error) return errorHttp(control.error);
     if (control.data) {
       const leida = prepararPagina(fuente, control.data.xml);
@@ -431,11 +541,11 @@ export async function sincronizarFuente(
     } else if (!enlace.last_modified) return fallo('304 sin validador para la página de enlace.');
   }
 
-  while (out.paginas < maxPaginas) {
+  while (out.paginas < maxPaginas && !signal?.aborted) {
     const url = trabajo.siguiente;
     if (!url || !paginaPermitida(fuente, url)) return fallo('Cursor no permitido para esta fuente.');
     const validador = !s.recuperacion && s.hasta ? s.last_modified : null;
-    const r = await descargar(url, validador);
+    const r = await descargar(url, validador, signal);
     if (r.error) return errorHttp(r.error);
     if (r.data === null) {
       if (!validador) return fallo('304 sin validador confirmado.');
@@ -463,6 +573,8 @@ export async function sincronizarFuente(
     out.error = s.ultimo_error;
     if (out.error || !s.recuperacion) break;
     enlace = pagina;
+    // Ceder turno entre escrituras para que una red de baja latencia tampoco monopolice el hilo.
+    await setImmediate();
   }
   return out;
 }

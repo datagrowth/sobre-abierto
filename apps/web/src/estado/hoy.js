@@ -1,9 +1,9 @@
 // El resumen de la plataforma para la barra lateral (cuentas de lo pendiente, título de la
 // pestaña). Se recarga con los eventos de la plataforma (agrupados) y cada minuto.
 import { create } from 'zustand';
+import { ESPERA_EVENTOS_MS } from '../lib/agrupar';
 import { plataformaApi } from '../lib/plataformaApi';
 
-const ESPERA_EVENTOS_MS = 1500;
 let temporizador = null;
 
 const useEstadoHoy = create((set, get) => ({

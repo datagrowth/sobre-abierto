@@ -5,6 +5,7 @@ import { Bandera } from '../../nucleo/http.js';
 import { horaLocalEspana } from '../../nucleo/fechas.js';
 import * as indice from '../../biblioteca/motor/documentos/almacen.js';
 import type { LicitacionData } from './placsp/mapper.js';
+import { SQL_PLAZO_DE_ENTRADA } from './plazoEntrada.js';
 import type { Db } from './store.js';
 
 // `busca_texto` (FTS5 en licitaciones.db, con el rowid de la licitación) indexa el título, el órgano, el
@@ -33,6 +34,11 @@ export function indexarTexto(
   db.prepare(
     'INSERT OR REPLACE INTO busca_texto (rowid, titulo, organo, expediente, lotes) VALUES (?, ?, ?, ?, ?)',
   ).run(f.rowid, l.titulo, l.organo.nombre, l.expediente, lotes);
+}
+
+/** Saca del índice una licitación que se va a borrar. Va antes de borrarla, en la misma transacción. */
+export function quitarTexto(db: Db, id: string): void {
+  db.prepare('DELETE FROM busca_texto WHERE rowid = (SELECT rowid FROM licitaciones WHERE id = ?)').run(id);
 }
 
 /** Relleno de una vez con lo que ya había (arreglo de store.ts, después del de los lotes). */
@@ -149,6 +155,8 @@ export const Busqueda = z.object({
   ambito: z.enum(['oportunidades', 'todas']).default('oportunidades'),
   pliegos: Bandera,
   abiertas: Bandera,
+  // También las que su plataforma retiró.
+  retiradas: Bandera,
   cpv: lista(z.string().regex(/^\d{2,8}$/)),
   comunidad: lista(z.string().regex(/^ES[0-9A-Z]{2}$/)),
   tipos: lista(z.string().regex(/^\d{1,3}$/)),
@@ -186,6 +194,7 @@ type Fila = Omit<Encontrada, 'en_titulo' | 'en_pliego'> & {
   rowid: number;
   nuts: string | null;
   division: string | null;
+  plazo: string | null;
 };
 
 // Un prefijo CPV como rango de texto: «72» va de «72» (incluido) a «73», con el índice de licitacion_cpv.
@@ -194,11 +203,11 @@ export function rangoPrefijo(p: string): [string, string] {
 }
 
 function condiciones(b: BusquedaData, ahora: string): { donde: string[]; args: unknown[] } {
-  const donde = ['l.borrada_en IS NULL'];
+  const donde = b.retiradas ? ['1 = 1'] : ['l.borrada_en IS NULL'];
   const args: unknown[] = [];
   if (b.ambito === 'oportunidades') donde.push('o.licitacion_id IS NOT NULL');
   if (b.abiertas) {
-    donde.push('l.fecha_limite >= ?');
+    donde.push(`${SQL_PLAZO_DE_ENTRADA} >= ?`);
     args.push(ahora);
   }
   if (b.cpv.length) {
@@ -237,7 +246,7 @@ function filas(db: Db, rowids: number[], b: BusquedaData, ahora: string): Fila[]
   return db
     .prepare(
       `SELECT l.rowid, l.id, l.expediente, l.titulo, l.organo_nombre AS organo, l.presupuesto_sin_iva AS importe, l.fecha_limite,
-      l.tipo_contrato, o.estado, l.nuts,
+      l.tipo_contrato, o.estado, l.nuts, ${SQL_PLAZO_DE_ENTRADA} AS plazo,
       (SELECT substr(c.cpv, 1, 2) FROM licitacion_cpv c WHERE c.licitacion_id = l.id AND c.lote = '' AND c.principal = 1) AS division
     FROM busqueda_ids i JOIN licitaciones l ON l.rowid = i.rowid_l LEFT JOIN oportunidades o ON o.licitacion_id = l.id
     WHERE ${c.donde.join(' AND ')} ORDER BY i.orden`,
@@ -258,7 +267,7 @@ function agregados(db: Db, fs: Fila[], ahora: string): Agregados {
     .sort((a, b) => a - b);
   const descripcion = db.prepare('SELECT descripcion FROM cpv WHERE codigo = ?');
   return {
-    abiertas: fs.filter((f) => f.fecha_limite !== null && f.fecha_limite >= ahora).length,
+    abiertas: fs.filter((f) => f.plazo !== null && f.plazo >= ahora).length,
     por_estado: contar(fs.map((f) => f.estado ?? 'sin_oportunidad')),
     por_tipo: contar(fs.map((f) => f.tipo_contrato)),
     por_comunidad: contar(fs.map((f) => f.nuts?.slice(0, 4) ?? null)),
@@ -290,7 +299,7 @@ export function buscar(db: Db, b: BusquedaData, idx: indice.BaseDatos | null, ah
   const enTitulo = new Set(porTexto);
   const todas = filas(db, [...porTexto, ...rowidPliego.filter((r) => !enTitulo.has(r))], b, ahora);
   const desde = (b.pagina - 1) * b.limite;
-  const items = todas.slice(desde, desde + b.limite).map(({ rowid, nuts: _n, division: _d, ...f }) => ({
+  const items = todas.slice(desde, desde + b.limite).map(({ rowid, nuts: _n, division: _d, plazo: _p, ...f }) => ({
     ...f,
     en_titulo: enTitulo.has(rowid),
     en_pliego: pliego.get(f.id) ?? null,

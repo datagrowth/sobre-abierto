@@ -1113,3 +1113,63 @@ test('should_carry_the_quote_check_of_each_ficha_requirement_by_order', () => {
   assert.equal(a.comprobacion_cita.pagina, 3);
   assert.deepEqual([b.cita, b.comprobacion_cita], [null, null]);
 });
+// La recuperación de archivos no equivale a certificar todas las publicaciones del periodo.
+test('should_describe_recovery_of_a_snapshot_without_claiming_full_coverage', async () => {
+  const { resumenRecuperacionIntervalo } = await import('./licitacionesFormato.js');
+  const r = resumenRecuperacionIntervalo({
+    estado: 'parcial',
+    piezas: [{ estado: 'parcial', guardadas: 14, bajas: 2, errores: 0 }],
+  });
+  assert.equal(r.texto, 'Instantánea recuperada (cobertura no acreditada)');
+  assert.equal(r.guardadas, 14);
+  assert.equal(r.bajas, 2);
+  assert.equal(r.errores, 0);
+  assert.equal(resumenRecuperacionIntervalo({ estado: 'esperando', piezas: [] }).tono, 'neutro');
+});
+
+test('should_ask_to_upload_the_documents_of_a_tender_added_by_hand', () => {
+  const aMano = { estado: 'nueva', fuente: 'manual', procedencia: [{ fuente: 'manual' }], pliegos: [], datos: {} };
+  assert.match(siguienteAccion(aMano).espera, /[Ss]úbelos en Pliegos/);
+  const completitud = { descarga_completa: true, sin_comprobar: true, faltan: [], citados_sin_pliego: [] };
+  const aviso = avisoPliegos({ ...completitud, a_mano: true });
+  assert.match(aviso.lineas.join(' '), /Se añadió a mano/);
+  assert.doesNotMatch(aviso.lineas.join(' '), /se revisa sola/);
+  assert.match(avisoPliegos({ ...completitud, a_mano: false }).lineas.join(' '), /se revisa sola/);
+});
+
+const MB = 1_048_576;
+const PIEZA = { estado: 'descargando', bytes: 120 * MB, bytes_total: 400 * MB, atoms_hechos: 0 };
+
+test('should_say_how_much_of_the_month_is_downloaded', async () => {
+  const { avancePieza } = await import('./licitacionesFormato.js');
+  assert.equal(avancePieza(PIEZA), 'Descargando: 120 MB de 400 MB');
+  assert.equal(avancePieza({ ...PIEZA, bytes_total: null }), '120 MB descargados', 'el servidor no anunció el tamaño');
+  assert.equal(avancePieza({ ...PIEZA, bytes: 0 }), 'Descargando: 0 MB de 400 MB');
+  assert.equal(avancePieza({ ...PIEZA, bytes: 0, bytes_total: null }), 'Descargando', 'aún no ha llegado nada');
+  assert.equal(avancePieza({ ...PIEZA, bytes_total: undefined }), '120 MB descargados', 'un servidor anterior');
+});
+
+test('should_count_the_files_read_when_nothing_is_downloading', async () => {
+  const { avancePieza } = await import('./licitacionesFormato.js');
+  assert.equal(avancePieza({ ...PIEZA, estado: 'procesando', atoms_hechos: 7 }), 'Procesando · 7 Atom');
+  assert.equal(avancePieza({ ...PIEZA, estado: 'pendiente' }), 'Pendiente · 0 Atom');
+});
+
+test('should_only_announce_a_next_attempt_that_is_still_to_come', async () => {
+  const { textoIntento } = await import('./licitacionesFormato.js');
+  const ahora = Date.parse('2026-10-10T12:00:00Z');
+  const futuro = '2026-10-10T12:15:00Z';
+  const pasado = '2026-10-10T11:00:00Z';
+  const con = (estado, proximo_intento) => textoIntento({ estado, proximo_intento }, ahora);
+  assert.match(con('error', futuro), /^próximo intento: 10 oct 2026, \d+:15$/);
+  assert.match(con('esperando', futuro), /^próximo intento: /);
+  assert.equal(con('error', pasado), 'en cola para reintentar', 'le toca, pero otra descarga va delante');
+  assert.equal(con('esperando', pasado), 'en cola para reintentar');
+  assert.equal(con('pendiente', pasado), null, 'aún no se ha intentado');
+  assert.equal(con('error', null), 'no se vuelve a intentar solo: pídelo con «Repetir»');
+  for (const hora of [pasado, futuro]) {
+    assert.equal(con('descargando', hora), null, 'ya se está intentando');
+    assert.equal(con('procesando', hora), null);
+    assert.equal(con('parcial', hora), null, 'una instantánea recuperada no se vuelve a pedir sola');
+  }
+});

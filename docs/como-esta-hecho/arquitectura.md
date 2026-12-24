@@ -66,6 +66,13 @@ Reglas de convivencia:
 - **Persistencia en SQLite** (modo WAL): `nucleo.db` para lo compartido y una base por dominio. Un hilo escribe y el
   servidor lee. Para el volumen real (cientos de miles de adjudicaciones) no hace falta una base documental ni
   vectorial.
+- **Nada caro se calcula dos veces.** SQLite es síncrono: mientras una consulta tarda, el servidor no atiende a nadie.
+  Por eso el histórico de precios de cada CPV de 2 cifras se lee una vez y se guarda en memoria (lo que trae la
+  ingesta, que va en otro hilo, entra en la estadística en menos de media hora) y de cada licitación seguida se
+  recuerda qué barreras la dejaron fuera hasta que llega otra ficha u otro descarte. La calibración del encaje, que
+  recorre todas las decisiones, se hace a trozos en segundo plano y mientras tanto vale la anterior. Qué palabras son
+  corrientes en los títulos, para medir la afinidad temática, se cuenta en los 5.000 últimos y vale 6 horas. Lo que aun
+  así pasa de un segundo queda en el log (`nucleo/peticionesLentas.ts`).
 
 ## Del radar a la oferta
 
@@ -103,10 +110,79 @@ flowchart TD
   prevalecen frente a versiones iguales o anteriores. El histórico ordinario no es por sí solo evidencia de cobertura
   completa de un hueco previo ni de todas las publicaciones del proveedor.
   Antes de cerrar por solape se comprueba la página siguiente, y se rechazan fechas futuras con una tolerancia de
-  cinco minutos. Una fuente que no permite reconstruir el tramo queda bloqueada explícitamente: todavía requiere
-  reconciliación externa. La recuperación probada es frente a reinicios del proceso; los eventos del núcleo se
+  cinco minutos. Una fuente que no permite reconstruir el tramo mantiene el bloqueo explícito y registra una
+  reconciliación por fechas cuando conoce sus límites. Los archivos oficiales se guardan y procesan con un
+  checkpoint separado, sin filtro sectorial y sin sustituir el límite confirmado del feed; archivos abiertos,
+  ausentes o incompletos no acreditan el intervalo. La semana de publicación afectada queda pendiente de
+  recálculo de cobertura. Dos agendas de ingesta independientes comparten escrituras SQLite cortas; el
+  histórico ordinario y la reconciliación por archivo no se solapan. La recuperación probada es frente a
+  reinicios del proceso; los eventos del núcleo se
   escriben en otra base adjunta y SQLite en modo WAL no garantiza confirmación física atómica entre ambos
   archivos ante una caída del host.
+  Lo que ningún bloqueo registró lo busca `huecosIngesta.ts`, una vez al día en el hilo de ingesta: compara las licitaciones
+  por día de publicación con la mediana de ese día de la semana y pide el tramo con el mismo mecanismo (motivos `hueco` y
+  `relectura`, que solo pone la aplicación). No mira más allá de la marca confirmada ni la mueve, y ni un hueco ni una
+  relectura sin leer restan días a un bloqueo posterior. Del mes en curso hace como mucho una lectura por semana, solo si
+  siguen faltando días, y un archivo que falla siempre se deja tras diez intentos (`SIN_MAS_INTENTOS`). La última revisión de
+  cada fuente se guarda en `huecos_ingesta`.
+- **Una licitación se reconoce por su clave de origen.** El enlace a la ficha en la plataforma que publica es el mismo en
+  todas las fuentes que la citan: de él sale una clave exacta (`licitacion_claves`), y sin enlace reconocible no hay
+  clave. El expediente, el título y el importe no identifican. Las parejas guardadas antes de reconocer la clave se
+  conservan y salen en el registro al arrancar. El id corto (`p-…`, `a-…`) no cambia nunca, porque de él cuelgan la
+  carpeta, la ficha y la oferta.
+- **Varias fuentes, una fila.** Lo que solo trae la PLACSP se guarda directo. Cuando hay otra fuente, lo último que dijo
+  cada una queda en `licitacion_fuentes` (`observaciones.ts`) y la fila de `licitaciones` se vuelve a componer con una
+  función pura (`fusion.ts`), así que el resto de módulos no cambia. Las fechas solo se comparan dentro de cada fuente.
+  Manda quien publica el expediente, luego la copia agregada y por último el BOE; un dato vacío no borra otro. Una copia
+  no cierra, anula ni retira lo que el original da en plazo, y un anuncio del BOE puede ampliar el plazo, no acortarlo.
+  Si el original está parado (`relevo.ts`), manda la copia agregada en lo que haya cambiado después de su última lectura
+  buena; cada vuelta de esa fuente vuelve a componer las licitaciones afectadas, al darla por parada y al recuperarse.
+- **Lo que añade una persona es otra fuente, la que menos manda** (`altaManual.ts`, fuente `manual`, ids `x-…`). Se guarda
+  por el mismo camino que las demás, así que cuando llega la oficial con la misma clave se funden sin tocar el id. Solo rellena
+  huecos: no adelanta la fase, no cambia el título ni presta su enlace. El servidor no visita un enlace escrito por una
+  persona: solo admite el de una ficha de las plataformas conocidas y, mientras nadie más traiga la licitación (`SOLO_A_MANO`),
+  queda fuera de la revisión de la página del expediente. Su expediente puede cambiar, al corregirlo o al llegar el oficial: lo
+  que genere la oferta sigue en la carpeta donde ya se escribió.
+- **Sin la misma clave, decide una persona.** Si una añadida a mano y una oficial tienen el mismo expediente y un órgano
+  parecido, `duplicadas.ts` avisa y no toca nada. Al unirlas (`unir.ts`) queda la que tenga trabajo de una persona; con trabajo
+  en las dos no se unen. Las fuentes, claves, pliegos y ficha de la que sobra pasan a la que queda, así que lo que publique
+  después el órgano llega a ella; lo demás se rehace y la que sobra se borra. `licitaciones_unidas` guarda el id antiguo: sus
+  enlaces abren la que queda, pero no pueden cambiarla (409), porque quien tiene abierta la antigua no sabe que es otra. Una
+  tabla con `licitacion_id` que no esté en `SE_REHACE` cuenta como trabajo: si alguien añade una y no la
+  apunta, impide unir, pero no se pierde nada.
+- **Cada fuente, su lector.** El hilo de ingesta reparte las vueltas y cada fuente tiene su ritmo, sus reintentos y su
+  marca: si una falla, las demás siguen. El BOE (`boe/`) no se convierte a Atom: apunta cada anuncio del sumario en
+  `anuncios_boe` antes de leerlo, para reanudar un corte, y lee solo los apartados que el formulario del boletín escribe
+  siempre igual. Un día no se da por confirmado mientras le quede un anuncio por leer. La versión de un anuncio es la de
+  su firma, no la del boletín, que puede salir semanas después: lo que la PLACSP cambia entretanto es más nuevo. El
+  cruce con la PLACSP (`boe/cruce.ts`) se calcula al pedirlo, por la clave de cada anuncio; el órgano y el expediente solo
+  señalan posibles repetidas.
+- **Madrid (`madrid/`) usa el lector de la PLACSP**, porque publica en el mismo formato, pero no su recorrido: el feed solo
+  guarda unas dos semanas y sus páginas se desplazan con cada cambio, así que no hay cursor que reanudar. Cada vuelta
+  empieza por la primera página y la marca solo avanza si llega hasta lo ya leído sin fallos y entiende al menos el 95 %
+  de las entradas. El feed marca «+02:00» todo el año y son horas peninsulares: el desfase se descarta. Pasada la última
+  página sigue dando páginas vacías, que son el final. En modo `comparar`, lo que traería queda en `fuentes_comparadas`,
+  y al activar la fuente se vuelve a leer la ventana entera.
+- **Cataluña (`cataluna/`) se pregunta, no se recorre.** Sus datos abiertos son una tabla con una fila por lote que se
+  carga una vez al día: cada carga se pide lo publicado desde la anterior y todo lo que sigue en plazo, porque ampliar un
+  plazo no cambia ninguna fecha. Lo que cambia así lleva la hora de la carga. La consulta puede traer solo los lotes que
+  se han movido, de modo que los expedientes con lotes se vuelven a pedir enteros antes de guardarlos. Si la carga cambia a
+  mitad de la lectura, la marca no avanza. Los códigos de fase, tipo y resultado son los que la PLACSP da a esas mismas
+  licitaciones. Una fila que deja de salir no cierra nada. Los pliegos y los criterios están en otro sitio, un JSON por
+  publicación (`detalles_cataluna`): se lee solo el de las oportunidades en plazo, a una petición por segundo y en el
+  horario de su `robots.txt`, y se guarda aparte para que la carga siguiente no lo borre.
+- **Euskadi (`euskadi/`) es una lista y una ficha.** La API del Gobierno Vasco da los anuncios, pero no los CPV, los lotes ni
+  la hora del plazo: están en la ficha web, y se leen de sus filas de etiqueta y valor. Cada vuelta pide todo lo abierto y,
+  de lo publicado desde la última, solo mira lo que ya se seguía. Lo que hay que leer se apunta antes en `fichas_euskadi`
+  con la versión que da la API, así que un corte no pierde nada y una ficha no se lee dos veces sin motivo. La pestaña de
+  los contactos no se lee. La API abierta se retira el 1 de abril de 2027; la que la sustituye
+  (`/procurements/v1`) da los mismos campos con una credencial que se pide en
+  [Open Data Euskadi](https://api.euskadi.eus/opendata-apikey).
+- **Los lotes se reconocen por su código o, si no comparten ninguno, por su nombre.** La PLACSP da códigos propios a los de
+  Euskadi. Se conserva la numeración que ya estaba guardada, porque de ella cuelgan los lotes elegidos, y lo que no se sabe
+  emparejar no se suma: contaría dos veces las adjudicaciones.
+- **Sin NIF, el órgano lleva el nombre que le da la PLACSP.** Por él se encuentran sus licitaciones anteriores, y cada
+  plataforma lo escribe a su manera.
 - **Prefiltro amplio, criba precisa.** El código busca recall; la IA decide con el perfil de la
   empresa (busca precisión), en uno o dos runs al día.
 - **En la ficha, manda el código cuando tiene el dato.** Hermes leía mal cifras del perfil, así que el código corrige
@@ -244,6 +320,10 @@ descargan al abrirlas (`lazy` en `App.jsx` y `PropuestasVista.jsx`). Los fichero
 nombre, así que el servidor los sirve con caché de un año (`immutable`) y comprimidos (brotli o gzip, igual que
 `/api` y `/hermes-vault`; `/mcp` no, porque responde en streaming). Si tras un despliegue una pestaña abierta pide
 una sección que ya no existe, la web se recarga sola para traer la nueva.
+
+Los eventos de la plataforma dicen a la pantalla abierta que hay algo nuevo y ella vuelve a pedir sus datos. Los que
+llegan seguidos se agrupan (`apps/web/src/lib/agrupar.js`): una recarga al momento y, mientras sigan llegando, una
+cada segundo y medio como mucho.
 
 ## Biblioteca de Conocimiento
 

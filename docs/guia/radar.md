@@ -15,6 +15,96 @@ vista del Pipeline.
   territorio: un desplegable para marcar las comunidades autónomas que interesan; ninguna = toda España). Al guardar los filtros se aplican también a lo que espera en «Sin cribar»:
   lo que ya no pasa sale y, si se vuelve a admitir, entra de nuevo.
 
+## Fuentes además de la PLACSP
+
+La PLACSP es la fuente principal y está siempre activa. Las demás se activan en la configuración de la instalación
+([variables de entorno](../referencia/variables-de-entorno.md)) y siguen trayendo licitaciones aunque ella se pare. El
+mismo expediente se ve una sola vez, con los datos de todas.
+
+**Portal de contratación de la Comunidad de Madrid.** La PLACSP recoge lo que publica una vez al día; leído directamente
+llega a los pocos minutos y sigue llegando aunque la PLACSP se pare.
+
+- La primera vez lee todo lo que ofrece el portal, unas dos semanas; después, cada 15 minutos, lo nuevo.
+- Trae los datos, los lotes, los pliegos y las adjudicaciones. No trae el presupuesto con IVA, los criterios ni el NIF del
+  órgano: si la PLACSP los tiene, se completan al llegar su copia.
+- Manda lo que dice el portal. Si lleva 12 horas sin poder leerse, o 72 sin publicar nada, manda la copia de la PLACSP
+  en lo que haya cambiado después, y vuelve a mandar el portal cuando se recupera.
+- Si la instalación está parada más de dos semanas, el portal ya no ofrece lo anterior. **Cobertura confirmada**, en
+  Ajustes › Fuentes y filtros, empieza entonces en lo primero que se pudo volver a leer.
+
+En **Ajustes › Fuentes y filtros**, la tarjeta del portal cuenta lo visto por primera vez en los últimos 30 días: cuántas
+están ya en la PLACSP, cuántas son recientes y aún puede recogerlas, cuántas llevan más de dos días solo aquí y con
+cuánto adelanto llegaron las demás. Debajo salen las que siguen en plazo y no están en la PLACSP. Vale también en modo
+`comparar`, para decidir si compensa activar la fuente.
+
+Los datos son de la Comunidad de Madrid
+([datos abiertos](https://contratos-publicos.comunidad.madrid/perfil-contratante/datos-abiertos)). La ficha de cada
+licitación cita el portal y la fecha de sus datos.
+
+**Plataforma de contratación pública de la Generalitat de Catalunya.** La publican sus datos abiertos una vez al día, así
+que no llega antes que por la PLACSP: sirve para no perder lo que ella no recoge.
+
+- La primera vez lee lo publicado en los últimos 45 días y todo lo que sigue en plazo; después, cada día, lo publicado
+  desde la carga anterior y otra vez todo lo que sigue en plazo, por si se ha ampliado.
+- Trae los datos, los lotes con su presupuesto y sus CPV, y las adjudicaciones.
+- Los pliegos, los criterios con sus pesos, la solvencia, la clasificación empresarial y las garantías se leen aparte,
+  en el detalle que publica la plataforma, solo de las oportunidades en plazo. Se piden de noche, entre las 18:00 y las
+  07:00, que es el horario que admite: hasta entonces la licitación espera con el enlace a su ficha, y no se descarta por
+  no tener pliegos. Si se publica una rectificación, se leen otra vez. No se guardan los contactos ni el NIF del órgano.
+- El título está en la lengua en que lo publica el órgano, casi siempre catalán. Si el detalle o la PLACSP lo dan en
+  castellano, vale ese.
+- Un contrato por lotes está en plazo mientras lo esté alguno de sus lotes.
+- Si la fuente lleva 12 horas sin poder leerse, o 80 sin una carga nueva, manda la copia de la PLACSP en lo que haya
+  cambiado después.
+
+Su tarjeta en **Ajustes › Fuentes y filtros** es como la de Madrid, y dice además a cuántas oportunidades les faltan los
+pliegos y los criterios. Los datos son de la Generalitat de Catalunya
+([contratación pública en Cataluña](https://analisi.transparenciacatalunya.cat/d/ybgg-dgi6)). La ficha de cada licitación
+cita la plataforma y la fecha de sus datos.
+
+**Contratación pública en Euskadi.** La publica el Gobierno Vasco para todas las administraciones vascas. Sirve para no
+perder lo que la PLACSP no recoge y para ver los plazos ampliados y los anexos, que ella no da.
+
+- Cada 3 horas se pide todo lo que está abierto. La lista oficial enseña cada publicación uno o dos días después, así que
+  no siempre llega antes que por la PLACSP.
+- De cada licitación nueva, o que ha cambiado, se lee su ficha pública: los CPV, los lotes, la hora del plazo, los pliegos
+  con sus anexos y aclaraciones, los criterios con sus pesos y la garantía. La primera vez son varios cientos, una por
+  segundo: tarda unos minutos y, si se corta, sigue en la vuelta siguiente. No se guardan los contactos ni el NIF del
+  órgano.
+- Si una ficha no se puede leer, la licitación entra igualmente con lo que da la lista: título, órgano, presupuesto y día
+  de fin de plazo. Se vuelve a intentar hasta cinco veces, y otra vez si cambia.
+- De una licitación que ya estaba en la plataforma se sigue leyendo cómo acaba: la adjudicación, si queda desierta o si se
+  desiste. No se traen los contratos menores ya adjudicados ni las adjudicaciones de lo que no se seguía: esas llegan por
+  la PLACSP.
+- Si la fuente lleva 12 horas sin poder leerse, o cinco días sin una publicación nueva, manda la copia de la PLACSP en lo
+  que haya cambiado después.
+
+Su tarjeta en **Ajustes › Fuentes y filtros** es como la de Madrid, y dice además cuántas fichas quedan por leer. Los datos
+son del Gobierno Vasco ([Open Data Euskadi](https://opendata.euskadi.eus/api-procurements)). La ficha de cada licitación
+cita la plataforma y la fecha de sus datos.
+
+**Boletín Oficial del Estado (BOE).** Anuncia licitaciones del Estado y de sus entidades. No están las de
+comunidades y ayuntamientos ni los procedimientos que la ley permite publicar solo en el perfil del contratante, como el
+abierto simplificado: complementa a la PLACSP, no la sustituye.
+
+- La primera vez lee los últimos 45 días; después, cada 3 horas, lo nuevo y los últimos días otra vez.
+- De cada anuncio salen el órgano, el objeto, el expediente, los CPV, el lugar, el valor estimado y el plazo. No trae
+  presupuesto, lotes ni pliegos: llegan solos cuando la PLACSP publica el expediente. Mientras tanto la licitación
+  espera en Nuevas, con el enlace a su ficha, y no se descarta por no tener pliegos.
+- Si el BOE anuncia un plazo más largo que el conocido, se aplica. Nunca acorta uno.
+- Las correcciones de errores y los anuncios que no enlazan a su ficha o cuyo plazo no se entiende no crean
+  licitaciones: quedan por revisar.
+
+En **Ajustes › Fuentes y filtros › Lo que anuncia el BOE** se ve, de los últimos 30 días, cuántos anuncios están ya en la
+PLACSP, cuántos solo en el BOE y cuántos hay que comprobar porque la PLACSP tiene otra licitación del mismo órgano y
+expediente con distinto enlace (no se juntan solas). Debajo, los anuncios por revisar, de cualquier fecha, con su
+enlace al boletín; **Dar por revisado** los quita de la lista y no crea ninguna licitación. La cuenta sale también en modo
+`comparar`, para decidir si compensa activar la fuente. En la ficha de cada licitación, el bloque **Datos** dice si la
+ha anunciado el BOE, solo o además de la PLACSP.
+
+Los datos son de la Agencia Estatal Boletín Oficial del Estado ([aviso legal](https://www.boe.es/informacion/aviso_legal/index.php)),
+adaptados por Sobre Abierto. Solo es oficial el texto publicado en [boe.es](https://www.boe.es).
+
 ## Lotes
 
 Una licitación de 1 M€ puede tener un lote de 100.000 € al que se puede ir
@@ -89,6 +179,57 @@ rechazadas y las licitaciones pendientes de prefiltro. Si al terminar la vuelta 
 habiendo trabajo pendiente, el Radar muestra **prefiltro pendiente** y la ingesta lo
 reintenta en la siguiente vuelta. Si la recuperación se bloquea,
 revisa el motivo y comprueba directamente en la fuente las publicaciones del intervalo.
+
+### Recuperar un periodo de interrupción
+
+En **Ajustes > Fuentes y filtros > Recuperación de intervalos** un administrador puede seleccionar una fuente
+y dos días UTC (ambos incluidos, máximo 366 días por solicitud). La consulta usa las fechas de actualización
+de las versiones y de las retiradas, no la fecha de presentación de ofertas. No borra la base ni reinicia
+la marca confirmada. Si el tramo bloqueado tiene fechas conocidas, se registra automáticamente.
+
+La recuperación lee los ZIP oficiales por mes (anuales antes de 2018), sin filtro sectorial, y conserva el
+progreso tras un reinicio. Es distinta del histórico de adjudicaciones y no se ejecuta a la vez que él.
+Cada ZIP admite hasta 1 GiB; se reservan al menos 512 MiB de espacio libre tras presupuestar una nueva descarga,
+y los temporales de recuperación se limitan a 2 GiB. La cola admite hasta 64 intervalos activos; si se satura,
+la fuente sigue observando la cabecera sin confirmar el hueco, hasta poder registrarlo. Los archivos que superen
+los límites quedan en error para revisar, no se marcan como recuperados.
+Un mes puede tardar de media hora a una hora en bajar. Mientras tanto su fila dice cuánto lleva y cuánto pesa («Descargando:
+120 MB de 400 MB», o «120 MB descargados» si el servidor no anuncia el tamaño) con la hora del último avance, y se refresca
+sola: si esa hora se queda atrás, la descarga está parada. Los contadores de versiones empiezan al terminar de bajar.
+Un archivo ausente, incompleto o aún abierto sigue visible con su próximo intento; se recuperan las versiones
+disponibles, pero una instantánea del proveedor no demuestra que haya conservado todas las publicaciones
+y retiradas. Por eso se muestra **Instantánea recuperada (cobertura no acreditada)**, sin adelantar por
+ella la marca confirmada del feed. Si la incidencia continúa, el hueco sigue explícito. Repetir solicita
+otra lectura sin duplicar licitaciones ni retirar decisiones previas.
+
+### Días sospechosos
+
+La PLACSP puede perder un tramo sin que la ingesta lo registre como bloqueo. Por eso, una vez al día, la aplicación cuenta las
+licitaciones guardadas por día de publicación en los últimos 90 días de cada fuente de la PLACSP y señala los laborables sin
+ninguna, o con menos del 25 % de lo normal para ese día de la semana (la mediana). Los festivos nacionales no cuentan, ni los
+tres últimos días, que aún pueden estar llegando. **Ajustes > Fuentes y filtros > Días sospechosos** dice de qué fuente y qué
+fechas son.
+
+No hay que hacer nada: la aplicación pide sola la recuperación, un tramo por fuente y mes.
+
+- **Mes ya cerrado**: se lee su archivo entero. Si después sigue sin haber nada, el día se da por revisado y deja de salir; un
+  festivo autonómico o un parón de la PLACSP acaban así.
+- **Mes en curso**: se lee lo que haya publicado y, si aún falta algún día, se vuelve a leer pasada una semana. El día sigue a
+  la vista hasta que aparece o hasta que el mes cierra y se lee entero.
+
+Además, **cada mes se relee una vez al cerrar**, tres días después de acabar, aunque no tenga días sospechosos: unas horas sin
+leer no se notan en la cuenta. Al empezar a usarlo se releen los meses cerrados de los últimos 90 días, así que en una
+instalación nueva es normal ver muchos días sospechosos hasta que terminan. La relectura va detrás de las demás recuperaciones
+y delante del histórico, no retrasa la ingesta normal y deja siempre sitio en la cola para un bloqueo o para lo que pida una
+persona. Como cualquier recuperación, no acredita cobertura completa.
+
+Si el archivo de un mes falla, la aplicación lo intenta diez veces, unos tres días, y lo deja en error. Si lo lee entero pero
+trae alguna entrada no válida, guarda lo demás y no lo vuelve a bajar. En los dos casos se puede pedir otra vez con **Repetir**,
+con esa fuente y esas fechas.
+
+Las fuentes tienen sus propias vueltas y reintentos; una conexión lenta no obliga a esperar a la otra.
+La acción de sincronizar durante una vuelta deja una solicitud pendiente, respetando los plazos de reintento.
+Las semanas de publicación afectadas se vuelven a contar en la auditoría al cerrarse, incluso si son antiguas.
 
 La lista va ordenada por
 plazo con lo que sigue abierto primero y lo vencido al final. Una fila abre la ficha en su

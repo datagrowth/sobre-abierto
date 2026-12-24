@@ -3,6 +3,8 @@ import { contextoEncaje, encajeDe, entradaDeGoNoGo, opinionQueManda, type Encaje
 import { citasDeRequisitos, type Comprobacion } from './citasPliego.js';
 import type * as indice from '../../biblioteca/motor/documentos/almacen.js';
 import { carpetaUnicaEnDb } from './carpetasUnicas.js';
+import { procedencia, type Procedencia } from './observaciones.js';
+import { posiblesDuplicadas, type PosibleDuplicada } from './duplicadas.js';
 import { responsableDe, type Responsable } from './responsable.js';
 import path from 'node:path';
 import { z } from 'zod';
@@ -31,6 +33,7 @@ import {
 import { anotarValoracion } from './valoracion.js';
 import { horaLocalEspana, isoConZonaEspana, type ZonaHoraria } from '../../nucleo/fechas.js';
 import { textoPlazo } from './oferta/plazo.js';
+import { SQL_PLAZO_DE_ENTRADA } from './plazoEntrada.js';
 import { abrirIndiceLectura } from '../../biblioteca/motor/documentos/servicioIndice.js';
 import { estadoEnIndice } from './pliegosIndice.js';
 import { resumenOferta, type ResumenOferta } from './oferta/memoria.js';
@@ -66,7 +69,7 @@ const FICHA_APROBADA =
   "EXISTS (SELECT 1 FROM fichas fi WHERE fi.licitacion_id = o.licitacion_id AND fi.estado = 'aprobada')";
 const CON_FICHA = `(o.estado = 'nueva' AND ${FICHA_APROBADA})`;
 const ERROR_SQL = `(o.estado = 'nueva' AND o.error_proceso IS NOT NULL AND NOT ${FICHA_APROBADA})`;
-const DESCARTADA_EN_PLAZO = "(o.estado = 'descartada' AND l.fecha_limite > ?)";
+const DESCARTADA_EN_PLAZO = `(o.estado = 'descartada' AND ${SQL_PLAZO_DE_ENTRADA} > ?)`;
 const DERIVADOS: readonly string[] = [FICHA_POR_REVISAR, CON_ERROR, 'descartada'];
 
 function condicionEstados(estados: readonly string[], hoy: string): { sql: string; args: string[] } {
@@ -396,7 +399,7 @@ export function listarOportunidades(
   const porEstado = db
     .prepare(
       `SELECT CASE WHEN ${CON_FICHA} THEN '${FICHA_POR_REVISAR}' WHEN ${ERROR_SQL} THEN '${CON_ERROR}' ELSE o.estado END AS k, COUNT(*) AS n
-    FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id WHERE (o.estado <> 'descartada' OR l.fecha_limite > ?)${buscar} GROUP BY k`,
+    FROM oportunidades o JOIN licitaciones l ON l.id = o.licitacion_id WHERE (o.estado <> 'descartada' OR ${SQL_PLAZO_DE_ENTRADA} > ?)${buscar} GROUP BY k`,
     )
     .all(hoy, ...argsTexto) as { k: string; n: number }[];
   const perfil = leerPerfilEmpresa(db)?.perfil ?? null;
@@ -544,6 +547,9 @@ export type Detalle = Resumen & {
   oferta: ResumenOferta;
   // Quién lleva la oferta, solo el nombre; null si nadie.
   responsable: Responsable | null;
+  procedencia: Procedencia[];
+  // Las que pueden ser la misma, a falta de que lo diga una persona (duplicadas.ts).
+  posibles_duplicadas: PosibleDuplicada[];
 };
 
 // Cada lote con si encajó en el prefiltro y si la criba lo eligió (y por qué).
@@ -688,6 +694,8 @@ export function detalle(
     oferta: resumenOferta(db, id),
     carpeta_unica: carpetaUnicaEnDb(db, id),
     responsable: responsableDe(db, id),
+    procedencia: procedencia(db, id),
+    posibles_duplicadas: posiblesDuplicadas(db, id),
   });
 }
 
@@ -719,7 +727,9 @@ function datosParaAgente(datos: Record<string, unknown>): Record<string, unknown
  */
 export function detalleParaAgente(d: Detalle, antecedentes: unknown, zona: ZonaHoraria): Record<string, unknown> {
   // El encaje no va: su temática sale de la opinión de Hermes y se la daría de vuelta.
-  const { go_no_go, lotes, pliegos, datos, adjudicaciones: adj, encaje: _e, ...resto } = resumenParaAgente(d, zona);
+  // Las posibles duplicadas, tampoco: decide una persona.
+  const { posibles_duplicadas: _p, ...visto } = resumenParaAgente(d, zona);
+  const { go_no_go, lotes, pliegos, datos, adjudicaciones: adj, encaje: _e, ...resto } = visto;
   const { id, titulo, organo, expediente, estado, fecha_limite, plazo_texto, importe, idioma, ...demas } = resto;
   return {
     id,

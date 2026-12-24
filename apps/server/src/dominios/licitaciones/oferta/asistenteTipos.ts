@@ -55,6 +55,8 @@ export const Accion = z.discriminatedUnion('tipo', [
     importe: z.number().finite().positive(),
     concepto: Texto(2, 200).optional(),
   }),
+  // Lo que se oferta es un porcentaje (una comisión): 2 = 2 %, y el 0 también es una oferta.
+  z.strictObject({ tipo: z.literal('porcentaje'), lote: Lote.nullable(), valor: z.number().finite().min(0).max(100) }),
   z.strictObject({
     tipo: z.literal('automatico'),
     criterio: Texto(2, 300),
@@ -69,8 +71,8 @@ export const Accion = z.discriminatedUnion('tipo', [
 ]);
 export type AccionData = z.infer<typeof Accion>;
 
-// pide: la opción necesita un dato más antes de guardarse (el importe de «Otro precio», con qué se
-// acredita un criterio). hermes: es lo que propuso Hermes en sus decisiones.
+// pide: la opción necesita un dato más antes de guardarse (el importe de «Otro precio», el porcentaje, con qué
+// se acredita un criterio). hermes: es lo que propuso Hermes en sus decisiones.
 type Tono = 'ok' | 'riesgo' | 'impide' | 'neutro';
 export type Opcion = {
   clave: string;
@@ -79,7 +81,7 @@ export type Opcion = {
   tono: Tono;
   hermes: boolean;
   accion: AccionData | null;
-  pide?: 'importe' | 'evidencia';
+  pide?: 'importe' | 'porcentaje' | 'evidencia';
   enlace?: string;
   concepto?: string;
 };
@@ -124,6 +126,7 @@ export function seccionDeAccion(
     case 'incorporar':
       return 'a_incorporar';
     case 'precio':
+    case 'porcentaje':
       return 'precio';
     case 'automatico':
       return 'automaticos';
@@ -141,7 +144,7 @@ const ACCIONES_DE: Record<SeccionAsistente, AccionData['tipo'][]> = {
   lotes: ['lotes'],
   equipo: ['persona', 'contratar'],
   incorporar: ['incorporar', 'nombrar'],
-  precio: ['precio'],
+  precio: ['precio', 'porcentaje'],
   automaticos: ['automatico'],
   datos_anexo: ['dato_anexo'],
   enfoque: ['enfoque'],

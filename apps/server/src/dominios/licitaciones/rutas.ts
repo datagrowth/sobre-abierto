@@ -32,9 +32,18 @@ import {
   guardarFiltros,
   leerFiltros,
 } from './prefiltro.js';
+import { marcarDistintas } from './duplicadas.js';
+import { unir } from './unir.js';
+import { AltaManual, anadirAMano, buscarParaAlta, BusquedaAlta, corregirAMano } from './altaManual.js';
 import { buscarCpv, describirCpvs } from './clasificacion.js';
-import { pedirCargaHistorico, pedirPrefiltro, pedirSync } from './ingesta.js';
+import { pedirCargaHistorico, pedirPrefiltro, pedirSync, pedirRecuperacionIntervalos } from './ingesta.js';
 import { PedidoHistorico, pedirHistorico, resumenHistorico } from './historico.js';
+import {
+  MOTIVOS_A_MANO,
+  PedidoRecuperacion,
+  pedirRecuperacion,
+  listarRecuperaciones,
+} from './recuperacionIntervalos.js';
 import { comparablesDeLicitacion, OpcionesPrecios, preciosDeLicitacion } from './precios/index.js';
 import { pedirFicha } from './ficha.js';
 import { reintentarProceso } from './errores.js';
@@ -54,12 +63,19 @@ import { raicesActuales } from '../../nucleo/salidas.js';
 import { descargaPermitida, leerReorganizacion } from './reorganizacion.js';
 import { EXTENSIONES_PLIEGO, MAX_PLIEGO_SUBIDA, subirPliego } from './pliegosSubida.js';
 import { AnotacionAutonomica, anotarAutonomica, informeCobertura } from './cobertura.js';
+import { cruceBoe, darPorRevisado } from './boe/cruce.js';
+import { detallesSinLeer } from './cataluna/detalles.js';
+import { fichasSinLeer } from './euskadi/fichas.js';
+import { cruceOriginal } from './cruceOriginales.js';
+import { ORIGINALES } from './fuentes.js';
 import { ensayoCarpetaUnica } from './carpetaUnica.js';
 import { asegurarCarpetaUnica, leerMigracion, migrarCarpetaUnica } from './migracionCarpetaUnica.js';
 import { pipeline } from './pipeline.js';
+import { ConsultaPorQueNoSale, porQueNoSale } from './porQueNoSale.js';
 import { csvOportunidades, csvPipeline, csvPresentadas } from './exportar.js';
 import { FiltroPropuestas } from './propuestas/registro.js';
 import { enviarCsv } from '../../nucleo/csv.js';
+import { ES_ID_LICITACION } from './idLicitacion.js';
 import { cambiarResponsable } from './responsable.js';
 import { FiltroRevision, listaRevision } from './revision.js';
 import { Busqueda, buscar } from './buscador.js';
@@ -85,6 +101,8 @@ const ConsultaLista = z.object({
     .optional(),
 });
 
+const OtraLicitacion = z.object({ otra: z.string().regex(ES_ID_LICITACION) });
+const IdAnuncioBoe = z.string().regex(/^BOE-B-\d{4}-\d{1,6}$/);
 const ConsultaBarreras = z.object({ meses: z.coerce.number().int().min(0).max(120).optional() });
 
 function verBarreras(req: Request, res: Response): void {
@@ -250,6 +268,16 @@ function cargarHistorico(req: Request, res: Response): void {
   res.status(202).json({ ...r.data, en_marcha: pedirCargaHistorico() });
 }
 
+function recuperarIntervalo(req: Request, res: Response): void {
+  const p = PedidoRecuperacion.safeParse(req.body);
+  if (!p.success) return invalido(res, p.error);
+  if (!MOTIVOS_A_MANO.includes(p.data.motivo))
+    return responder(res, fail('invalid_input', 'Ese motivo lo pone la aplicación cuando toca.'));
+  const r = pedirRecuperacion(dbLicitaciones(), p.data);
+  if (r.error) return responder(res, r);
+  res.status(202).json({ ...r.data, en_marcha: pedirRecuperacionIntervalos() });
+}
+
 // Repite la comprobación de la reorganización de carpetas contra el estado real de Drive.
 // Mover lleva unos segundos: responde al momento y la web ve el resultado en Estado.
 function comprobarCarpetas(_req: Request, res: Response): void {
@@ -268,8 +296,7 @@ function ponerFiltros(req: Request, res: Response): void {
 }
 
 // La web de Actividad enseña el título en vez del id; ids ajenos o borrados simplemente no salen.
-// Mismo formato que el :id de http.ts.
-const IdLicitacion = z.string().regex(/^[pa]-[A-Za-z0-9_-]{1,30}$/);
+const IdLicitacion = z.string().regex(ES_ID_LICITACION);
 const QueryTitulos = z.object({
   ids: z
     .string()
@@ -349,6 +376,17 @@ export function rutasLicitaciones(): Router {
     res.json(resumenHistorico(dbLicitaciones()));
   });
   r.post('/historico', cargarHistorico);
+  r.get('/recuperaciones', (req, res) => {
+    const pagina = z
+      .strictObject({
+        limite: z.coerce.number().int().min(1).max(100).default(100),
+        offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+      })
+      .safeParse(req.query);
+    if (!pagina.success) return invalido(res, pagina.error);
+    res.json({ recuperaciones: listarRecuperaciones(dbLicitaciones(), pagina.data.limite, pagina.data.offset) });
+  });
+  r.post('/recuperaciones', recuperarIntervalo);
   // de_ejemplo: aún no se han guardado los de la empresa (la web pide ajustarlos).
   r.get('/filtros', (_req, res) => {
     res.json({ ...leerFiltros(dbLicitaciones()), de_ejemplo: filtrosDeEjemplo(dbLicitaciones()) });
@@ -397,6 +435,48 @@ export function rutasLicitaciones(): Router {
     }
     res.json(listaRevision(dbLicitaciones(), f.data, Date.now(), f.data.pliegos ? abrirIndiceLectura() : null));
   });
+  // La misma consulta, cuando con texto escrito no sale nada: dónde está o qué la dejó fuera.
+  r.get('/revision/por-que-no-sale', (req, res) => {
+    const f = ConsultaPorQueNoSale.safeParse(req.query);
+    if (!f.success) {
+      invalido(res, f.error);
+      return;
+    }
+    res.json(porQueNoSale(dbLicitaciones(), f.data, f.data.pliegos ? abrirIndiceLectura() : null));
+  });
+  // «Añadir a mano»: primero si ya está guardada; después, el alta, que vuelve a mirarlo.
+  r.get('/alta-manual', (req, res) => {
+    const b = BusquedaAlta.safeParse(req.query);
+    if (!b.success) return invalido(res, b.error);
+    res.json(buscarParaAlta(dbLicitaciones(), b.data));
+  });
+  r.post('/alta-manual', (req, res) => {
+    const e = AltaManual.safeParse(req.body);
+    if (!e.success) return invalido(res, e.error);
+    const alta = anadirAMano(dbLicitaciones(), e.data);
+    res.status(alta.nueva ? 201 : 200).json(alta);
+  });
+  r.put(
+    '/alta-manual/:id',
+    conId((id, req, res) => {
+      const e = AltaManual.safeParse(req.body);
+      if (!e.success) return invalido(res, e.error);
+      responder(res, corregirAMano(dbLicitaciones(), id, e.data));
+    }),
+  );
+  // Lo que decide una persona sobre dos que parecen la misma: dejar una sola o no volver a avisar.
+  for (const [accion, hacer] of [
+    ['unir', unir],
+    ['distinta', marcarDistintas],
+  ] as const)
+    r.post(
+      `/licitaciones/:id/${accion}`,
+      conId((id, req, res) => {
+        const e = OtraLicitacion.safeParse(req.body);
+        if (!e.success) return invalido(res, e.error);
+        responder(res, hacer(dbLicitaciones(), id, e.data.otra, quienDe(req)));
+      }),
+    );
   // Búsquedas guardadas de quien entra: cada persona, las suyas.
   r.get('/busquedas', (req, res) => {
     const d = DiasNuevas.safeParse(req.query['dias'] ?? '7');
@@ -437,6 +517,27 @@ export function rutasLicitaciones(): Router {
       return;
     }
     responder(res, anotarAutonomica(dbLicitaciones(), a.data));
+  });
+  // Lo que el BOE anuncia y la PLACSP no tiene, y los anuncios que hay que mirar a mano.
+  r.get('/boe', (_req, res) => {
+    res.json({ modo: nucleo().config.licitaciones.fuentes.boe, ...cruceBoe(dbLicitaciones()) });
+  });
+  // Lo que se lee directamente de la plataforma de una comunidad frente a lo que entrega la PLACSP.
+  r.get('/originales/:fuente', (req, res) => {
+    const fuente = z.enum(ORIGINALES).safeParse(req.params['fuente']);
+    if (!fuente.success) return invalido(res, fuente.error);
+    const modo = nucleo().config.licitaciones.fuentes[fuente.data];
+    const db = dbLicitaciones();
+    // Madrid no tiene detalles aparte: su feed es como el de la PLACSP.
+    let detalles = null;
+    if (fuente.data === 'cataluna') detalles = detallesSinLeer(db);
+    if (fuente.data === 'euskadi') detalles = fichasSinLeer(db);
+    res.json({ modo, ...cruceOriginal(db, fuente.data, modo), detalles });
+  });
+  r.post('/boe/anuncios/:id/revisado', (req, res) => {
+    const id = IdAnuncioBoe.safeParse(req.params['id']);
+    if (!id.success) return invalido(res, id.error);
+    responder(res, darPorRevisado(dbLicitaciones(), id.data));
   });
   // Solo lee el disco y la base: se puede pedir cuantas veces haga falta antes de migrar.
   r.get('/carpeta-unica/ensayo', (_req, res) => {

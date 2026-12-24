@@ -217,7 +217,7 @@ function ofertasIniciales(guion, lotes = [], guardadas = []) {
   const unica = guardadas.length === 1 && guardadas[0].lote == null ? guardadas[0] : null;
   return (lotes.length ? lotes : [null]).map((lote) => {
     const g = guardadas.find((o) => (o.lote ?? null) === lote) ?? unica;
-    const lineas = ofertaDeLoteGuion(guion, lote)?.precios_unitarios ?? [];
+    const lineas = lineasOfertadas(ofertaDeLoteGuion(guion, lote));
     const solo = lineas.length === 1 && !g?.unitarios?.length && typeof g?.importe === 'number' ? g.importe : null;
     const unitarios = lineas.map((l) => {
       const p = g?.unitarios?.find((u) => u.concepto === l.concepto)?.precio ?? solo;
@@ -515,11 +515,22 @@ export function ofertasEconomicas(datos) {
   ];
 }
 
-/** Contra qué se compara el precio: el precio unitario máximo si se oferta por unidad; si no, el presupuesto base. */
+/** Las líneas en las que se teclea un precio: ninguna si se oferta un importe global o un porcentaje, aunque el pliego lo desglose. */
+export const lineasOfertadas = (oe) => (oe?.importe_global || oe?.porcentaje ? [] : (oe?.precios_unitarios ?? []));
+
+/** Lo que el pliego paga sin que se oferte: se suma al total y ninguna baja lo toca. */
+export const importeFijo = (oe) => Math.round((oe?.partes_fijas ?? []).reduce((t, p) => t + p.importe, 0) * 100) / 100;
+
+/**
+ * Contra qué se compara el precio: el precio unitario máximo si se oferta por unidad; si no, el presupuesto sin las
+ * partes fijas. Un porcentaje no se compara con ningún importe.
+ */
 export function referenciaPrecio(oe) {
-  const u = oe?.precios_unitarios?.[0] ?? oe?.precio_unitario;
+  if (oe?.porcentaje) return { base: null, unidad: null };
+  const u = lineasOfertadas(oe)[0] ?? (oe?.importe_global ? null : oe?.precio_unitario);
   if (u) return { base: u.maximo ?? null, unidad: u.unidad };
-  return { base: oe?.presupuesto_base ?? null, unidad: null };
+  const queda = oe?.presupuesto_base == null ? null : Math.round((oe.presupuesto_base - importeFijo(oe)) * 100) / 100;
+  return { base: queda > 0 ? queda : null, unidad: null };
 }
 
 /** «Lote 2», «Lotes 2 y 4» o null si la oferta es del contrato entero. */
@@ -532,6 +543,12 @@ export function textoLotesOferta(lotes = []) {
 export function textoPrecioUnitario(p) {
   const maximo = p.maximo != null ? `máx. ${textoPrecio(p.maximo, p.unidad)}` : `por ${p.unidad}, sin máximo`;
   return `${p.concepto}: ${maximo}${p.cantidad != null ? ` × ${NUMERO.format(p.cantidad)}` : ''}`;
+}
+
+/** «Bolsa de materiales: 4.500,00 € fijos, los pone el pliego (PCAP.pdf pág. 7)» */
+export function textoParteFija(p) {
+  const donde = p.documento ? ` (${p.documento}${p.pagina != null ? ` pág. ${p.pagina}` : ''})` : '';
+  return `${p.concepto}: ${EUROS_UNITARIO.format(p.importe)} fijos, los pone el pliego${donde}`;
 }
 
 /** «1,50 € por hora» o «100.000 €». */

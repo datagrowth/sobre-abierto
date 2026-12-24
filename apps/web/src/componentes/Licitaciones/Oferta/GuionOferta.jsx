@@ -19,8 +19,10 @@ import {
   textoFormatoMemoria,
   textoImpuesto,
   textoLotesOferta,
+  textoParteFija,
   textoPrecioUnitario,
 } from '../../../lib/ofertaFormato';
+import { textoLimites } from '../../../lib/porcentajeOferta';
 import { Enlace, Subtitulo } from '../../comun/listas';
 import { Aviso, Boton, Chip } from '../../ui';
 import { dividirPorLotes, prohibicionesVisibles, textoCambiosGuion } from '../../../lib/guionVista';
@@ -259,11 +261,17 @@ function OfertaEconomica({ oe }) {
           ? `Presupuesto base ${euros(oe.presupuesto_base)}`
           : 'Sin presupuesto base en el guion'}
         {textoImpuesto(oe.impuesto_aparte) ? ` (${textoImpuesto(oe.impuesto_aparte)})` : ''}
+        {oe.importe_global ? ' · se oferta un importe único para todo' : ''}
         {oe.umbral_anormalidad ? ` · anormalidad: ${oe.umbral_anormalidad}` : ''}
         {oe.redondeo ? ` · redondeo: ${oe.redondeo}` : ''}
         {oe.modelo ? ` · modelo ${oe.modelo}` : ''} · va en {oe.archivo}
         {cita(oe) ? ` · ${cita(oe)}` : ''}
       </div>
+      {oe.porcentaje && (
+        <div className="tabular-nums" data-testid="guion-porcentaje" style={{ ...texto, marginTop: 4 }}>
+          Se oferta un porcentaje, no un importe. {textoLimites(oe.porcentaje)}
+        </div>
+      )}
       {oe.precios_unitarios.length > 0 && (
         <ul
           aria-label={`Precios unitarios${lotes ? ` del ${lotes.toLowerCase()}` : ''}`}
@@ -272,6 +280,19 @@ function OfertaEconomica({ oe }) {
           {oe.precios_unitarios.map((p) => (
             <li key={p.concepto} className="tabular-nums">
               {textoPrecioUnitario(p)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(oe.partes_fijas ?? []).length > 0 && (
+        <ul
+          aria-label={`Partes fijas${lotes ? ` del ${lotes.toLowerCase()}` : ''}`}
+          data-testid="guion-partes-fijas"
+          style={{ margin: '4px 0 0', paddingLeft: 18, ...texto }}
+        >
+          {oe.partes_fijas.map((p) => (
+            <li key={p.concepto} className="tabular-nums">
+              {textoParteFija(p)}
             </li>
           ))}
         </ul>

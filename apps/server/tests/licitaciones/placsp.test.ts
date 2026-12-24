@@ -207,6 +207,23 @@ test('should_read_the_participation_request_deadline_of_two_phase_procedures', (
   assert.equal(mapear('perfiles-pagina1.atom', 'p-20571214').fecha_solicitud, null, 'sin fase de solicitud, null');
 });
 
+test('should_not_take_the_offer_deadline_for_a_participation_request_in_single_phase_procedures', () => {
+  const con = (procedimiento: string) => {
+    const xml = leer('perfiles-pagina1.atom')
+      .replace(/(<cbc:ProcedureCode[^>]*>)[^<]*/, `$1${procedimiento}`)
+      .replace(
+        /<cac:TenderSubmissionDeadlinePeriod>([\s\S]*?)<\/cac:TenderSubmissionDeadlinePeriod>/,
+        '$&<cac:ParticipationRequestReceptionPeriod>$1</cac:ParticipationRequestReceptionPeriod>',
+      );
+    return entradas(xml)
+      .map((e) => mapearEntrada('perfiles', e).data)
+      .find((d) => d?.id === 'p-20571214')!;
+  };
+  const abierto = con('1');
+  assert.deepEqual([abierto.fecha_limite, abierto.fecha_solicitud], ['2026-10-16T20:00:00', null]);
+  assert.equal(con('2').fecha_solicitud, '2026-10-16T20:00:00', 'en un restringido el plazo es el de la solicitud');
+});
+
 // La primera entrada de perfiles-pagina1 con el <Contact> del órgano que se le dé (el XML, tal como lo publica la PLACSP).
 function conContacto(contacto: string): LicitacionData {
   const xml = leer('perfiles-pagina1.atom').replace(

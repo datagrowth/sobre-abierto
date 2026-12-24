@@ -16,7 +16,8 @@ import { taparPersonas } from './ofertaAgente.js';
 const ConsultaHilo = z.object({ id: z.string().trim().min(3).max(40).describe('Id de la licitación') });
 
 // El precio es de la persona: ni el importe ni la frase que lo lleva salen a un agente.
-const DE_PRECIO = (m: MensajeHilo) => m.pregunta?.startsWith('precio:') || m.datos.accion?.tipo === 'precio';
+const DE_PRECIO = (m: MensajeHilo) =>
+  m.pregunta?.startsWith('precio:') || m.datos.accion?.tipo === 'precio' || m.datos.accion?.tipo === 'porcentaje';
 
 /** El hilo para un agente: sin importes y, sin permiso de colaboradores, sin nombres. */
 export function hiloParaAgente(hilo: MensajeHilo[], tapar: ((t: string) => string) | null): unknown[] {

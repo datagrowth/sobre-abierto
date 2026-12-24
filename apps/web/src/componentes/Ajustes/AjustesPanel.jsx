@@ -16,6 +16,9 @@ import { Bloque } from '../comun/ui';
 import { Tarjeta, Boton } from '../ui';
 import CarpetaEmpresa from './CarpetaEmpresa';
 import CarpetaUnicaVista from './CarpetaUnicaVista';
+import { FUENTES_DIRECTAS, fuentesDelEstado } from '../../lib/fuentesFormato';
+import BoeVista from './BoeVista';
+import FuenteDirectaVista from './FuenteDirectaVista';
 import CoberturaVista from './CoberturaVista';
 import CalidadVista from './CalidadVista';
 import UsuariosVista from './UsuariosVista';
@@ -63,9 +66,16 @@ function Drive({ estado, onRecargar }) {
 }
 
 function Fuentes({ estado, onRecargar }) {
+  const activas = fuentesDelEstado(estado);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <EstadoFuentes estado={estado} onRecargar={onRecargar} />
+      {Object.keys(FUENTES_DIRECTAS)
+        .filter((f) => activas[f])
+        .map((f) => (
+          <FuenteDirectaVista key={f} fuente={f} />
+        ))}
+      {activas.boe && <BoeVista />}
       <CoberturaVista />
       <CalidadVista />
       <Tarjeta

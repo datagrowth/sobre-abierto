@@ -46,6 +46,9 @@ export const PROCEDIMIENTOS: Record<string, string> = {
   '999': 'Otros',
 };
 
+/** Los que tienen una fase previa: primero se pide participar y después solo oferta quien es invitado. */
+export const CON_FASE_DE_SOLICITUD = ['2', '4', '5', '10', '13'];
+
 // TenderResultCode-2.02
 export const RESULTADOS: Record<string, string> = {
   '1': 'Adjudicado provisionalmente',

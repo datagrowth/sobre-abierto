@@ -7,6 +7,7 @@ export const TIPOS_NOTA = {
   normativa_cliente: 'Normativa del cliente',
   oferta_presentada: 'Oferta presentada',
   plantilla: 'Plantilla',
+  proveedor: 'Proveedor',
 };
 
 const carpetaDe = (ruta) => ruta.split('/').slice(0, -1).join('/');
