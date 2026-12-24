@@ -429,7 +429,8 @@ test('should_only_allow_an_admin_to_request_durable_interval_recovery', async ()
   }
   const admin = await entrar('admin@example.com');
   assert.equal((await pedir(admin, 'POST', ruta, { ...pedido, fuente: 'otra' })).status, 400);
-  assert.equal((await pedir(admin, 'POST', ruta, { ...pedido, motivo: 'bloqueo_feed' })).status, 400);
+  for (const motivo of ['bloqueo_feed', 'hueco', 'relectura'])
+    assert.equal((await pedir(admin, 'POST', ruta, { ...pedido, motivo })).status, 400, motivo);
   const r = await pedir(admin, 'POST', ruta, pedido);
   assert.equal(r.status, 202);
   assert.equal(r.body.pedidos, 1);

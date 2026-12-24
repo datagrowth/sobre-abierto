@@ -35,7 +35,12 @@ import {
 import { buscarCpv, describirCpvs } from './clasificacion.js';
 import { pedirCargaHistorico, pedirPrefiltro, pedirSync, pedirRecuperacionIntervalos } from './ingesta.js';
 import { PedidoHistorico, pedirHistorico, resumenHistorico } from './historico.js';
-import { PedidoRecuperacion, pedirRecuperacion, listarRecuperaciones } from './recuperacionIntervalos.js';
+import {
+  MOTIVOS_A_MANO,
+  PedidoRecuperacion,
+  pedirRecuperacion,
+  listarRecuperaciones,
+} from './recuperacionIntervalos.js';
 import { comparablesDeLicitacion, OpcionesPrecios, preciosDeLicitacion } from './precios/index.js';
 import { pedirFicha } from './ficha.js';
 import { reintentarProceso } from './errores.js';
@@ -261,8 +266,8 @@ function cargarHistorico(req: Request, res: Response): void {
 function recuperarIntervalo(req: Request, res: Response): void {
   const p = PedidoRecuperacion.safeParse(req.body);
   if (!p.success) return invalido(res, p.error);
-  if (p.data.motivo === 'bloqueo_feed')
-    return responder(res, fail('invalid_input', 'El motivo de bloqueo se registra automáticamente.'));
+  if (!MOTIVOS_A_MANO.includes(p.data.motivo))
+    return responder(res, fail('invalid_input', 'Ese motivo lo pone la aplicación cuando toca.'));
   const r = pedirRecuperacion(dbLicitaciones(), p.data);
   if (r.error) return responder(res, r);
   res.status(202).json({ ...r.data, en_marcha: pedirRecuperacionIntervalos() });

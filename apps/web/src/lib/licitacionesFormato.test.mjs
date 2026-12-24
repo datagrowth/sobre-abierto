@@ -1156,6 +1156,7 @@ test('should_only_announce_a_next_attempt_that_is_still_to_come', async () => {
   assert.equal(con('error', pasado), 'en cola para reintentar', 'le toca, pero otra descarga va delante');
   assert.equal(con('esperando', pasado), 'en cola para reintentar');
   assert.equal(con('pendiente', pasado), null, 'aún no se ha intentado');
+  assert.equal(con('error', null), 'no se vuelve a intentar solo: pídelo con «Repetir»');
   for (const hora of [pasado, futuro]) {
     assert.equal(con('descargando', hora), null, 'ya se está intentando');
     assert.equal(con('procesando', hora), null);

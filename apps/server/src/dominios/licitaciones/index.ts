@@ -61,6 +61,7 @@ import { herramientasLicitaciones } from './tools.js';
 import { revisarRequisitos } from './gonogo.js';
 import { resumenHistorico } from './historico.js';
 import { listarRecuperaciones } from './recuperacionIntervalos.js';
+import { huecosIngesta } from './huecosIngesta.js';
 import {
   aplicarFichasPendientes,
   encolarFichasAuto,
@@ -457,6 +458,7 @@ export function estadoLicitaciones(): Record<string, unknown> {
       desde_por_defecto: config.licitaciones.historicoDesde,
       guarda_todo: config.licitaciones.historicoTodo,
     },
+    huecos_ingesta: huecosIngesta(db),
     recuperaciones_intervalos: listarRecuperaciones(db),
     carpetas: estadoCarpetas(),
   };
