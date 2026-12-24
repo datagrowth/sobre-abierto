@@ -6,7 +6,7 @@
 # better-sqlite3 se compila/descarga para Linux: necesita python3, make y g++.
 # Versión exacta de Node, no la etiqueta flotante: un build que reutiliza la
 # imagen base en caché se quedaría sin los parches de seguridad.
-FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS deps
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS deps
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
@@ -27,7 +27,7 @@ FROM deps AS prod-deps
 RUN npm ci --omit=dev --no-audit --no-fund -w @sobre-abierto/server
 
 # ── Imagen final ────────────────────────────────────────────────────────────
-FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 
 # Etiquetas OCI. El release sustituye `version` por la del tag (metadata-action).
 ARG VERSION=dev
