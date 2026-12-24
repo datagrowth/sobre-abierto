@@ -68,6 +68,7 @@ import { ORIGINALES } from './fuentes.js';
 import { ensayoCarpetaUnica } from './carpetaUnica.js';
 import { asegurarCarpetaUnica, leerMigracion, migrarCarpetaUnica } from './migracionCarpetaUnica.js';
 import { pipeline } from './pipeline.js';
+import { ConsultaPorQueNoSale, porQueNoSale } from './porQueNoSale.js';
 import { csvOportunidades, csvPipeline, csvPresentadas } from './exportar.js';
 import { FiltroPropuestas } from './propuestas/registro.js';
 import { enviarCsv } from '../../nucleo/csv.js';
@@ -429,6 +430,15 @@ export function rutasLicitaciones(): Router {
       return;
     }
     res.json(listaRevision(dbLicitaciones(), f.data, Date.now(), f.data.pliegos ? abrirIndiceLectura() : null));
+  });
+  // La misma consulta, cuando con texto escrito no sale nada: dónde está o qué la dejó fuera.
+  r.get('/revision/por-que-no-sale', (req, res) => {
+    const f = ConsultaPorQueNoSale.safeParse(req.query);
+    if (!f.success) {
+      invalido(res, f.error);
+      return;
+    }
+    res.json(porQueNoSale(dbLicitaciones(), f.data, f.data.pliegos ? abrirIndiceLectura() : null));
   });
   // Búsquedas guardadas de quien entra: cada persona, las suyas.
   r.get('/busquedas', (req, res) => {

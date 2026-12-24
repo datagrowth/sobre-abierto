@@ -8,6 +8,9 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ### Añadido
 
+- **El buscador de Oportunidades explica por qué no sale algo**: si está en otra pestaña o en el Pipeline, qué filtro la dejó
+  fuera (los de la pantalla y los de Ajustes, por separado), si ya cerró o si no hay ninguna guardada. Antes solo decía que no
+  había nada.
 - **Días sospechosos, en Ajustes › Fuentes y filtros**: los laborables de los últimos 90 días en que una fuente de la PLACSP trajo
   muchas menos licitaciones de lo normal. La aplicación pide sola su recuperación y, además, relee cada mes una vez al cerrar.
   Hasta ahora, un hueco que la ingesta no hubiera registrado solo se descubría buscando a mano. Al actualizar se releen los

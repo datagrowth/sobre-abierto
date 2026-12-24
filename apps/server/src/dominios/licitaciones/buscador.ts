@@ -150,6 +150,8 @@ export const Busqueda = z.object({
   ambito: z.enum(['oportunidades', 'todas']).default('oportunidades'),
   pliegos: Bandera,
   abiertas: Bandera,
+  // También las que su plataforma retiró.
+  retiradas: Bandera,
   cpv: lista(z.string().regex(/^\d{2,8}$/)),
   comunidad: lista(z.string().regex(/^ES[0-9A-Z]{2}$/)),
   tipos: lista(z.string().regex(/^\d{1,3}$/)),
@@ -196,7 +198,7 @@ export function rangoPrefijo(p: string): [string, string] {
 }
 
 function condiciones(b: BusquedaData, ahora: string): { donde: string[]; args: unknown[] } {
-  const donde = ['l.borrada_en IS NULL'];
+  const donde = b.retiradas ? ['1 = 1'] : ['l.borrada_en IS NULL'];
   const args: unknown[] = [];
   if (b.ambito === 'oportunidades') donde.push('o.licitacion_id IS NOT NULL');
   if (b.abiertas) {

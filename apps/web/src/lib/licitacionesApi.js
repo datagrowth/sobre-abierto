@@ -101,6 +101,7 @@ export const licitacionesApi = {
   oferta: (id) => request(`${BASE}/licitaciones/${encodeURIComponent(id)}/oferta`),
   // Oportunidades: una pestaña afinada con los filtros (la consulta la arma consultaRevision).
   revision: (consulta) => request(`${BASE}/revision?${consulta}`),
+  porQueNoSale: (consulta) => request(`${BASE}/revision/por-que-no-sale?${consulta}`),
   // Oportunidades › Desiertas (la consulta la arma consultaDesiertas) y «Avisarme si vuelve a salir» (seguir = false lo quita).
   desiertas: (consulta) => request(`${BASE}/desiertas?${consulta}`),
   avisarDesierta: (desierta, seguir = true) =>
