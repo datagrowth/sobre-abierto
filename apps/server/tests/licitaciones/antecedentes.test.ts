@@ -106,6 +106,16 @@ test('should_identify_a_body_without_nif_by_its_entity_and_not_by_its_role', () 
   assert.equal(normalizarOrgano('Pleno'), null, 'un cargo sin superior no identifica a nadie');
 });
 
+test('should_not_choke_on_a_buyer_name_with_a_long_run_of_spaces', () => {
+  const nombre = `Ayuntamiento${' '.repeat(100_000)}de Villaejemplo`;
+
+  const inicio = performance.now();
+  const clave = normalizarOrgano(nombre);
+
+  assert.equal(clave, 'ayuntamiento de villaejemplo');
+  assert.ok(performance.now() - inicio < 1000, 'crece con el cuadrado de los espacios');
+});
+
 // Nombres reales de las agregadas (dos meses de la PLACSP) que antes compartían clave entre
 // entidades distintas, o que no casaban con su propia entidad.
 test('should_not_mix_bodies_with_the_same_generic_name_and_another_parent', () => {

@@ -233,3 +233,31 @@ test('should_not_repeat_a_document_that_the_copy_links_somewhere_else', () => {
     'dentro de una misma fuente, dos con el mismo nombre son dos',
   );
 });
+
+test('should_use_what_a_person_typed_only_where_no_source_says_anything', () => {
+  // Arrange: el anuncio previo, en catalán, y el alta a mano, posterior, en castellano y ya con plazo
+  const oficial = version('perfiles', '2026-12-01', {
+    estado: 'PRE',
+    titulo: 'Servei de manteniment de les dades',
+    presupuesto_sin_iva: null,
+    url: null,
+  });
+  const aMano = version('manual', '2026-12-10', {
+    estado: 'PUB',
+    titulo: 'Servicio de mantenimiento de los datos',
+    presupuesto_sin_iva: 900,
+    url: PLACSP,
+    fecha_limite: '2027-01-15T14:00:00',
+  });
+
+  // Act
+  const { l } = juntar(oficial, aMano);
+
+  // Assert
+  assert.deepEqual([l.estado, l.titulo], ['PRE', 'Servei de manteniment de les dades']);
+  assert.deepEqual([l.presupuesto_sin_iva, l.fecha_limite], [900, '2027-01-15T14:00:00']);
+  assert.equal(l.url, null, 'el enlace escrito a mano no pasa por el de la fuente');
+  assert.equal(fusionar([aMano]).l.url, PLACSP);
+  const boletin = version('boe', '2026-12-02', { titulo: 'Anuncio de ejemplo' });
+  assert.equal(juntar(boletin, aMano).l.titulo, 'Anuncio de ejemplo', 'también va por detrás de un boletín');
+});

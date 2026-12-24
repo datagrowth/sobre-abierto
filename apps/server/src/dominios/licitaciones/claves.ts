@@ -49,6 +49,9 @@ export function claveOrigen(url: unknown): string | null {
   return null;
 }
 
+/** El expediente en SQL para compararlo: cada plataforma pone los espacios y las mayúsculas a su manera. */
+export const expedienteComparable = (campo: string): string => `UPPER(REPLACE(${campo}, ' ', ''))`;
+
 export function guardarClave(db: Db, id: string, url: string | null): void {
   const clave = claveOrigen(url);
   if (clave) db.prepare('INSERT OR IGNORE INTO licitacion_claves (clave, licitacion_id) VALUES (?, ?)').run(clave, id);

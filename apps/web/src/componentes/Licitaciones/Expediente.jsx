@@ -31,9 +31,10 @@ import { MarcaHermes, Aviso, Boton, Chip } from '../ui';
 import Confirmacion from '../comun/Confirmacion';
 import FichaGoNoGo from './FichaGoNoGo';
 import LotesLicitacion from './LotesLicitacion';
+import { CorregirAMano } from './AnadirAMano';
 import SubirPliego from './SubirPliego';
 import { etiquetaOrigen, subidosSinIndexar } from '../../lib/pliegosFormato';
-import { lineasProcedencia } from '../../lib/fuentesFormato';
+import { lineasProcedencia, soloAMano } from '../../lib/fuentesFormato';
 import { carpetaDeOferta, rutaCarpetaBiblioteca } from '../../lib/bibliotecaCarpeta';
 import { rutaA } from '../../lib/rutas';
 
@@ -236,7 +237,14 @@ function ListaPliegos({ f, onCambio, pliegos = [], documentos = [], completitud 
       <FaltanPliegos key="faltan" completitud={completitud} f={f} onCambio={onCambio} />,
       ...pliegos.map((p, i) => <Pliego key={`${i}-${p.nombre}`} p={p} i={i} />),
     ];
-  if (!documentos.length) return <div style={{ fontSize: 12.5, color: TINTA_2 }}>Sin documentos publicados.</div>;
+  if (!documentos.length)
+    return (
+      <div style={{ fontSize: 12.5, color: TINTA_2 }}>
+        {soloAMano(f)
+          ? 'Se añadió a mano: la aplicación no baja sus documentos. Súbelos aquí.'
+          : 'Sin documentos publicados.'}
+      </div>
+    );
   return (
     <div style={{ fontSize: 12.5, color: TINTA_2 }}>
       {documentos.length} documentos en la PLACSP. Se descargan a Drive cuando la oportunidad pasa la criba.
@@ -326,7 +334,7 @@ function Procedencia({ f }) {
   ));
 }
 
-function Datos({ f }) {
+function Datos({ f, onCambio }) {
   return (
     <Bloque titulo="DATOS">
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
@@ -342,6 +350,11 @@ function Datos({ f }) {
       </div>
       <PorQuePrefiltro f={f} />
       <Procedencia f={f} />
+      {soloAMano(f) && (
+        <div style={{ marginTop: 8 }}>
+          <CorregirAMano f={f} onCambio={onCambio} />
+        </div>
+      )}
     </Bloque>
   );
 }
@@ -517,7 +530,7 @@ export function ResumenFicha({ f, onCambio }) {
       <DeQueVa resumen={f.go_no_go?.ficha?.aprobada?.datos?.resumen} />
       <Recomendacion f={f} />
       <EncajeDesglose encaje={f.encaje} />
-      <Datos f={f} />
+      <Datos f={f} onCambio={onCambio} />
       {/* Sin los lotes de interés en la key: al guardar, la recarga montaba otro componente y se perdía el aviso de qué rehace Hermes. */}
       <LotesLicitacion
         key={`lotes-${f.id}`}
