@@ -2436,7 +2436,8 @@
         ]
       },
       "carpeta_unica": null,
-      "responsable": null
+      "responsable": null,
+      "posibles_duplicadas": []
     }
   },
   "GET /api/licitaciones/licitaciones/p-91000080/oferta": {

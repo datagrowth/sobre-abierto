@@ -19,6 +19,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 - **Añadir a mano una licitación que no trae ninguna fuente**, desde Oportunidades. Primero busca si ya está guardada, por su
   enlace o su expediente. Entra en Por revisar con la marca «añadida a mano» y, si después llega por una fuente oficial con el
   mismo enlace, queda una sola con los datos oficiales y el trabajo hecho. Hasta entonces, lo escrito se corrige en su ficha.
+- **Aviso de posible duplicada** cuando la añadida a mano y una oficial tienen el mismo expediente y un órgano parecido, pero no
+  el mismo enlace. Una persona las une en una sola, sin perder el trabajo hecho, o dice que son distintas.
 - **Días sospechosos, en Ajustes › Fuentes y filtros**: los laborables de los últimos 90 días en que una fuente de la PLACSP trajo
   muchas menos licitaciones de lo normal. La aplicación pide sola su recuperación y, además, relee cada mes una vez al cerrar.
   Hasta ahora, un hueco que la ingesta no hubiera registrado solo se descubría buscando a mano. Al actualizar se releen los

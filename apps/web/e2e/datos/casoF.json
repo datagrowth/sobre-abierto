@@ -2146,7 +2146,8 @@
         "memorias_por_lote": null
       },
       "carpeta_unica": null,
-      "responsable": null
+      "responsable": null,
+      "posibles_duplicadas": []
     }
   },
   "GET /api/licitaciones/licitaciones/p-91000780/oferta": {
