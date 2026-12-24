@@ -6,6 +6,11 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ## [Sin publicar]
 
+### Corregido
+
+- Los filtros de Oportunidades ya no se meten en la tabla: con un CPV o una palabra larga, toda la columna se ensanchaba. Ahora
+  el texto que no cabe se corta con «…», se lee entero al pasar el ratón y la «X» para quitarlo sigue a la vista.
+
 ## [0.4.0] - 2026-12-22
 
 ### Añadido
