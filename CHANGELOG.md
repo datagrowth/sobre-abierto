@@ -15,6 +15,15 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 - En la recuperación de intervalos ya no sale «próximo intento» con una hora que ya ha pasado: dice que está en cola. Al reintentar
   un mes tampoco sigue saliendo el error del intento anterior, y un fallo al apuntar el avance ya no tira la descarga.
+- Con menos de 5 ofertas resueltas, el historial ya no cuenta en el encaje. Antes contaba desde la primera, y si las pocas que
+  había eran perdidas o excluidas restaba en todas las licitaciones, también en las de órganos a los que nunca se ha ofertado.
+  Ahora sale «sin datos», con las que hay («3 de 5»), y su peso se reparte. Los lotes de una licitación cuentan como una.
+- El Pipeline marca las ofertas que se han quedado sin presentar: con el plazo pasado, la tarjeta de «En preparación» o «Lista para
+  firmar» dice «Plazo vencido» con la fecha y ofrece registrar la presentación o descartarla. Antes seguía ahí como si nada.
+- En un procedimiento en dos fases, el cierre que enseñan y ordenan las tarjetas y la Lista del Pipeline es el de la solicitud de
+  participación mientras siga abierta, como en Oportunidades. Su CSV la trae en una columna aparte.
+- Los filtros de Oportunidades ya no se meten en la tabla: con un CPV o una palabra larga, toda la columna se ensanchaba. Ahora
+  el texto que no cabe se corta con «…», se lee entero al pasar el ratón y la «X» para quitarlo sigue a la vista.
 
 ## [0.4.0] - 2026-12-22
 
