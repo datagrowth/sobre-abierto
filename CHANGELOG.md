@@ -8,9 +8,8 @@ Todos los cambios importantes de Sobre Abierto se anotan aquí. El formato sigue
 
 ### Corregido
 
-- Con menos de 5 ofertas resueltas, el historial ya no cuenta en el encaje. Antes contaba desde la primera, y si las pocas que
-  había eran perdidas o excluidas restaba en todas las licitaciones, también en las de órganos a los que nunca se ha ofertado.
-  Ahora sale «sin datos», con las que hay («3 de 5»), y su peso se reparte. Los lotes de una licitación cuentan como una.
+- Los filtros de Oportunidades ya no se meten en la tabla: con un CPV o una palabra larga, toda la columna se ensanchaba. Ahora
+  el texto que no cabe se corta con «…», se lee entero al pasar el ratón y la «X» para quitarlo sigue a la vista.
 
 ## [0.4.0] - 2026-12-22
 
