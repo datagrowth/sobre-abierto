@@ -136,9 +136,12 @@ CREATE TABLE IF NOT EXISTS recuperacion_piezas (
   desde TEXT NOT NULL, hasta TEXT NOT NULL, estado TEXT NOT NULL, atoms_hechos INTEGER NOT NULL DEFAULT 0,
   entradas INTEGER NOT NULL DEFAULT 0, guardadas INTEGER NOT NULL DEFAULT 0, bajas INTEGER NOT NULL DEFAULT 0,
   errores INTEGER NOT NULL DEFAULT 0, intentos INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
-  huella_zip TEXT, descargado_en TEXT, proximo_intento TEXT NOT NULL, actualizado_en TEXT NOT NULL, error TEXT,
+  bytes_total INTEGER, huella_zip TEXT, descargado_en TEXT, proximo_intento TEXT NOT NULL, actualizado_en TEXT NOT NULL, error TEXT,
   PRIMARY KEY(intervalo, mes));
 CREATE INDEX IF NOT EXISTS recuperacion_pendientes ON recuperacion_piezas(estado, proximo_intento);
+-- Los días con muchas menos licitaciones de lo normal en la última revisión de cada fuente (huecosIngesta.ts); dias es JSON.
+CREATE TABLE IF NOT EXISTS huecos_ingesta (
+  fuente TEXT PRIMARY KEY, desde TEXT NOT NULL, hasta TEXT NOT NULL, revisada_en TEXT NOT NULL, dias TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS historico_estado (
   fuente TEXT NOT NULL, anio INTEGER NOT NULL, estado TEXT NOT NULL, piezas_total INTEGER NOT NULL,
   piezas_hechas INTEGER NOT NULL DEFAULT 0, atoms_hechos INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
@@ -319,6 +322,7 @@ const INDICES_MIGRADOS = `CREATE INDEX IF NOT EXISTS adjudicaciones_organo ON ad
 CREATE INDEX IF NOT EXISTS adjudicaciones_desiertas ON adjudicaciones(fecha_ref) WHERE ${condicionDesierta()};
 CREATE INDEX IF NOT EXISTS licitaciones_borradas ON licitaciones(id) WHERE borrada_en IS NOT NULL;
 CREATE INDEX IF NOT EXISTS licitaciones_organo_fecha ON licitaciones(organo_nif, actualizada_en);
+CREATE INDEX IF NOT EXISTS licitaciones_publicada ON licitaciones(publicada_en, fuente);
 CREATE INDEX IF NOT EXISTS licitaciones_organo_norm ON licitaciones(organo_norm, actualizada_en);
 CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3, actualizada_en);`;
 
@@ -360,6 +364,7 @@ CREATE INDEX IF NOT EXISTS licitaciones_organo_dir3 ON licitaciones(organo_dir3,
 // oportunidades.responsable_id: la persona de la web (nucleo.usuarios) que lleva la oferta (responsable.ts).
 // licitacion_fuentes.primera_en: la primera vez que esa fuente trajo la licitación (cruceOriginales.ts).
 const COLUMNAS_NUEVAS: Record<string, Record<string, string>> = {
+  recuperacion_piezas: { bytes_total: 'INTEGER' },
   licitacion_fuentes: { primera_en: 'TEXT' },
   sync_estado: {
     hasta_observado: 'TEXT',

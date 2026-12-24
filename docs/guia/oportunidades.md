@@ -149,7 +149,8 @@ barra lavanda), **solvencia y medios** 0,20 (requisitos cumplidos 1, por confirm
 cumplidos 0), **competencia** 0,15 (ofertas esperadas por las adjudicaciones de CPV parecido; menos
 si el órgano lo gana casi siempre otra empresa), **economía** 0,15 (el importe frente al de las
 que ganamos), **capacidad** 0,10 (ofertas en preparación que cierran a ±7 días) e **historial**
-0,10 (lo que ganamos con ese órgano, acercado a la tasa global si son pocas). Un excluyente que no
+0,10 (lo que ganamos con ese órgano, acercado a la tasa global si son pocas; hacen falta 5
+licitaciones con resultado, ganada, perdida o excluida, y los lotes de una misma cuentan como una). Un excluyente que no
 cumplimos deja el encaje en 20 como mucho («no elegible»). Lo que no tiene datos no cuenta (su peso
 se reparte) y lo dice. `GET /api/licitaciones/encaje/calibracion` da su AUC frente a lo que decidimos (cada oferta, sin contar su propia propuesta, y con 20
 preparadas y 20 descartadas como mínimo): hasta 0,75 no ordena. Hermes no ve el

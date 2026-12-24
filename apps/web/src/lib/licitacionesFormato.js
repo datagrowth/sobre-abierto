@@ -981,6 +981,29 @@ export function textoIngesta(estado) {
   if (!conCobertura) return { valor: 'cobertura sin verificar', pista };
   return { valor: pista ? 'al día' : 'sin cobertura común', pista };
 }
+const enMB = (bytes) => `${Math.round((bytes ?? 0) / 1_048_576)} MB`;
+
+/**
+ * Por dónde va un mes de la recuperación: «Descargando: 120 MB de 400 MB», «120 MB descargados» si el servidor no
+ * anunció el tamaño, o su estado con los Atom leídos. Mientras baja no hay nada leído: esos ceros parecerían un fallo.
+ */
+export function avancePieza(p) {
+  const { texto } = resumenRecuperacionIntervalo(p);
+  if (p.estado !== 'descargando') return `${texto} · ${p.atoms_hechos ?? 0} Atom`;
+  if (p.bytes_total) return `${texto}: ${enMB(p.bytes)} de ${enMB(p.bytes_total)}`;
+  return p.bytes ? `${enMB(p.bytes)} descargados` : texto;
+}
+
+/** Cuándo se vuelve a intentar un mes que falló o que espera al cierre. Null si se está intentando o no hace falta. */
+export function textoIntento(p, ahora = Date.now()) {
+  if (p.estado !== 'error' && p.estado !== 'esperando') return null;
+  if (p.proximo_intento === null) return 'no se vuelve a intentar solo: pídelo con «Repetir»';
+  // Con la hora ya pasada le toca, pero se baja un archivo cada vez y puede haber otro delante.
+  return Date.parse(p.proximo_intento) > ahora
+    ? `próximo intento: ${fechaHora(p.proximo_intento)}`
+    : 'en cola para reintentar';
+}
+
 /** Una descarga íntegra de un ZIP no prueba todas las publicaciones y bajas de su intervalo. */
 export function resumenRecuperacionIntervalo(r) {
   const estados = {
