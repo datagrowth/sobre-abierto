@@ -9,10 +9,18 @@ updates:
     groups:
       menores:
         update-types: [minor, patch]
+    ignore:
+      # Los tipos siguen al Node mínimo que admite el proyecto (`engines`), no al último.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # init y analyze tienen que ir en la misma versión: por separado, CodeQL falla.
+      codeql:
+        patterns: ['github/codeql-action/*']
   - package-ecosystem: docker
     directories: [/infra, /infra/drive-sync, /infra/hermes-init]
     schedule:
