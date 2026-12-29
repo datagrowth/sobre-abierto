@@ -19,7 +19,7 @@
     "capturas": "playwright test -c playwright.capturas.config.mjs"
   },
   "dependencies": {
-    "@fontsource/dm-sans": "^5.3.1",
+    "@fontsource/dm-sans": "^6.0.0",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
     "lucide-react": "^1.94.0",
